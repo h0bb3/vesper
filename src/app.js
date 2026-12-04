@@ -1,0 +1,1163 @@
+// The page: what a tap or a drag does with each tool, the panels, undo, saving, and the loop that draws.
+import { Molecule, neighbours, other } from './molecule.js';
+import { perceive, formula, formulaText, molarMass } from './chem.js';
+import { ForceField, KJ } from './forcefield.js';
+import * as build from './builder.js';
+import { EL, tableCell } from './periodic.js';
+import { Renderer } from './renderer.js';
+import { Camera, Scene, pick, drawOverlay } from './view.js';
+import { stereoLabels } from './stereo.js';
+import { parseMol, writeMol, writeXyz, pack, unpack, toSmiles } from './formats.js';
+import * as V from './vec.js';
+
+const ICON = {
+  build: '<circle cx="9" cy="14.5" r="5"/><path d="M18 3.5v7M14.5 7h7"/>',
+  erase: '<path d="M4.5 15.5 13 7a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L13 19H8z"/><path d="m9.5 10.5 5 5M13 19h7"/>',
+  move: '<path d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/>',
+  twist: '<path d="M3 12h18"/><path d="M7.5 8a6.5 6.5 0 0 1 9 0M16.5 16a6.5 6.5 0 0 1-9 0"/><path d="M16.8 4.6V8h-3.4M7.2 19.4V16h3.4"/>',
+  inspect: '<path d="M3.5 15 15 3.5l5.5 5.5L9 20.5z"/><path d="m7 11.5 2 2M10 8.5l2 2M13 5.5l2 2"/>',
+  undo: '<path d="M8 5.5 3.5 10 8 14.5"/><path d="M3.5 10H14a5.5 5.5 0 0 1 0 11h-3"/>',
+  redo: '<path d="M16 5.5 20.5 10 16 14.5"/><path d="M20.5 10H10a5.5 5.5 0 0 0 0 11h3"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  tidy: '<path d="m10 3 1.8 5.2L17 10l-5.2 1.8L10 17l-1.8-5.2L3 10l5.2-1.8z"/><path d="m18 15 .9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z"/>',
+  fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  look: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  book: '<path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h10"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+  file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
+  save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  down: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/>',
+  image: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 5-4.5 3.5 3 2.5-2 3.5 3.5"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.2"/>',
+  atom: '<circle cx="12" cy="12" r="2.2"/><ellipse cx="12" cy="12" rx="9" ry="4"/><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(120 12 12)"/>',
+  bin: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
+  table: '<path d="M3 5h4.5v5h9V5H21v14H3z"/><path d="M3 14.5h18M9 10v9M15 10v9"/>',
+};
+const icon = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const DEG = 180 / Math.PI;
+
+const store = {
+  get(key, fallback) {
+    try { const v = localStorage.getItem('vesper.' + key); return v == null ? fallback : JSON.parse(v); } catch (e) { return fallback; }
+  },
+  set(key, value) {
+    try { localStorage.setItem('vesper.' + key, JSON.stringify(value)); } catch (e) { /* private mode: nothing is kept */ }
+  },
+};
+
+const settings = Object.assign({ style: 'ball', labels: 'hetero', pairs: false, hydrogens: true, stereo: true, autoH: true }, store.get('settings', {}));
+build.settings.autoH = settings.autoH;
+
+const state = {
+  mol: new Molecule(), name: '', tool: 'build', element: 6, group: null,
+  selected: [], twist: null, hover: null, ghost: null,
+  history: [], at: -1, ff: null, relax: null, fly: null, welcome: false,
+  centre: [0, 0, 0], radius: 2, room: 0, insetTo: null,
+};
+
+const glCanvas = $('#gl'), overCanvas = $('#over'), octx = overCanvas.getContext('2d');
+let renderer;
+try {
+  renderer = new Renderer(glCanvas);
+} catch (e) {
+  document.body.insertAdjacentHTML('beforeend', '<p class="plain">Vesper draws with WebGL2, which this browser does not offer. A current Chrome, Firefox, Safari or Edge will run it.</p>');
+  throw e;
+}
+const camera = new Camera(), scene = new Scene();
+let theme = {}, ratio = 1;
+
+function readTheme() {
+  const css = getComputedStyle(document.documentElement);
+  const text = (name) => css.getPropertyValue(name).trim();
+  const rgb = (name) => { const h = text(name).replace('#', ''); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255); };
+  theme = {
+    top: rgb('--bg-top'), bottom: rgb('--bg-bottom'), fog: rgb('--fog'), edge: rgb('--edge'), accent: rgb('--accent'), pair: rgb('--pair'), dot: rgb('--dot'),
+    accentCss: text('--accent'), softCss: text('--soft'), inkCss: text('--ink'), plus: text('--plus'), minus: text('--minus'), badge: text('--badge'), badgeText: text('--badge-ink'),
+  };
+}
+
+function layout() {
+  const w = window.innerWidth, h = window.innerHeight;
+  ratio = Math.min(window.devicePixelRatio || 1, 2);
+  renderer.resize(w, h, ratio);
+  overCanvas.width = Math.round(w * ratio); overCanvas.height = Math.round(h * ratio);
+  camera.w = w; camera.h = h;
+  state.room = 0;
+  state.insetTo = null;
+  camera.inset = { top: $('#top').offsetHeight + 6, bottom: freeBottom(), left: 0, right: 0 };
+  redraw();
+}
+
+/** How much of the bottom of the screen the bars and the card take. While a tool stays the same this only grows,
+    so that the molecule does not shift under the finger from one tap to the next. */
+function freeBottom() {
+  const card = $('#card'), top = (card.hidden ? $('#hint') : card).getBoundingClientRect().top;
+  state.room = Math.max(state.room, window.innerHeight - top + 6);
+  return Math.min(state.room, window.innerHeight * 0.72);
+}
+
+// ---- the loop
+
+let raf = 0;
+function redraw() {
+  if (!raf) raf = requestAnimationFrame(frame);
+}
+
+function frame(now) {
+  raf = 0;
+  let more = false;
+  if (state.relax) more = relaxStep() || more;
+  if (state.twist && state.twist.scan && !state.twist.scan.done) more = scanStep() || more;
+  if (state.fly) more = flyStep(now) || more;
+  if (state.insetTo != null) {
+    const d = state.insetTo - camera.inset.bottom;
+    if (Math.abs(d) < 0.5 || matchMedia('(prefers-reduced-motion: reduce)').matches) { camera.inset.bottom = state.insetTo; state.insetTo = null; keepInView(); } else { camera.inset.bottom += d * 0.3; more = true; }
+  }
+  draw();
+  if (more) redraw();
+}
+
+function draw() {
+  scene.build(state.mol, {
+    style: settings.style, pairs: settings.pairs, hydrogens: settings.hydrogens, theme,
+    selected: new Set(state.selected), marked: new Set(state.twist ? [state.twist.bond] : []), hover: state.hover, ghost: state.ghost,
+  });
+  let near = Infinity, far = -Infinity;
+  for (const { atom, r } of scene.atoms) { const d = camera.depthOf(atom.p); near = Math.min(near, d - r); far = Math.max(far, d + r); }
+  if (!scene.atoms.length) { near = camera.dist; far = near + 1; }
+  renderer.draw({
+    view: camera.view(), proj: camera.proj(), pixel: 2 * Math.tan(camera.fov / 2) / camera.h, depth: [near, Math.max(far, near + 9)],
+    top: theme.top, bottom: theme.bottom, fog: theme.fog,
+    balls: scene.balls, ballCount: scene.ballCount, rods: scene.rods, rodCount: scene.rodCount,
+    glassBalls: scene.glassBalls, glassBallCount: scene.glassBallCount, glassRods: scene.glassRods, glassRodCount: scene.glassRodCount,
+  });
+  drawOverlay(octx, camera, scene, {
+    labels: settings.labels, stereo: settings.stereo ? stereoLabels(state.mol) : null, theme, ratio,
+    measure: state.tool === 'inspect' ? state.selected : state.twist ? [state.twist.i, state.twist.j, state.twist.k, state.twist.l] : null,
+  });
+}
+
+function bounds() {
+  const atoms = state.mol.atoms;
+  if (!atoms.length) { state.centre = [0, 0, 0]; state.radius = 2; return; }
+  state.centre = state.mol.centroid();
+  state.radius = Math.max(...atoms.map((a) => V.dist(a.p, state.centre) + (settings.style === 'fill' ? EL[a.el].vdw : 0.6)));
+}
+
+/** From how far the whole molecule shows. A small molecule is not blown up to fill the screen. */
+const fitDistance = () => camera.distanceFor(Math.max(3.2, state.radius + 0.5));
+
+function flyTo(to, ms = 380) {
+  state.fly = { from: camera.state(), to: { target: to.target || camera.target, q: to.q || camera.q, dist: to.dist || camera.dist }, t0: performance.now(), ms };
+  redraw();
+}
+
+function flyStep(now) {
+  const f = state.fly, t = Math.min(1, (now - f.t0) / f.ms), ease = t * t * (3 - 2 * t);
+  camera.set(Camera.mix(f.from, f.to, matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : ease));
+  if (t >= 1) state.fly = null;
+  return t < 1;
+}
+
+/** A way of looking at the molecule that shows the most of it: its long side along the long side of the screen
+    and its flat side towards the eye, then turned a little so that it reads as a solid thing. */
+function bestView() {
+  const atoms = state.mol.atoms;
+  if (atoms.length < 3) return camera.q;
+  const c = state.mol.centroid(), m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const a of atoms) {
+    const d = V.sub(a.p, c);
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) m[i][j] += d[i] * d[j];
+  }
+  // the direction the atoms spread most along, by repeated multiplication; `not`: directions already taken
+  const spread = (not) => {
+    let v = [0.61, 0.53, 0.59];
+    for (let k = 0; k < 80; k++) {
+      for (const n of not) v = V.addScaled(v, n, -V.dot(v, n));
+      const w = m.map((row) => V.dot(row, v)), l = V.len(w);
+      if (l < 1e-9) break;
+      v = V.scale(w, 1 / l);
+    }
+    for (const n of not) v = V.addScaled(v, n, -V.dot(v, n));
+    return V.len(v) > 1e-6 ? V.norm(v) : V.perpendicular(not[0]);
+  };
+  const long = spread([]), second = spread([long]);
+  const wide = camera.w - camera.inset.left - camera.inset.right > camera.h - camera.inset.top - camera.inset.bottom;
+  const right = wide ? long : second, up = wide ? second : V.scale(long, -1);
+  const q = V.qFromBasis(right, up, V.cross(right, up));
+  return V.qNorm(V.qMul(V.qMul(V.qFromAxis([1, 0, 0], 0.3), V.qFromAxis([0, 1, 0], -0.4)), q));
+}
+
+/** Brings the molecule back into the free part of the screen when some of it has left; `all`: fit it exactly. */
+function keepInView(all = false) {
+  if (!state.mol.atoms.length) return;
+  bounds();
+  const need = fitDistance(), edge = 14, i = camera.inset;
+  const out = state.mol.atoms.some((a) => {
+    const s = camera.project(a.p);
+    return !s || s.x < i.left + edge || s.x > camera.w - i.right - edge || s.y < i.top + edge || s.y > camera.h - i.bottom - edge;
+  });
+  if (all || out) flyTo({ target: state.centre.slice(), dist: all ? need : Math.max(need, camera.dist) });
+}
+
+// ---- settling the shape
+
+function startRelax() {
+  state.ff = new ForceField(state.mol);
+  state.relax = { steps: 0 };
+  $('#tidy').classList.add('busy');
+  redraw();
+}
+
+function relaxStep() {
+  const ff = state.ff, t0 = performance.now();
+  do { ff.step(5); state.relax.steps += 5; } while (performance.now() - t0 < 7 && !(ff.settled && !ff.pins.length));
+  ff.sync();
+  if (state.tool === 'inspect' || state.twist) showCard();
+  if ((ff.settled && !ff.pins.length) || (state.relax.steps > 8000 && !ff.pins.length)) {
+    state.relax = null;
+    $('#tidy').classList.remove('busy');
+    if (state.twist) { state.twist.energy = (ff.energy() - ff.parts.held) * KJ; showCard(); }
+    remember();
+    keepInView();
+    return false;
+  }
+  return true;
+}
+
+// ---- history
+
+const snapshot = () => JSON.stringify({ m: state.mol.toJSON(), name: state.name });
+
+/** The latest step of the history takes the shape the molecule has settled into, and the page keeps it. */
+function remember() {
+  if (state.at >= 0) state.history[state.at] = snapshot();
+  store.set('current', { m: state.mol.toJSON(), name: state.name });
+}
+
+function commit({ relax = true } = {}) {
+  state.history.length = state.at + 1;
+  state.history.push(snapshot());
+  if (state.history.length > 200) state.history.shift();
+  state.at = state.history.length - 1;
+  changed(relax);
+}
+
+function changed(relax) {
+  bounds();
+  if (relax) startRelax(); else { state.relax = null; $('#tidy').classList.remove('busy'); remember(); }
+  refresh();
+  redraw();
+}
+
+function travel(to) {
+  if (to < 0 || to >= state.history.length) return;
+  state.at = to;
+  const s = JSON.parse(state.history[to]);
+  state.mol.assign(Molecule.fromJSON(s.m));
+  state.name = s.name;
+  state.selected = []; state.twist = null; state.hover = null; state.relax = null;
+  $('#tidy').classList.remove('busy');
+  bounds();
+  store.set('current', { m: state.mol.toJSON(), name: state.name });
+  refresh();
+  keepInView();
+  redraw();
+}
+
+/** Puts a whole new molecule on the table (an example, a file, a link). */
+function open(mol, name, { relax = false } = {}) {
+  state.mol.assign(mol);
+  state.name = name || '';
+  state.selected = []; state.twist = null; state.hover = null;
+  commit({ relax });
+  flyTo({ target: state.centre.slice(), q: bestView(), dist: fitDistance() });
+}
+
+/** Does one edit and keeps it, or says why it could not be done. */
+function act(result) {
+  if (result.ok) { state.name = ''; commit(); return true; }
+  toast(result.why);
+  return false;
+}
+
+// ---- words on screen
+
+let toastTimer = 0;
+function toast(text, ms = 2600) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), ms);
+}
+
+const COMMON = [6, 7, 8, 1, 9, 17, 35, 53, 16, 15, 5, 14];
+const lower = (z) => EL[z].name.toLowerCase();
+
+function hintText() {
+  if (state.tool === 'build') {
+    if (!state.mol.atoms.length) return 'Tap anywhere to put down the first atom';
+    if (state.group) return `Tap a hydrogen to put ${state.group.name.toLowerCase()} in its place`;
+    return `Tap an atom to make it ${lower(state.element)} · tap a bond to change it · drag from an atom to add or join`;
+  }
+  if (state.tool === 'erase') return 'Tap an atom or a bond to remove it';
+  if (state.tool === 'move') return 'Drag an atom: the rest follows and settles';
+  if (state.tool === 'twist') return state.twist ? 'Drag an atom, or along the curve, to turn the bond' : 'Tap a bond to turn the molecule around it';
+  return 'Tap one atom for its details · two for a distance · three for an angle · four for a dihedral';
+}
+
+function refresh() {
+  const mol = state.mol;
+  $('#formula-text').textContent = mol.atoms.length ? (state.name || formulaText(mol)) : 'Nothing yet';
+  $('#mass-text').textContent = mol.atoms.length ? (state.name ? formulaText(mol) : `${molarMass(mol).toFixed(2)} g/mol`) : '';
+  $('#undo').disabled = state.at <= 0;
+  $('#redo').disabled = state.at >= state.history.length - 1;
+  for (const b of document.querySelectorAll('#tools button')) b.classList.toggle('on', b.dataset.tool === state.tool);
+  const strip = $('#strip');
+  if (state.tool === 'build') {
+    const list = COMMON.includes(state.element) ? COMMON : [state.element, ...COMMON];
+    const left = strip.firstChild ? strip.firstChild.scrollLeft : 0;
+    strip.innerHTML = `<div class="els">${list.map((z) => `<button class="chip${!state.group && z === state.element ? ' on' : ''}" data-el="${z}" title="${EL[z].name}"><i class="dot" style="background:#${EL[z].hex}"></i>${EL[z].sym}</button>`).join('')}</div>`
+      + `<button class="chip" data-act="table" title="All the elements" aria-label="All the elements">${icon('table')}</button>`
+      + `<button class="chip wide${state.group ? ' on' : ''}" data-act="groups">${state.group ? esc(state.group.name) : 'Groups'}</button>`;
+    strip.firstChild.scrollLeft = left;
+  } else strip.innerHTML = '';
+  $('#hint').textContent = hintText();
+  showCard();
+  layoutSoon();
+}
+
+let layoutTimer = 0;
+function layoutSoon() {
+  clearTimeout(layoutTimer);
+  layoutTimer = setTimeout(() => {
+    layoutTimer = 0;
+    const bottom = freeBottom();
+    if (Math.abs(bottom - camera.inset.bottom) > 2) { state.insetTo = bottom; redraw(); }
+  }, 30);
+}
+
+const symbols = (atoms) => atoms.map((a) => EL[a.el].sym).join('–');
+const BOND_WORD = ['', 'single', 'double', 'triple'];
+
+function cardHtml() {
+  const mol = state.mol;
+  if (state.welcome) {
+    return `<h3>Welcome to Vesper</h3>
+      <p>This is methane. Build from it as you would with a model kit:</p>
+      <p><b>Tap a hydrogen</b> to turn it into the atom picked below.<br><b>Tap a bond</b> to make it double, then triple.<br><b>Drag from an atom</b> to another to join them, or outwards to add one.<br><b>Drag the background</b> to turn the molecule; pinch or scroll to zoom.</p>
+      <div class="row"><button class="btn main" data-act="welcome-done">Start building</button><button class="btn" data-act="examples">See examples</button></div>`;
+  }
+  if (state.tool === 'twist' && state.twist) {
+    const tw = state.twist, phi = V.dihedral(tw.i.p, tw.j.p, tw.k.p, tw.l.p) * DEG;
+    const floor = tw.scan && tw.scan.done ? tw.scan.low : null;
+    const rel = floor != null && tw.energy != null ? Math.max(0, tw.energy - floor) : null;
+    return `<div class="big">${phi.toFixed(1)}° <small>dihedral ${symbols([tw.i, tw.j, tw.k, tw.l])}</small></div>
+      <p>${rel == null ? 'Working out the energy of a full turn…' : `<b>${rel.toFixed(1)} kJ/mol</b> above the lowest point of the turn`}</p>
+      <canvas id="curve" aria-label="Energy against the angle of the turn"></canvas>
+      <div class="row"><button class="btn" data-act="newman">Look along the bond</button><button class="btn" data-act="lowest"${floor == null ? ' disabled' : ''}>Go to the lowest</button></div>`;
+  }
+  if (state.tool !== 'inspect' || !state.selected.length) return '';
+  const s = state.selected;
+  if (s.length === 1) {
+    const a = s[0], d = perceive(mol).atom[a.i], el = EL[a.el], mark = stereoLabels(mol).get(a);
+    const lines = [];
+    if (d.sigma >= 2 && d.shape) lines.push(`<p><b>${d.shape}</b> · ${d.axe}${d.hyb ? ` · <b>${d.hyb}</b>` : ''}${d.lpShape && d.electronGeometry ? ` <span>(electron domains: ${d.electronGeometry})</span>` : ''}</p>`);
+    else if (d.hyb) lines.push(`<p><b>${d.hyb}</b> hybridised</p>`);
+    if (d.known) lines.push(`<p>${d.sigma} ${d.sigma === 1 ? 'neighbour' : 'neighbours'} · ${d.lp} lone ${d.lp === 1 ? 'pair' : 'pairs'}${d.conj ? ', one of them shared with the π bond next to it' : ''}${d.radical ? ' · 1 unpaired electron' : ''}</p>`);
+    if (mark) lines.push(`<p>Stereocentre: <b>${mark}</b></p>`);
+    if (d.over) lines.push('<p><b>More bonds than this atom has electrons for</b></p>');
+    return `<h3><i class="dot" style="background:#${el.hex}"></i>${el.name} <small style="font-weight:500;color:var(--soft)">${el.sym} · ${el.mass.toFixed(3)} u</small></h3>${lines.join('')}
+      <div class="row"><span>Formal charge</span><span class="step"><button data-act="charge-down" aria-label="One lower">−</button><output>${a.q > 0 ? '+' + a.q : a.q < 0 ? '−' + -a.q : '0'}</output><button data-act="charge-up" aria-label="One higher">+</button></span></div>`;
+  }
+  if (s.length === 2) {
+    const bond = mol.bondBetween(s[0], s[1]), mark = bond && stereoLabels(mol).get(bond);
+    return `<div class="big">${V.dist(s[0].p, s[1].p).toFixed(3)} Å <small>${symbols(s)} ${bond ? `${BOND_WORD[bond.order]} bond${mark ? ` · ${mark}` : ''}` : 'distance'}</small></div>`;
+  }
+  if (s.length === 3) return `<div class="big">${(V.angle(s[0].p, s[1].p, s[2].p) * DEG).toFixed(1)}° <small>angle ${symbols(s)}</small></div>`;
+  return `<div class="big">${(V.dihedral(s[0].p, s[1].p, s[2].p, s[3].p) * DEG).toFixed(1)}° <small>dihedral ${symbols(s)}</small></div>`;
+}
+
+let shownCard = '';
+function showCard() {
+  const html = cardHtml(), card = $('#card');
+  if (html !== shownCard) {
+    // while a finger is on the curve only the numbers change: the curve must stay the same element
+    if (state.twist && $('#curve') && html && shownCard && curveHeld) {
+      const fresh = document.createElement('div');
+      fresh.innerHTML = html;
+      card.querySelector('.big').innerHTML = fresh.querySelector('.big').innerHTML;
+      card.querySelector('p').innerHTML = fresh.querySelector('p').innerHTML;
+    } else card.innerHTML = html;
+    shownCard = html;
+    card.hidden = !html;
+    if (!html) state.room = 0;
+  }
+  if (state.twist && state.tool === 'twist') drawCurve();
+}
+
+// ---- turning a bond
+
+function chooseTwist(bond) {
+  const mol = state.mol;
+  if (perceive(mol).bond.get(bond).ring) return toast('That bond is part of a ring: it cannot turn on its own');
+  const side = (start) => {
+    const seen = new Set([start]);
+    for (const todo = [start]; todo.length;) {
+      const x = todo.pop();
+      for (const b of x.bonds) if (b !== bond && !seen.has(other(b, x))) { seen.add(other(b, x)); todo.push(other(b, x)); }
+    }
+    return [...seen];
+  };
+  const A = side(bond.a), B = side(bond.b);
+  if (A.length < 2 || B.length < 2) return toast('Nothing turns here: pick a bond with atoms on both of its ends');
+  const [j, k, sideJ, sideK] = A.length <= B.length ? [bond.b, bond.a, B, A] : [bond.a, bond.b, A, B];      // the k side is the smaller
+  const ref = (x, not) => neighbours(x).filter((n) => n !== not).sort((p, q) => q.el - p.el || q.bonds.length - p.bonds.length)[0];
+  const tw = { bond, j, k, i: ref(j, k), l: ref(k, j), sideJ, sideK, scan: null, energy: null };
+  // which way the dihedral goes when the k side turns right-handedly about j to k
+  const axis = V.norm(V.sub(k.p, j.p));
+  const before = V.dihedral(tw.i.p, j.p, k.p, tw.l.p), after = V.dihedral(tw.i.p, j.p, k.p, V.rotateAbout(tw.l.p, k.p, axis, 0.05));
+  tw.sense = Math.sin(after - before) > 0 ? 1 : -1;
+  tw.ff = new ForceField(mol);
+  tw.energy = tw.ff.energy() * KJ;
+  state.twist = tw;
+  startScan();
+  refresh();
+  redraw();
+}
+
+/** Turns one side of the chosen bond by an angle (radians, right-handed about j to k). */
+function twistBy(angle, side = state.twist.sideK) {
+  const tw = state.twist, axis = V.norm(V.sub(tw.k.p, tw.j.p));
+  for (const a of side) if (a !== tw.j && a !== tw.k) a.p = V.rotateAbout(a.p, tw.k.p, axis, angle);
+  tw.ff.twist = null;
+  tw.ff.load();
+  tw.energy = tw.ff.energy() * KJ;
+  state.relax = null;
+  $('#tidy').classList.remove('busy');
+}
+
+function twistTo(phi) {
+  const tw = state.twist, now = V.dihedral(tw.i.p, tw.j.p, tw.k.p, tw.l.p);
+  twistBy(Math.atan2(Math.sin(phi - now), Math.cos(phi - now)) * tw.sense);
+}
+
+/** Lets everything else settle while the chosen dihedral is held where it is. */
+function settleHeld() {
+  const tw = state.twist;
+  tw.ff.twist = { i: tw.i.i, j: tw.j.i, k: tw.k.i, l: tw.l.i, phi: V.dihedral(tw.i.p, tw.j.p, tw.k.p, tw.l.p), kk: 300 };
+  tw.ff.load();
+  tw.ff.reset();
+  state.ff = tw.ff;
+  state.relax = { steps: 0 };
+  redraw();
+}
+
+/** The energy all the way round, on a copy: turned ten degrees at a time, the rest settled each time. */
+function startScan() {
+  const tw = state.twist, copy = state.mol.clone();
+  tw.scan = { copy, ff: new ForceField(copy), points: [], n: 0, done: false, start: V.dihedral(tw.i.p, tw.j.p, tw.k.p, tw.l.p), low: null };
+}
+
+function scanStep() {
+  const tw = state.twist, s = tw.scan, step = 10 / DEG;
+  const at = (a) => s.copy.atoms[a.i];
+  const j = at(tw.j), k = at(tw.k), axis = V.norm(V.sub(k.p, j.p));
+  if (s.n) for (const a of tw.sideK) if (a !== tw.k) at(a).p = V.rotateAbout(at(a).p, k.p, axis, step * tw.sense);
+  const phi = s.start + s.n * step;
+  s.ff.twist = { i: tw.i.i, j: tw.j.i, k: tw.k.i, l: tw.l.i, phi, kk: 300 };
+  s.ff.load();
+  s.ff.minimize(s.n ? 300 : 1200);
+  s.ff.sync();
+  const e = (s.ff.energy() - s.ff.parts.held) * KJ;
+  s.points.push({ phi: Math.atan2(Math.sin(phi), Math.cos(phi)) * DEG, e });
+  if (++s.n >= 36) {
+    s.done = true;
+    s.low = Math.min(...s.points.map((p) => p.e));
+    s.points.sort((p, q) => p.phi - q.phi);
+  }
+  showCard();
+  return !s.done;
+}
+
+function drawCurve() {
+  const cv = $('#curve'), tw = state.twist;
+  if (!cv || !tw) return;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * ratio)) { cv.width = Math.round(w * ratio); cv.height = Math.round(h * ratio); }
+  const c = cv.getContext('2d');
+  c.setTransform(ratio, 0, 0, ratio, 0, 0);
+  c.clearRect(0, 0, w, h);
+  const pad = 6, base = h - 16, X = (phi) => pad + (phi + 180) / 360 * (w - 2 * pad);
+  c.font = '11px system-ui, sans-serif';
+  c.fillStyle = theme.softCss;
+  c.textBaseline = 'alphabetic';
+  for (const t of [-180, -120, -60, 0, 60, 120, 180]) {
+    c.textAlign = t === -180 ? 'left' : t === 180 ? 'right' : 'center';
+    c.fillText(`${t}°`, X(t), h - 3);
+  }
+  const pts = tw.scan ? tw.scan.points.slice().sort((p, q) => p.phi - q.phi) : [];
+  if (pts.length > 1) {
+    const low = Math.min(...pts.map((p) => p.e)), high = Math.max(...pts.map((p) => p.e)), span = Math.max(2, high - low);
+    const Y = (e) => base - 4 - (e - low) / span * (base - 22);
+    const all = tw.scan.done ? [{ phi: pts[pts.length - 1].phi - 360, e: pts[pts.length - 1].e }, ...pts, { phi: pts[0].phi + 360, e: pts[0].e }] : pts;
+    c.beginPath();
+    all.forEach((p, i) => (i ? c.lineTo(X(p.phi), Y(p.e)) : c.moveTo(X(p.phi), Y(p.e))));
+    c.save();
+    c.beginPath(); c.rect(pad, 0, w - 2 * pad, base); c.clip();
+    c.beginPath();
+    all.forEach((p, i) => (i ? c.lineTo(X(p.phi), Y(p.e)) : c.moveTo(X(p.phi), Y(p.e))));
+    c.strokeStyle = theme.accentCss; c.lineWidth = 2; c.lineJoin = 'round';
+    c.stroke();
+    c.lineTo(X(all[all.length - 1].phi), base); c.lineTo(X(all[0].phi), base); c.closePath();
+    c.globalAlpha = 0.14; c.fillStyle = theme.accentCss; c.fill();
+    c.restore();
+    c.fillStyle = theme.softCss; c.textAlign = 'left'; c.textBaseline = 'top';
+    c.fillText(`up to ${(high - low).toFixed(1)} kJ/mol`, pad + 2, 3);
+    const now = V.dihedral(tw.i.p, tw.j.p, tw.k.p, tw.l.p) * DEG;
+    if (tw.scan.done && tw.energy != null) {
+      c.beginPath(); c.arc(X(now), Math.max(8, Y(Math.max(low, tw.energy))), 5.5, 0, 2 * Math.PI);
+      c.fillStyle = theme.accentCss; c.fill();
+      c.lineWidth = 2; c.strokeStyle = '#fff'; c.stroke();
+    }
+  }
+}
+
+function lookAlong() {
+  const tw = state.twist, back = V.norm(V.sub(tw.j.p, tw.k.p));
+  let up = camera.axes().up;
+  up = V.addScaled(up, back, -V.dot(up, back));
+  up = V.len(up) < 0.05 ? V.perpendicular(back) : V.norm(up);
+  flyTo({ target: V.lerp(tw.j.p, tw.k.p, 0.5), q: V.qFromBasis(V.cross(up, back), up, back) }, 500);
+}
+
+// ---- taps and drags on the molecule
+
+const pointers = new Map();
+let gesture = null, curveHeld = false;
+const where = (e) => ({ x: e.clientX, y: e.clientY });
+const groupNow = () => state.group;
+
+function tap(hit) {
+  const mol = state.mol;
+  if (state.welcome) { state.welcome = false; state.room = 0; store.set('seen', true); refresh(); }
+  if (state.tool === 'build') {
+    if (hit && hit.bond) return act(build.cycleBond(mol, hit.bond));
+    if (!hit) {
+      if (mol.atoms.length) return refresh();
+      if (groupNow()) return act(build.attach(mol, null, groupNow()));
+      return act(build.place(mol, state.element, [0, 0, 0]));
+    }
+    if (groupNow()) return act(build.attach(mol, hit.atom, groupNow()));
+    if (hit.atom.el === state.element && state.element !== 1) return toast(`That is ${lower(state.element)} already: tap one of its hydrogens to grow from it`);
+    return act(build.transmute(mol, hit.atom, state.element));
+  }
+  if (state.tool === 'erase') {
+    if (hit) act(build.erase(mol, hit.atom || hit.bond));
+    return;
+  }
+  if (state.tool === 'twist') {
+    if (hit && hit.bond) return chooseTwist(hit.bond);
+    if (!hit && state.twist) { state.twist = null; refresh(); redraw(); }
+    return;
+  }
+  if (state.tool === 'inspect') {
+    if (!hit) state.selected = [];
+    else if (hit.bond) state.selected = [hit.bond.a, hit.bond.b];
+    else if (state.selected.includes(hit.atom)) state.selected = state.selected.filter((a) => a !== hit.atom);
+    else state.selected = [...state.selected, hit.atom].slice(-4);
+    refresh();
+    redraw();
+  }
+}
+
+function startDrag(g, e) {
+  const hit = g.hit, mol = state.mol;
+  if (g.type === 'mouse' && (g.button !== 0 || g.shift)) return 'pan';
+  if (hit && hit.atom && state.tool === 'build') {
+    g.depth = camera.depthOf(hit.atom.p);
+    return 'pull';
+  }
+  if (hit && hit.atom && state.tool === 'move') {
+    startRelax();
+    g.depth = camera.depthOf(hit.atom.p);
+    g.pin = { i: hit.atom.i, t: hit.atom.p.slice(), k: 120 };
+    state.ff.pins.push(g.pin);
+    return 'move';
+  }
+  if (hit && hit.atom && state.tool === 'twist' && state.twist) {
+    const tw = state.twist;
+    g.side = tw.sideK.includes(hit.atom) && hit.atom !== tw.k ? tw.sideK : tw.sideJ.includes(hit.atom) && hit.atom !== tw.j ? tw.sideJ : null;
+    if (g.side) { g.atom = hit.atom; return 'twist'; }
+  }
+  return 'rotate';
+}
+
+function drag(g, p, dx, dy) {
+  if (g.kind === 'rotate') camera.rotate(dx, dy);
+  else if (g.kind === 'pan') camera.pan(dx, dy);
+  else if (g.kind === 'pull') {
+    const to = camera.pointAt(p.x, p.y, g.depth), over = pick(camera, scene, p.x, p.y, g.type === 'mouse' ? 4 : 12, g.hit.atom);
+    state.hover = over && over.atom ? over.atom : null;
+    state.ghost = { from: g.hit.atom.p, to: state.hover ? state.hover.p : to, el: state.hover || groupNow() ? 0 : state.element };
+  } else if (g.kind === 'move') {
+    g.pin.t = camera.pointAt(p.x, p.y, g.depth);
+    if (!state.relax) { state.relax = { steps: 0 }; }
+  } else if (g.kind === 'twist') {
+    // how the grabbed atom would move on screen for a small turn: turn by what brings it under the finger
+    const tw = state.twist, axis = V.norm(V.sub(tw.k.p, tw.j.p));
+    const speed = V.cross(axis, V.sub(g.atom.p, tw.k.p));
+    const a = camera.project(g.atom.p), b = camera.project(V.addScaled(g.atom.p, speed, 0.02));
+    if (!a || !b) return;
+    const sx = (b.x - a.x) / 0.02, sy = (b.y - a.y) / 0.02, l2 = sx * sx + sy * sy;
+    const turn = l2 > 4 ? (dx * sx + dy * sy) / l2 : (dx + dy) * 0.01;
+    twistBy(Math.max(-0.5, Math.min(0.5, turn)), g.side);
+    showCard();
+  }
+  redraw();
+}
+
+function endDrag(g, p) {
+  const mol = state.mol;
+  if (g.kind === 'pull') {
+    const from = g.hit.atom, target = state.hover;
+    state.ghost = null; state.hover = null;
+    if (target) {
+      // onto one of its own hydrogens: that hydrogen is where the new atom goes
+      const own = target.el === 1 && target.bonds.length === 1 && other(target.bonds[0], target) === from;
+      if (own) act(groupNow() ? build.attach(mol, target, groupNow()) : build.transmute(mol, target, state.element));
+      else act(build.connect(mol, from, target));
+    } else if (Math.hypot(p.x - g.start.x, p.y - g.start.y) > 26) {
+      const hint = V.norm(V.sub(camera.pointAt(p.x, p.y, g.depth), from.p));
+      if (groupNow()) {
+        const hs = neighbours(from).filter((h) => h.el === 1 && h.bonds.length === 1);
+        const best = hs.sort((a, b) => V.dot(V.sub(b.p, from.p), hint) - V.dot(V.sub(a.p, from.p), hint))[0];
+        act(build.attach(mol, best || from, groupNow()));
+      } else act(build.grow(mol, from, state.element, hint));
+    }
+  } else if (g.kind === 'move') {
+    state.ff.pins.length = 0;
+    state.ff.reset();
+    state.relax = { steps: 0 };
+    state.name = '';
+    state.history.length = state.at + 1;
+    state.history.push(snapshot());
+    state.at = state.history.length - 1;
+    refresh();
+  } else if (g.kind === 'twist') settleHeld();
+  redraw();
+}
+
+glCanvas.addEventListener('pointerdown', (e) => {
+  glCanvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, where(e));
+  if (pointers.size === 2) {
+    if (gesture && gesture.kind !== 'wait' && gesture.kind !== 'rotate' && gesture.kind !== 'pan') { endDrag(gesture, gesture.last); }
+    state.ghost = null;
+    const [a, b] = [...pointers.values()];
+    gesture = { kind: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, angle: Math.atan2(b.y - a.y, b.x - a.x) };
+    return;
+  }
+  if (pointers.size > 2) return;
+  const p = where(e);
+  state.fly = null;
+  gesture = { kind: 'wait', start: p, last: p, type: e.pointerType, button: e.button, shift: e.shiftKey, hit: pick(camera, scene, p.x, p.y, e.pointerType === 'mouse' ? 4 : 14) };
+  e.preventDefault();
+});
+
+glCanvas.addEventListener('pointermove', (e) => {
+  const p = where(e);
+  if (!pointers.has(e.pointerId)) {
+    if (e.pointerType === 'mouse') {
+      const hit = pick(camera, scene, p.x, p.y, 4), thing = hit ? hit.atom || hit.bond : null;
+      if (thing !== state.hover) { state.hover = thing; glCanvas.style.cursor = thing ? 'pointer' : ''; redraw(); }
+    }
+    return;
+  }
+  pointers.set(e.pointerId, p);
+  if (!gesture) return;
+  if (gesture.kind === 'pinch') {
+    if (pointers.size < 2) return;
+    const [a, b] = [...pointers.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, angle = Math.atan2(b.y - a.y, b.x - a.x);
+    if (d > 4 && gesture.d > 4) camera.zoom(gesture.d / d, cx, cy);
+    camera.pan(cx - gesture.cx, cy - gesture.cy);
+    camera.roll(-Math.atan2(Math.sin(angle - gesture.angle), Math.cos(angle - gesture.angle)));
+    Object.assign(gesture, { d, cx, cy, angle });
+    redraw();
+    return;
+  }
+  if (gesture.kind === 'done') return;
+  if (gesture.kind === 'wait') {
+    if (Math.hypot(p.x - gesture.start.x, p.y - gesture.start.y) < (gesture.type === 'mouse' ? 4 : 9)) return;
+    gesture.kind = startDrag(gesture, e);
+    state.hover = null;
+  }
+  drag(gesture, p, p.x - gesture.last.x, p.y - gesture.last.y);
+  gesture.last = p;
+});
+
+function release(e) {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.delete(e.pointerId);
+  const g = gesture;
+  if (!g) return;
+  if (g.kind === 'pinch') { if (pointers.size < 2) gesture = pointers.size ? { kind: 'done' } : null; return; }
+  if (g.kind === 'done') { if (!pointers.size) gesture = null; return; }
+  gesture = null;
+  if (g.kind === 'wait') { if (e.type === 'pointerup') tap(g.hit); return; }
+  endDrag(g, where(e));
+}
+glCanvas.addEventListener('pointerup', release);
+glCanvas.addEventListener('pointercancel', release);
+glCanvas.addEventListener('pointerleave', () => { if (state.hover && !gesture) { state.hover = null; redraw(); } });
+glCanvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  state.fly = null;
+  camera.zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * 0.0022), e.clientX, e.clientY);
+  redraw();
+}, { passive: false });
+glCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// ---- the bars
+
+// A tap that comes right after a flick of the finger is swallowed by the browser, which takes it for the finger
+// stopping the flick. So a finger presses a button when it lifts, and the browser's own click is called off.
+let pressing = null;
+document.addEventListener('touchstart', (e) => {
+  const t = e.touches.length === 1 ? e.touches[0] : null, b = t && e.target.closest ? e.target.closest('button') : null;
+  pressing = b ? { b, x: t.clientX, y: t.clientY } : null;
+}, { capture: true, passive: true });
+document.addEventListener('touchend', (e) => {
+  const p = pressing, t = e.changedTouches[0];
+  pressing = null;
+  if (!p || e.touches.length || !e.cancelable || Math.hypot(t.clientX - p.x, t.clientY - p.y) > 10) return;
+  e.preventDefault();
+  if (!p.b.disabled && p.b.isConnected) p.b.click();
+}, { capture: true, passive: false });
+document.addEventListener('touchcancel', () => { pressing = null; }, true);
+
+
+function setTool(tool) {
+  if (tool !== state.tool) state.room = 0;
+  state.tool = tool;
+  if (tool !== 'twist') state.twist = null;
+  if (tool !== 'inspect') state.selected = [];
+  refresh();
+  redraw();
+}
+
+$('#tools').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-tool]');
+  if (b) setTool(b.dataset.tool);
+});
+
+$('#strip').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.el) { state.element = +b.dataset.el; state.group = null; refresh(); }
+  else if (b.dataset.act === 'table') sheets.table();
+  else if (b.dataset.act === 'groups') sheets.groups();
+});
+
+$('#card').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const what = b.dataset.act;
+  if (what === 'welcome-done' || what === 'examples') {
+    state.welcome = false;
+    state.room = 0;
+    store.set('seen', true);
+    refresh();
+    if (what === 'examples') sheets.examples();
+  } else if (what === 'charge-up' || what === 'charge-down') {
+    const a = state.selected[0];
+    act(build.setCharge(state.mol, a, a.q + (what === 'charge-up' ? 1 : -1)));
+  } else if (what === 'newman') lookAlong();
+  else if (what === 'lowest') {
+    const best = state.twist.scan.points.reduce((p, q) => (q.e < p.e ? q : p));
+    twistTo(best.phi / DEG);
+    settleHeld();
+  }
+});
+
+// the energy curve is a slider for the angle
+function curveAngle(e) {
+  const r = $('#curve').getBoundingClientRect();
+  return (Math.max(0, Math.min(1, (e.clientX - r.left - 6) / (r.width - 12))) * 360 - 180) / DEG;
+}
+$('#card').addEventListener('pointerdown', (e) => {
+  if (e.target.id !== 'curve' || !state.twist) return;
+  e.target.setPointerCapture(e.pointerId);
+  curveHeld = true;
+  twistTo(curveAngle(e));
+  showCard(); redraw();
+});
+$('#card').addEventListener('pointermove', (e) => {
+  if (!curveHeld || !state.twist) return;
+  twistTo(curveAngle(e));
+  showCard(); redraw();
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  $('#card').addEventListener(type, () => {
+    if (!curveHeld) return;
+    curveHeld = false;
+    if (state.twist) settleHeld();
+  });
+}
+
+$('#undo').addEventListener('click', () => travel(state.at - 1));
+$('#redo').addEventListener('click', () => travel(state.at + 1));
+$('#tidy').addEventListener('click', () => { if (state.mol.atoms.length) { if (state.twist) { state.twist = null; refresh(); } startRelax(); } });
+$('#fit').addEventListener('click', () => keepInView(true));
+$('#look').addEventListener('click', () => sheets.look());
+$('#menu').addEventListener('click', () => sheets.menu());
+$('#formula').addEventListener('click', () => sheets.about());
+
+window.addEventListener('keydown', (e) => {
+  if (e.target.matches('input, textarea')) return;
+  const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+  if (mod && key === 'z') { e.preventDefault(); travel(state.at + (e.shiftKey ? 1 : -1)); }
+  else if (mod && key === 'y') { e.preventDefault(); travel(state.at + 1); }
+  else if (e.key === 'Escape') { if (!$('#sheet').hidden) closeSheet(); else if (state.selected.length || state.twist) { state.selected = []; state.twist = null; refresh(); redraw(); } }
+});
+
+// ---- panels
+
+let sheetAction = null;
+function openSheet(title, html, onAction) {
+  $('#sheet-title').textContent = title;
+  $('#sheet-body').innerHTML = html;
+  $('#sheet-body').scrollTop = 0;
+  sheetAction = onAction;
+  $('#sheet').hidden = false;
+  $('#shade').hidden = false;
+}
+
+function closeSheet() {
+  $('#sheet').hidden = true;
+  $('#shade').hidden = true;
+  sheetAction = null;
+}
+
+$('#shade').addEventListener('click', closeSheet);
+$('#sheet-close').addEventListener('click', closeSheet);
+$('#sheet-body').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (b && sheetAction) sheetAction(b.dataset.act, b, e);
+});
+$('#sheet-body').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (sheetAction) sheetAction('submit', e.target, e);
+});
+
+const item = (act, ico, title, note = '') => `<button class="item" data-act="${act}">${icon(ico)}<span>${title}${note ? `<small>${note}</small>` : ''}</span></button>`;
+const toggle = (act, title, on, note = '') => `<button class="item" role="switch" aria-checked="${on}" data-act="${act}"><span>${title}${note ? `<small>${note}</small>` : ''}</span><i class="switch"></i></button>`;
+const seg = (name, options, value) => `<div class="seg">${options.map(([v, t]) => `<button data-act="${name}" data-value="${v}" class="${v === value ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+
+function download(name, data, type) {
+  const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+const fileName = () => (state.name || formulaText(state.mol)).replace(/[^\w\-₀-₉()+,. ]+/g, '').replace(/[₀-₉]/g, (d) => '₀₁₂₃₄₅₆₇₈₉'.indexOf(d)).trim() || 'molecule';
+
+let library = null;
+async function loadLibrary() {
+  return library || (library = await import('./library.js'));
+}
+
+function saveSetting(key, value) {
+  settings[key] = value;
+  store.set('settings', settings);
+  build.settings.autoH = settings.autoH;
+  bounds();
+  redraw();
+}
+
+const sheets = {
+  menu() {
+    const empty = !state.mol.atoms.length;
+    openSheet('Vesper', `<div class="list">
+      ${item('new', 'plus', 'Start again', 'clears the table: undo brings it back')}
+      ${item('examples', 'book', 'Examples', 'shapes, functional groups, stereochemistry, biomolecules')}
+      ${item('find', 'search', 'Find a molecule by name', 'its 3D structure from PubChem')}
+      ${item('file', 'file', 'Open a file', 'MOL or SDF')}
+      ${item('saved', 'save', 'My molecules', 'kept on this device')}
+      </div><h3>This molecule</h3><div class="list">
+      ${empty ? '<p>Nothing on the table yet.</p>' : `${item('link', 'link', 'Copy a link to it', 'anyone who opens the link sees this molecule')}
+      ${item('png', 'image', 'Save a picture')}
+      ${item('mol', 'down', 'Save as a MOL file', 'opens in Avogadro, ChemDraw, PyMOL and others')}
+      ${item('xyz', 'down', 'Save as an XYZ file', 'coordinates for a calculation')}`}
+      </div><h3>Building</h3><div class="list">
+      ${toggle('autoH', 'Hydrogens look after themselves', settings.autoH, 'off: add and erase them by hand, for radicals and unusual valences')}
+      ${item('help', 'info', 'About and help')}
+      </div>`, async (act, b) => {
+      if (act === 'new') { closeSheet(); state.mol.assign(new Molecule()); state.name = ''; state.selected = []; state.twist = null; commit({ relax: false }); camera.set({ target: [0, 0, 0], q: camera.q, dist: 14 }); setTool('build'); }
+      else if (act === 'examples') sheets.examples();
+      else if (act === 'find') sheets.find();
+      else if (act === 'file') { closeSheet(); $('#file').click(); }
+      else if (act === 'saved') sheets.saved();
+      else if (act === 'help') sheets.help();
+      else if (act === 'autoH') { saveSetting('autoH', !settings.autoH); b.setAttribute('aria-checked', settings.autoH); }
+      else if (act === 'mol') { download(fileName() + '.mol', writeMol(state.mol, state.name || formulaText(state.mol)), 'chemical/x-mdl-molfile'); closeSheet(); }
+      else if (act === 'xyz') { download(fileName() + '.xyz', writeXyz(state.mol, state.name || formulaText(state.mol)), 'chemical/x-xyz'); closeSheet(); }
+      else if (act === 'png') { closeSheet(); savePicture(); }
+      else if (act === 'link') {
+        const url = `${location.origin}${location.pathname}#m=${pack(state.mol)}`;
+        closeSheet();
+        try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch (e) { openSheet('A link to this molecule', `<p>Copy this link:</p><div class="field"><input readonly value="${esc(url)}" onfocus="this.select()"></div>`, null); }
+      }
+    });
+  },
+
+  look() {
+    const body = () => `<h3>Style</h3>${seg('style', [['ball', 'Ball and stick'], ['fill', 'Space-filling'], ['stick', 'Sticks']], settings.style)}
+      <h3>Element symbols</h3>${seg('labels', [['none', 'None'], ['hetero', 'Not C or H'], ['all', 'All']], settings.labels)}
+      <h3>Show</h3><div class="list">
+      ${toggle('pairs', 'Lone pairs', settings.pairs, 'the electron pairs that are not in bonds')}
+      ${toggle('stereo', 'R, S, E and Z', settings.stereo, 'labels at stereocentres and double bonds')}
+      ${toggle('hydrogens', 'Hydrogens on carbon', settings.hydrogens)}
+      </div>`;
+    openSheet('How it is drawn', body(), (act, b) => {
+      if (b.dataset.value) saveSetting(act, b.dataset.value); else saveSetting(act, !settings[act]);
+      $('#sheet-body').innerHTML = body();
+    });
+  },
+
+  table() {
+    let cells = '';
+    for (let z = 1; z <= 118; z++) {
+      const [row, col] = tableCell(z);
+      cells += `<button data-act="el" data-z="${z}" class="${z === state.element && !state.group ? 'on' : ''}" style="grid-row:${row + (row > 7 ? 2 : 1)};grid-column:${col + 1};--c:#${EL[z].hex}" title="${EL[z].name}">${EL[z].sym}</button>`;
+    }
+    openSheet('The elements', `<div class="ptable-wrap"><div class="ptable">${cells}<span style="grid-row:8;grid-column:1;height:8px"></span></div></div>
+      <p class="note">Main-group elements get their hydrogens and lone pairs by the octet rule (expanded from the third period on). Metals are placed as bare atoms: bond them by dragging from one atom to another.</p>`, (act, b) => {
+      state.element = +b.dataset.z; state.group = null;
+      closeSheet(); refresh();
+    });
+    // on a narrow screen the table is wider than the panel: start where the picked element is
+    const on = $('.ptable .on') || $('.ptable [data-z="6"]'), wrap = $('.ptable-wrap');
+    wrap.scrollLeft = on.offsetLeft - wrap.clientWidth / 2 + on.offsetWidth / 2;
+  },
+
+  async groups() {
+    const lib = await loadLibrary();
+    openSheet('Groups', `<p>Pick a group, then tap the hydrogen it should replace.</p><div class="tiles">
+      <button class="tile" data-act="none"><b>Single atoms</b><small>back to the elements</small></button>
+      ${lib.GROUPS.map((g, i) => `<button class="tile" data-act="group" data-i="${i}"><b>${esc(g.name)}</b><small>${esc(g.text)}</small></button>`).join('')}</div>`, (act, b) => {
+      if (act === 'none') state.group = null;
+      else { const g = lib.GROUPS[+b.dataset.i]; state.group = { name: g.name, mol: Molecule.fromJSON(g.data), at: g.at, leave: g.leave }; }
+      closeSheet(); setTool('build');
+    });
+  },
+
+  async examples() {
+    const lib = await loadLibrary();
+    openSheet('Examples', lib.EXAMPLES.map((s, si) => `<h3>${esc(s.title)}</h3><div class="tiles">${s.items.map((m, mi) => `<button class="tile" data-act="open" data-s="${si}" data-m="${mi}"><b>${esc(m.name)}</b><small>${esc(m.note)}</small></button>`).join('')}</div>`).join(''), (act, b) => {
+      const m = lib.EXAMPLES[+b.dataset.s].items[+b.dataset.m];
+      closeSheet();
+      open(m.build ? build.fromCentre(m.build[0], m.build[1]) : Molecule.fromJSON(m.data), m.name, { relax: true });
+    });
+  },
+
+  find() {
+    openSheet('Find a molecule', `<form><p>Type a name: <b>caffeine</b>, <b>L-alanine</b>, <b>2-methylpropan-2-ol</b>. PubChem, the open database of the US National Institutes of Health, sends back a 3D structure.</p>
+      <div class="field"><input name="q" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Name of a molecule" enterkeyhint="search"><button class="btn main">Find</button></div><p id="find-status" role="status"></p></form>`, async (act, form) => {
+      if (act !== 'submit') return;
+      const status = $('#find-status'), q = form.elements.q.value;
+      status.textContent = 'Asking PubChem…';
+      try {
+        const { findMolecule } = await import('./pubchem.js');
+        const found = await findMolecule(q);
+        closeSheet();
+        open(found.mol, found.name, { relax: true });
+      } catch (e) {
+        status.textContent = e.message;
+      }
+    });
+    setTimeout(() => $('#sheet-body input')?.focus(), 50);
+  },
+
+  saved() {
+    const body = () => {
+      const list = store.get('saved', []);
+      return `<form><div class="field"><input name="name" maxlength="60" autocomplete="off" placeholder="A name for what is on the table" value="${esc(state.name)}"><button class="btn main"${state.mol.atoms.length ? '' : ' disabled'}>Save</button></div></form>
+        <div class="list">${list.length ? list.map((s, i) => `<div class="item"><button class="item" style="padding:0" data-act="load" data-i="${i}">${icon('atom')}<span>${esc(s.name)}<small>${esc(s.formula)}</small></span></button><button class="x" data-act="drop" data-i="${i}" aria-label="Delete ${esc(s.name)}">${icon('bin')}</button></div>`).join('') : '<p>Nothing saved yet. Saved molecules stay in this browser on this device.</p>'}</div>`;
+    };
+    openSheet('My molecules', body(), (act, b) => {
+      const list = store.get('saved', []);
+      if (act === 'submit') {
+        if (!state.mol.atoms.length) return;
+        const name = b.elements.name.value.trim() || formulaText(state.mol);
+        store.set('saved', [{ name, formula: formulaText(state.mol), data: pack(state.mol) }, ...list.filter((s) => s.name !== name)].slice(0, 200));
+        state.name = name; remember(); refresh();
+        toast('Saved');
+      } else if (act === 'drop') {
+        list.splice(+b.dataset.i, 1);
+        store.set('saved', list);
+      } else if (act === 'load') {
+        closeSheet();
+        try { open(unpack(list[+b.dataset.i].data), list[+b.dataset.i].name); } catch (e) { toast(e.message); }
+        return;
+      }
+      $('#sheet-body').innerHTML = body();
+    });
+  },
+
+  about() {
+    const mol = state.mol;
+    if (!mol.atoms.length) return sheets.menu();
+    const f = formula(mol), d = perceive(mol), ff = new ForceField(mol), total = ff.energy() * KJ, parts = ff.parts;
+    const share = Object.entries({ Bonds: [parts.bonds, '#5a48d6'], Angles: [parts.angles, '#e0a030'], Rotations: [parts.torsions, '#2f9e7a'], Contacts: [Math.max(0, parts.contacts), '#c9503c'] });
+    const sum = share.reduce((s, [, [v]]) => s + Math.max(0, v), 0) || 1;
+    const smiles = toSmiles(mol), marks = [...stereoLabels(mol).values()];
+    const html = `<dl class="facts">
+      <dt>Formula</dt><dd>${f.parts.map(([s, n]) => s + (n > 1 ? `<sub>${n}</sub>` : '')).join('')}${f.charge ? `<sup>${Math.abs(f.charge) > 1 ? Math.abs(f.charge) : ''}${f.charge > 0 ? '+' : '−'}</sup>` : ''}</dd>
+      <dt>Molar mass</dt><dd>${molarMass(mol).toFixed(3)} g/mol</dd>
+      <dt>Atoms</dt><dd>${mol.atoms.length}, in ${mol.pieces().length === 1 ? 'one piece' : mol.pieces().length + ' pieces'}</dd>
+      <dt>Rings</dt><dd>${d.rings.length ? `${d.rings.length}${d.rings.some((r) => r.aromatic) ? `, ${d.rings.filter((r) => r.aromatic).length} aromatic` : ''}` : 'none'}</dd>
+      <dt>Stereo</dt><dd>${marks.length ? marks.join(', ') : 'no labelled centres or double bonds'}</dd>
+      <dt>SMILES</dt><dd><span id="smiles">${esc(smiles)}</span></dd>
+      </dl>
+      <div class="row" style="display:flex;gap:8px;margin:10px 4px"><button class="btn main" data-act="name">Name it with PubChem</button><button class="btn" data-act="copy">Copy SMILES</button></div>
+      <p id="name-status" role="status"></p>
+      <h3>Strain in the model</h3>
+      <dl class="facts"><dt>Energy</dt><dd>${total.toFixed(1)} kJ/mol</dd></dl>
+      <div class="bar">${share.map(([, [v, c]]) => `<i style="width:${Math.max(0, v) / sum * 100}%;background:${c}"></i>`).join('')}</div>
+      <div class="legend">${share.map(([k, [v, c]]) => `<span><i style="background:${c}"></i>${k} ${(v * KJ).toFixed(1)}</span>`).join('')}</div>
+      <p class="note">From Vesper's own small force field (springs for bonds and angles, a term for each rotation, contacts between atoms; no charges). Good for comparing shapes of the same molecule, such as conformers. Not a quantum calculation.</p>`;
+    openSheet(state.name || 'This molecule', html, async (act) => {
+      if (act === 'copy') { try { await navigator.clipboard.writeText(smiles); toast('SMILES copied'); } catch (e) { toast('Select the SMILES above and copy it'); } }
+      if (act === 'name') {
+        const status = $('#name-status');
+        status.textContent = 'Asking PubChem…';
+        try {
+          const { identify } = await import('./pubchem.js');
+          const found = await identify(smiles);
+          if (!found) status.textContent = 'PubChem does not have this structure. It may still be a real compound, or one nobody has made.';
+          else {
+            status.innerHTML = `<b>${esc(found.name)}</b>${found.iupac ? `<br>IUPAC name: ${esc(found.iupac)}` : ''}<br><a href="https://pubchem.ncbi.nlm.nih.gov/compound/${found.cid}" target="_blank" rel="noopener">Its page on PubChem</a>`;
+            state.name = found.name; remember(); refresh();
+            $('#sheet-title').textContent = found.name;
+          }
+        } catch (e) { status.textContent = e.message; }
+      }
+    });
+  },
+
+  help() {
+    openSheet('About Vesper', `<p><b>Vesper is a molecular model kit.</b> You build by hand, and it keeps the chemistry straight: hydrogens fill open valences, new atoms go where VSEPR puts them, and a small force field settles the shape.</p>
+      <h3>Building</h3>
+      <p><b>Tap a hydrogen</b> (or any atom) to turn it into the element you picked. <b>Tap a bond</b> to step through single, double, triple. <b>Drag from an atom</b> onto another to bond them (that is how rings close), or outwards to add an atom; this is also how sulfur gets to six fluorines. <b>Groups</b> puts a whole phenyl, carboxyl or nitro group in place of a hydrogen.</p>
+      <h3>Looking</h3>
+      <p>One finger on the background turns the molecule, two fingers zoom, slide and roll it. With a mouse: drag, wheel, and right-drag to slide. The eye button changes the style and shows <b>lone pairs</b> and <b>R/S, E/Z</b> labels.</p>
+      <h3>Learning from it</h3>
+      <p><b>Measure</b>: tap one atom for its hybridisation, shape (AXE notation) and formal charge; two, three or four atoms for a distance, angle or dihedral. <b>Twist</b>: tap a bond to see the energy of a full turn around it, and drag to the conformer you want: staggered and eclipsed ethane, anti and gauche butane. <b>Move</b>: pull an atom and feel a ring resist. Tap the formula for the molar mass, SMILES and the name from PubChem.</p>
+      <h3>What it is not</h3>
+      <p>The shapes come from rules and a simple force field, not from quantum chemistry. Bond lengths are usually within a few hundredths of an ångström and conformer energies within a few kJ/mol for ordinary organic molecules; hydrogen bonds and charges between atoms are not in the model. R and S use the first CIP rule only, which covers nearly every textbook case; where it does not decide, no label is shown.</p>
+      <h3>Privacy and source</h3>
+      <p>Your molecules stay in your browser. Only when you ask for a name or search by name is that one request sent to <a href="https://pubchem.ncbi.nlm.nih.gov/" target="_blank" rel="noopener">PubChem</a>. Visits are counted without cookies (GoatCounter). Vesper is free and open source (MIT): <a href="https://github.com/h0bb3/vesper" target="_blank" rel="noopener">github.com/h0bb3/vesper</a>. Element data and example structures are from PubChem.</p>
+      <p class="note">Shortcuts on a keyboard: <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo, <kbd>Esc</kbd> close or deselect.</p>`, null);
+  },
+};
+
+function savePicture() {
+  draw();
+  const out = document.createElement('canvas');
+  out.width = glCanvas.width; out.height = glCanvas.height;
+  const c = out.getContext('2d');
+  c.drawImage(glCanvas, 0, 0);
+  c.drawImage(overCanvas, 0, 0);
+  out.toBlob((blob) => download(fileName() + '.png', blob), 'image/png');
+}
+
+$('#file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const { mol, name, flat } = parseMol(await file.text());
+    if (flat) flatten(mol);
+    open(mol, name || file.name.replace(/\.\w+$/, ''), { relax: flat });
+  } catch (err) {
+    toast(err.message, 4000);
+  }
+});
+
+/** A drawing has no depth and often no hydrogens: add those, nudge it out of its plane, and let it settle. */
+function flatten(mol) {
+  mol.atoms.forEach((a, i) => { a.p[2] += 0.25 * Math.sin(i * 2.4); });
+  const was = build.settings.autoH;
+  build.settings.autoH = true;
+  for (const a of [...mol.atoms]) if (a.el !== 1) build.adjustHydrogens(mol, a);
+  build.settings.autoH = was;
+}
+
+for (const b of document.querySelectorAll('#tools button')) b.querySelector('i').innerHTML = icon(b.dataset.tool);
+for (const id of ['undo', 'redo', 'menu', 'tidy', 'fit', 'look']) $('#' + id).innerHTML = icon(id);
+$('#sheet-close').innerHTML = icon('close');
+
+// ---- starting
+
+function start() {
+  readTheme();
+  layout();
+  const link = /[#&]m=([\w-]+)/.exec(location.hash);
+  const kept = store.get('current', null);
+  let opened = false;
+  if (link) {
+    try { open(unpack(link[1]), ''); opened = true; } catch (e) { toast('That link could not be read'); }
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+  if (!opened && kept && kept.m && kept.m.a.length) {
+    try { open(Molecule.fromJSON(kept.m), kept.name); opened = true; } catch (e) { /* start fresh */ }
+  }
+  if (!opened) {
+    const m = new Molecule();
+    build.place(m, 6, [0, 0, 0]);
+    build.settle(m);
+    open(m, '');
+    state.welcome = !store.get('seen', false);
+  }
+  state.history = [snapshot()];
+  state.at = 0;
+  state.fly = null;
+  bounds();
+  camera.target = state.centre.slice();
+  refresh();
+  requestAnimationFrame(() => {
+    layout();
+    camera.q = bestView();
+    camera.dist = fitDistance();
+    redraw();
+  });
+}
+
+window.addEventListener('resize', layout);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readTheme(); redraw(); });
+new ResizeObserver(layoutSoon).observe($('#dock'));
+start();
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  // the examples and groups are fetched once the page is quiet, so that they are there without a connection too
+  setTimeout(() => loadLibrary().catch(() => {}), 4000);
+}
+
+// For the tests, and for the curious in the console.
+window.vesper = {
+  state, settings, camera, scene, build, perceive, formulaText, toSmiles, pack, unpack, open, setTool, redraw, stereoLabels, pick, ready: true,
+  /** Nothing is moving and nothing is about to. */
+  idle: () => !state.relax && !state.fly && state.insetTo == null && !layoutTimer && !raf,
+};

@@ -1,0 +1,101 @@
+# Vesper
+
+A molecular model kit in the browser, made for chemistry students. You build by hand, in 3D, on a phone or a laptop.
+
+**Use it: <https://h0bb3.github.io/vesper/>**
+
+![Three phone screens: building aspirin, the energy of turning butane about its middle bond, and the seesaw shape of sulfur tetrafluoride with its lone pairs](assets/screens.png)
+
+The name is how chemists say VSEPR.
+
+## What you can do with it
+
+**Build as with a model kit.**
+
+- Tap a hydrogen to turn it into the element you picked: methane becomes ethane, then ethanol.
+- Tap a bond to step through single, double and triple.
+- Drag from one atom to another to bond them, which is how rings close. Drag outwards to add an atom, which is how sulfur gets six fluorines.
+- Put a whole group (phenyl, carboxyl, nitro and 16 more) in place of a hydrogen.
+
+Vesper keeps the chemistry straight while you do: hydrogens fill the open valences, new atoms go where VSEPR puts them, and a small force field settles the shape after every change.
+
+**Learn from what you built.**
+
+- **Measure**: one atom gives its hybridisation, its shape with AXE notation, lone pairs and formal charge. Two, three or four atoms give a distance, an angle or a dihedral.
+- **Twist**: tap a bond to see the energy of a full turn around it, and drag to any conformer. Staggered and eclipsed ethane, anti and gauche butane.
+- **Move**: pull an atom and watch the rest follow and settle.
+- Show lone pairs, R/S labels at stereocentres and E/Z at double bonds.
+- Tap the formula for the molar mass, the SMILES and the name of the compound (asked from PubChem).
+
+**Start from something.** 85 examples (VSEPR shapes, ions, functional groups, stereochemistry, biomolecules, medicines), any molecule PubChem has a 3D structure for, or a MOL or SDF file.
+
+**Keep and share.** A link that holds the whole molecule, a picture, a MOL or XYZ file, or a list kept in the browser. Once opened, Vesper also works without a connection and can be installed as an app.
+
+## How good the model is
+
+The shapes come from rules and a simple force field, not from quantum chemistry. These are numbers the tests check against measurements:
+
+| What | Vesper | Measured |
+| --- | --- | --- |
+| Ethane, barrier to rotation | 12.3 kJ/mol | 12.0 |
+| Butane, gauche above anti | 4.3 kJ/mol | 3.8 |
+| Butane, eclipsed (120°) above anti | 15.0 kJ/mol | 16 |
+| Butane, syn (0°) above anti | 24.6 kJ/mol | 19 to 25 |
+| Cyclohexane | settles into a chair, ring torsions ±56° | ±55° |
+| Benzene, C–C | 1.40 Å | 1.397 Å |
+| PCl₃, Cl–P–Cl | 99.0° | 100.3° |
+| SF₄, axial and equatorial F–S–F | 173° and 101.6° | 173° and 102° |
+
+What it leaves out:
+
+- There are no charges between atoms and no hydrogen bonds in the force field. Use the energies to compare shapes of one molecule, such as conformers, and not for anything else.
+- The distortions of molecules with five to seven electron domains (SF₄, ClF₃, BrF₅) are taken from measured shapes, not predicted.
+- R and S use the first CIP rule (atomic numbers, explored outwards). That decides nearly every textbook case; where it does not, no label is shown.
+- Metals are placed as bare atoms without valence rules.
+
+## Running it yourself
+
+Vesper is a static site with no build step and no dependencies. Serve the folder and open it:
+
+```
+python -m http.server 8000
+```
+
+## Tests
+
+```
+python tools/run_tests.py
+```
+
+This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless browser, then the scripts that use the page with a finger (`tools/e2e_build.py`) and with a mouse (`tools/e2e_mouse.py`).
+
+`python tools/check_pubchem.py` needs the network: it asks PubChem to name each of the 85 examples from the SMILES Vesper writes, which checks the SMILES and the stereochemistry in it against a database that knows.
+
+## The code
+
+| File | What it holds |
+| --- | --- |
+| `src/app.js` | the page: taps and drags for each tool, panels, undo, saving |
+| `src/molecule.js` | atoms and bonds |
+| `src/chem.js` | valences, rings, aromaticity, lone pairs, hybridisation, VSEPR shapes |
+| `src/builder.js` | the edits: place, grow, join, change a bond, attach a group, erase |
+| `src/forcefield.js` | the energy and its minimiser |
+| `src/stereo.js` | R/S and E/Z |
+| `src/formats.js` | MOL, XYZ, SMILES and the link format |
+| `src/pubchem.js` | the two requests to PubChem |
+| `src/renderer.js`, `src/view.js`, `src/shape.js` | drawing with WebGL2, the camera, picking, lone-pair lobes |
+| `src/elements.js`, `src/library.js` | data, written by `tools/make_elements.py` and `tools/make_library.py` |
+
+## Data and methods
+
+- Element data, colours and the 3D structures of the examples are from [PubChem](https://pubchem.ncbi.nlm.nih.gov/) (public domain).
+- Covalent radii: Cordero et al., *Dalton Trans.* 2008; Pyykkö and Atsumi, *Chem. Eur. J.* 2009.
+- The force field follows DREIDING (Mayo, Olafson and Goddard, *J. Phys. Chem.* 1990) with its barriers adjusted to the measurements in the table above. The minimiser is FIRE (Bitzek et al., *Phys. Rev. Lett.* 2006).
+
+## Privacy
+
+Your molecules stay in your browser. A request goes to PubChem only when you search by name or ask for the name of what you built. Visits are counted without cookies, with GoatCounter.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

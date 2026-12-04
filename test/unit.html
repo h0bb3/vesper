@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Vesper: unit tests</title></head>
+<body>
+<pre id="out">running…</pre>
+<script type="module">
+import { results, notes } from './harness.js';
+const files = new URLSearchParams(location.search).get('only')?.split(',') || ['core', 'formats'];
+try {
+  for (const f of files) await import(`./${f}.test.js`);
+} catch (e) {
+  results.push({ name: 'loading the tests', ok: false, error: String((e && e.stack) || e) });
+}
+document.getElementById('out').textContent = results.map((r) => (r.ok ? 'ok    ' : 'FAIL  ') + r.name + (r.ok ? '' : '\n      ' + r.error)).join('\n')
+  + '\n\n' + notes.join('\n');
+window.testResults = { results, notes };
+</script>
+</body>
+</html>

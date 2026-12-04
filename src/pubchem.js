@@ -1,0 +1,52 @@
+// PubChem (the open chemistry database of the US National Institutes of Health): a 3D structure for a
+// name, and a name for a structure. These are the only requests the app makes about what you build,
+// and only when you ask.
+import { parseMol } from './formats.js';
+
+const BASE = 'https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound';
+
+async function get(url, options) {
+  let r;
+  try {
+    r = await fetch(url, options);
+  } catch (e) {
+    throw new Error('PubChem could not be reached: are you online?');
+  }
+  if (r.status === 503 || r.status === 429) throw new Error('PubChem is busy: try again in a moment');
+  return r;
+}
+
+/** { mol, name, cid } for a name ('caffeine', 'L-alanine') or a PubChem number. */
+export async function findMolecule(query) {
+  const q = query.trim();
+  if (!q) throw new Error('Type a name first');
+  const where = /^\d+$/.test(q) ? `cid/${q}` : `name/${encodeURIComponent(q)}`;
+  const r = await get(`${BASE}/${where}/SDF?record_type=3d`);
+  if (!r.ok) {
+    const known = await get(`${BASE}/${where}/property/Title/JSON`);
+    if (known.ok) throw new Error('PubChem knows it, but has no 3D shape for it (salts, metals and very large molecules have none)');
+    throw new Error(`PubChem has nothing called "${q}"`);
+  }
+  const text = await r.text();
+  const { mol } = parseMol(text);
+  const cid = (/<PUBCHEM_COMPOUND_CID>\s*\n(\d+)/.exec(text) || [])[1] || '';
+  let name = q;
+  try {
+    const t = await get(`${BASE}/cid/${cid}/property/Title/JSON`);
+    if (t.ok) name = (await t.json()).PropertyTable.Properties[0].Title || q;
+  } catch (e) { /* the name typed will do */ }
+  return { mol, name, cid };
+}
+
+/** What PubChem calls the structure a SMILES describes: { cid, name, iupac }, or null when it is not there. */
+export async function identify(smiles) {
+  const r = await get(`${BASE}/smiles/property/Title,IUPACName/JSON`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'smiles=' + encodeURIComponent(smiles),
+  });
+  if (!r.ok) return null;
+  const p = (await r.json()).PropertyTable?.Properties?.[0];
+  if (!p || !p.CID) return null;
+  return { cid: p.CID, name: p.Title || '', iupac: p.IUPACName || '' };
+}

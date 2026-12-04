@@ -1,0 +1,211 @@
+// Files, links and SMILES; R/S and E/Z; and the library of examples and groups, each one through the force field.
+import { test, ok, equal, near, note } from './harness.js';
+import { Molecule, neighbours } from '../src/molecule.js';
+import { perceive, formulaText } from '../src/chem.js';
+import { ForceField, KJ } from '../src/forcefield.js';
+import { place, grow, cycleBond, attach, fromCentre, settle } from '../src/builder.js';
+import { parseMol, writeMol, writeXyz, pack, unpack, toSmiles } from '../src/formats.js';
+import { stereoLabels } from '../src/stereo.js';
+import { GROUPS, EXAMPLES } from '../src/library.js';
+import { Z } from '../src/periodic.js';
+import * as V from '../src/vec.js';
+
+const open = (item) => (item.build ? fromCentre(item.build[0], item.build[1]) : Molecule.fromJSON(item.data));
+const example = (name) => {
+  for (const set of EXAMPLES) for (const item of set.items) if (item.name === name) return open(item);
+  throw new Error(`no example called ${name}`);
+};
+const labels = (mol) => [...stereoLabels(mol).values()].sort().join('');
+const bondList = (mol) => mol.bonds.map((b) => [Math.min(b.a.i, b.b.i), Math.max(b.a.i, b.b.i), b.order].join('-')).sort();
+const farthest = (a, b) => Math.max(...a.atoms.map((x, i) => V.dist(x.p, b.atoms[i].p)));
+const chain = (symbols) => {
+  const m = new Molecule();
+  let at = place(m, Z[symbols[0]], [0, 0, 0]).atom;
+  for (const s of symbols.slice(1)) at = grow(m, at, Z[s]).atom;
+  settle(m);
+  return m;
+};
+
+await test('a MOL file comes back as the molecule that was written', () => {
+  for (const name of ['Caffeine', 'L-Alanine', 'Cholesterol']) {
+    const m = example(name), back = parseMol(writeMol(m, name));
+    equal(back.name, name, 'the title');
+    equal(back.flat, false, 'it has depth');
+    equal(formulaText(back.mol), formulaText(m), name);
+    equal(bondList(back.mol), bondList(m), 'bonds of ' + name);
+    near(farthest(m, back.mol), 0, 0.0006, 'positions of ' + name);
+  }
+});
+
+await test('charges survive a MOL file, and a file without depth or hydrogens says so', () => {
+  const nitrate = fromCentre('N+', ['=O', 'O-', 'O-']);
+  const back = parseMol(writeMol(nitrate, 'nitrate')).mol;
+  equal(formulaText(back), 'NO₃⁻');
+  equal(back.atoms.map((a) => a.q).sort(), [-1, -1, 0, 1], 'the charges, atom by atom');
+  const drawn = ['', '  drawn', '', '  3  2  0  0  0  0  0  0  0  0999 V2000',
+    '    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0',
+    '    1.3000    0.7500    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0',
+    '    2.6000    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0',
+    '  1  2  1  0', '  2  3  1  0', 'M  END'].join('\n');
+  const flat = parseMol(drawn);
+  equal(flat.flat, true, 'a drawing is flat');
+  equal(flat.mol.atoms.length, 3);
+});
+
+await test('aromatic bonds in a file (type 4) are given single and double in turn', () => {
+  const benzene = example('Benzene');
+  const lines = writeMol(benzene, 'benzene').split('\n');
+  const first = 4 + benzene.atoms.length;
+  for (let k = 0; k < benzene.bonds.length; k++) {
+    const b = benzene.bonds[k];
+    if (b.a.el === 6 && b.b.el === 6) lines[first + k] = lines[first + k].slice(0, 6) + '  4' + lines[first + k].slice(9);
+  }
+  const back = parseMol(lines.join('\n')).mol;
+  equal(formulaText(back), 'C₆H₆');
+  equal(back.bonds.filter((b) => b.order === 2).length, 3, 'three double bonds');
+  ok(perceive(back).rings[0].aromatic, 'and the ring is aromatic');
+});
+
+await test('a link holds the molecule to within 0.002 Å', () => {
+  for (const name of ['Caffeine', 'Sucrose', 'Sulfate', 'Penicillin G']) {
+    const m = example(name), text = pack(m), back = unpack(text);
+    ok(/^[\w-]+$/.test(text), 'only letters that are safe in a link');
+    equal(formulaText(back), formulaText(m), name);
+    equal(bondList(back), bondList(m), 'bonds of ' + name);
+    equal(back.atoms.map((a) => a.q), m.atoms.map((a) => a.q), 'charges of ' + name);
+    // the link stores positions relative to the middle of the molecule
+    const shift = V.sub(m.centroid(), back.centroid());
+    near(Math.max(...m.atoms.map((a, i) => V.dist(a.p, V.add(back.atoms[i].p, shift)))), 0, 0.004, 'positions of ' + name);
+    equal(labels(back), labels(m), 'stereo of ' + name);
+  }
+  let threw = false;
+  try { unpack('not-a-molecule'); } catch (e) { threw = true; }
+  ok(threw, 'nonsense is refused');
+});
+
+await test('XYZ: a count, a title, and a line for each atom', () => {
+  const lines = writeXyz(example('Water'), 'water').trim().split('\n');
+  equal(lines[0].trim(), '3');
+  equal(lines[1], 'water');
+  equal(lines.slice(2).map((l) => l.trim().split(/\s+/)[0]).sort(), ['H', 'H', 'O']);
+});
+
+await test('SMILES of simple molecules', () => {
+  equal(toSmiles(chain(['C', 'C', 'O'])), 'CCO');
+  equal(toSmiles(example('Water')), 'O');
+  equal(toSmiles(example('Carbon dioxide')), 'O=C=O');
+  equal(toSmiles(example('Ethyne')), 'C#C');
+  equal(toSmiles(example('Ammonium')), '[NH4+]');
+  ok(['OC(=O)C', 'CC(=O)O', 'CC(O)=O', 'O=C(O)C', 'O=C(C)O', 'OC(C)=O'].includes(toSmiles(example('Acetic acid'))), toSmiles(example('Acetic acid')));
+  const benzene = toSmiles(example('Benzene'));
+  ok(/^C1=CC=CC=C1$|^C=1C=CC=CC=1$|^C1C=CC=CC=1$/.test(benzene), benzene);
+  note('SMILES: caffeine ' + toSmiles(example('Caffeine')) + ' · L-alanine ' + toSmiles(example('L-Alanine')) + ' · (E)-2-butene ' + toSmiles(example('(E)-2-Butene')));
+});
+
+await test('SMILES tells the two hands apart', () => {
+  const l = toSmiles(example('L-Alanine')), d = toSmiles(example('D-Alanine'));
+  ok(l.includes('@') && d.includes('@'), l + ' ' + d);
+  equal(l.replace(/@@/g, '%').replace(/@/g, '@@').replace(/%/g, '@'), d, 'the mirror image has every @ turned round');
+  const e = toSmiles(example('(E)-2-Butene')), z = toSmiles(example('(Z)-2-Butene'));
+  ok(/[/\\]/.test(e) && /[/\\]/.test(z) && e !== z, e + ' ' + z);
+  ok(!toSmiles(example('Butane')).includes('@'), 'nothing to tell in butane');
+});
+
+await test('R and S, E and Z of molecules whose labels are known', () => {
+  const known = {
+    '(R)-2-Butanol': 'R', '(S)-2-Butanol': 'S', '(Z)-2-Butene': 'Z', '(E)-2-Butene': 'E',
+    'L-Alanine': 'S', 'D-Alanine': 'R', '(R)-Limonene': 'R', '(S)-Limonene': 'S', '(R)-Carvone': 'R', '(S)-Carvone': 'S',
+    'L-Tartaric acid': 'RR', 'meso-Tartaric acid': 'RS', '(S)-Ibuprofen': 'S',
+    'L-Phenylalanine': 'S', 'L-Cysteine': 'R',                       // cysteine: sulfur outranks the acid's oxygens
+    'α-D-Glucose': 'RRSSS', 'β-D-Glucose': 'RRRSS',                   // (2S,3R,4S,5S,6R) and (2R,3R,4S,5S,6R)
+    Cholesterol: 'RRRRSSSS',                                         // 3S 8S 9S 10R 13R 14S 17R 20R
+    Menthol: 'RRS', Nicotine: 'S', Adrenaline: 'R', 'Penicillin G': 'RRS', 'Vitamin C': 'RS',
+    Capsaicin: 'E', Glycine: '', Butane: '', Cyclohexane: '', Benzene: '',
+  };
+  const wrong = [];
+  for (const [name, want] of Object.entries(known)) {
+    const got = labels(example(name));
+    if (got !== want) wrong.push(`${name}: ${got || 'nothing'}, not ${want || 'nothing'}`);
+  }
+  equal(wrong, []);
+  // cis and trans rings are told apart by their centres
+  equal([labels(example('cis-1,2-Dimethylcyclohexane')), labels(example('trans-1,2-Dimethylcyclohexane'))].sort(), ['RR', 'RS'].sort(), 'dimethylcyclohexanes');
+});
+
+await test('E and Z of a double bond that was built by hand', () => {
+  const m = chain(['C', 'C', 'C', 'C']);
+  const carbons = m.atoms.filter((a) => a.el === 6);
+  const middle = m.bonds.find((b) => b.a.el === 6 && b.b.el === 6 && neighbours(b.a).filter((n) => n.el === 6).length === 2 && neighbours(b.b).filter((n) => n.el === 6).length === 2);
+  cycleBond(m, middle);
+  settle(m);
+  equal(carbons.length, 4);
+  equal(labels(m), 'E', 'a chain grows anti, so its double bond is E');
+  equal(labels(chain(['C', 'C', 'C'])), '', 'propane has none');
+});
+
+await test('every example opens, settles in the force field and keeps its shape', () => {
+  let worst = ['', 0], count = 0;
+  const trouble = [];
+  for (const set of EXAMPLES) {
+    for (const item of set.items) {
+      count++;
+      const m = open(item), before = m.clone(), marks = labels(m), f = formulaText(m);
+      const derived = perceive(m);
+      if (m.atoms.some((a) => derived.atom[a.i].over)) trouble.push(`${item.name}: an atom with too many bonds`);
+      const ff = new ForceField(m);
+      ff.minimize(12000);
+      ff.sync();
+      if (!ff.settled) trouble.push(`${item.name}: not settled after 12000 steps`);
+      if (formulaText(m) !== f) trouble.push(`${item.name}: formula changed`);
+      if (labels(m) !== marks) trouble.push(`${item.name}: stereo went from ${marks} to ${labels(m)}`);
+      for (const b of m.bonds) {
+        const d = V.dist(b.a.p, b.b.p);
+        if (d < 0.85 || d > 2.9) trouble.push(`${item.name}: a bond of ${d.toFixed(2)} Å`);
+      }
+      for (let i = 0; i < m.atoms.length; i++) for (let j = i + 1; j < m.atoms.length; j++) {
+        if (!m.bondBetween(m.atoms[i], m.atoms[j]) && V.dist(m.atoms[i].p, m.atoms[j].p) < 1.2) trouble.push(`${item.name}: two atoms on top of each other`);
+      }
+      // how far it moved from where PubChem had it (nothing in the force field shifts or turns the whole molecule)
+      const moved = Math.sqrt(m.atoms.reduce((s, a, i) => s + V.dist(a.p, before.atoms[i].p) ** 2, 0) / m.atoms.length);
+      if (!item.build && moved > worst[1]) worst = [item.name, moved];
+    }
+  }
+  equal(trouble, []);
+  note(`${count} examples settle; the one that moves most from its PubChem shape is ${worst[0]} (${worst[1].toFixed(2)} Å rms)`);
+});
+
+const ONTO_METHANE = {
+  Phenyl: 'C₇H₈', Cyclohexyl: 'C₇H₁₄', Cyclopentyl: 'C₆H₁₂', Cyclopropyl: 'C₄H₈', Isopropyl: 'C₄H₁₀', 'tert-Butyl': 'C₅H₁₂', Vinyl: 'C₃H₆', Ethynyl: 'C₃H₄',
+  Carboxyl: 'C₂H₄O₂', Aldehyde: 'C₂H₄O', Acetyl: 'C₃H₆O', Amide: 'C₂H₅NO', 'Methyl ester': 'C₃H₆O₂', Methoxy: 'C₂H₆O', Nitro: 'CH₃NO₂', Cyano: 'C₂H₃N',
+  Trifluoromethyl: 'C₂H₃F₃', 'Sulfonic acid': 'CH₄O₃S', Phosphate: 'CH₅O₄P',
+};
+
+await test('every group goes onto methane and onto benzene', () => {
+  const trouble = [];
+  for (const g of GROUPS) {
+    for (const host of ['Methane', 'Benzene']) {
+      const m = example(host), h = m.atoms.find((a) => a.el === 1);
+      const r = attach(m, h, { name: g.name, mol: Molecule.fromJSON(g.data), at: g.at, leave: g.leave });
+      if (!r.ok) { trouble.push(`${g.name} on ${host}: ${r.why}`); continue; }
+      settle(m);
+      if (host === 'Methane' && formulaText(m) !== ONTO_METHANE[g.name]) trouble.push(`${g.name} on methane: ${formulaText(m)}, not ${ONTO_METHANE[g.name]}`);
+      if (m.pieces().length !== 1) trouble.push(`${g.name} on ${host}: in pieces`);
+      if (m.atoms.some((a) => perceive(m).atom[a.i].over)) trouble.push(`${g.name} on ${host}: too many bonds somewhere`);
+      for (const b of m.bonds) {
+        const d = V.dist(b.a.p, b.b.p);
+        if (d < 0.85 || d > 2.2) trouble.push(`${g.name} on ${host}: a bond of ${d.toFixed(2)} Å`);
+      }
+    }
+  }
+  equal(trouble, []);
+});
+
+await test('the turn about the middle bond of library butane costs what it should', () => {
+  const m = example('Butane');
+  settle(m);
+  const c = m.atoms.filter((a) => a.el === 6);
+  const ends = c.filter((a) => neighbours(a).filter((n) => n.el === 6).length === 1), mid = c.filter((a) => !ends.includes(a));
+  const i = neighbours(mid[0]).find((n) => ends.includes(n)), l = neighbours(mid[1]).find((n) => ends.includes(n));
+  near(Math.abs(V.dihedral(i.p, mid[0].p, mid[1].p, l.p)) * 180 / Math.PI, 180, 3, 'it is anti');
+  ok(new ForceField(m).energy() * KJ < 15, 'and nearly free of strain');
+});

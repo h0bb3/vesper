@@ -1,0 +1,204 @@
+// What the bonds say about each atom: how many bonds it wants, its lone pairs, its steric number,
+// hybridisation and shape (VSEPR), the rings it is in and whether they are aromatic.
+import { EL, group, period, valenceElectrons, isMetal, hillOrder } from './periodic.js';
+import { neighbours, other } from './molecule.js';
+
+export const bondOrderSum = (atom) => atom.bonds.reduce((s, b) => s + b.order, 0);
+
+/** The total bond orders an atom of this element and charge may have, smallest first.
+ *  The octet rule gives the first; from the third period on, expanded octets give the rest (PCl5, SF6, XeF4).
+ *  null: no rule here (most metals), so hydrogens are never added on their own. */
+export function allowedValences(el, q = 0) {
+  if (el === 1) return [q === 0 ? 1 : 0];
+  if (el === 2) return [0];
+  const v = valenceElectrons(el);
+  if (v == null) return null;
+  if (isMetal(el) && el !== 4 && el !== 13) return null;      // Be and Al are kept: BeCl2, AlCl3
+  const e = v - q;
+  if (e <= 0) return [0];
+  if (e <= 4) return [e];
+  const base = Math.max(0, 8 - e);
+  if (period(el) < 3) return [base];
+  const out = [];
+  for (let n = base; n <= e; n += 2) out.push(n);
+  return out;
+}
+
+/** How many hydrogens an atom should carry, given its bonds to everything else. */
+export function wantedHydrogens(atom) {
+  const allowed = allowedValences(atom.el, atom.q);
+  if (!allowed) return 0;
+  let heavy = 0;
+  for (const b of atom.bonds) if (other(b, atom).el !== 1 || atom.el === 1) heavy += b.order;
+  if (atom.el === 1) return heavy === 0 && atom.q === 0 ? 1 : 0;   // a lone H becomes H2
+  const target = allowed.find((n) => n >= heavy);
+  return target === undefined ? 0 : target - heavy;
+}
+
+/** Could this atom take `extra` more bond order, shedding hydrogens or expanding its octet if it may? */
+export function roomFor(atom, extra) {
+  const allowed = allowedValences(atom.el, atom.q);
+  if (!allowed) return true;
+  let heavy = 0;
+  for (const b of atom.bonds) if (other(b, atom).el !== 1) heavy += b.order;
+  return allowed[allowed.length - 1] >= heavy + extra;
+}
+
+/** Lone pairs and unpaired electrons on an atom, and whether it has more bonds than it has electrons for. */
+export function electrons(atom) {
+  const v = valenceElectrons(atom.el);
+  if (v == null) return { known: false, lp: 0, radical: 0, over: false };
+  const bos = bondOrderSum(atom);
+  const free = v - atom.q - bos;
+  const shell = atom.el <= 2 ? 2 : 8;
+  const over = free < 0 || (period(atom.el) <= 2 && 2 * bos + Math.max(0, free) > shell);
+  return { known: true, lp: Math.max(0, Math.floor(free / 2)), radical: free > 0 ? free % 2 : 0, over };
+}
+
+const SHAPES = {
+  '2,0': 'linear', '3,0': 'trigonal planar', '2,1': 'bent',
+  '4,0': 'tetrahedral', '3,1': 'trigonal pyramidal', '2,2': 'bent',
+  '5,0': 'trigonal bipyramidal', '4,1': 'seesaw', '3,2': 'T-shaped', '2,3': 'linear',
+  '6,0': 'octahedral', '5,1': 'square pyramidal', '4,2': 'square planar', '3,3': 'T-shaped', '2,4': 'linear',
+  '7,0': 'pentagonal bipyramidal', '6,1': 'pentagonal pyramidal', '5,2': 'pentagonal planar',
+};
+const HYBRID = ['', '', 'sp', 'sp²', 'sp³', 'sp³d', 'sp³d²', 'sp³d³'];
+const ELECTRON_GEOMETRY = ['', '', 'linear', 'trigonal planar', 'tetrahedral', 'trigonal bipyramidal', 'octahedral', 'pentagonal bipyramidal'];
+
+/** Everything derived from the bonds alone, cached until they change:
+ *    rings   [{ atoms: [atom…], aromatic }]
+ *    atom    by atom.i: { sigma, lp, radical, over, conj, sn, hyb, shape, axe, inRing, aromatic, rings: [index…] }
+ *    bond    Map bond → { ring: smallest ring size or 0, aromatic }
+ */
+export function perceive(mol) {
+  if (mol._derived) return mol._derived;
+  const rings = findRings(mol);
+  const atomInfo = mol.atoms.map((a) => ({ ...electrons(a), sigma: a.bonds.length, conj: false, inRing: false, aromatic: false, rings: [] }));
+  const bondInfo = new Map(mol.bonds.map((b) => [b, { ring: 0, aromatic: false }]));
+  rings.forEach((ring, r) => {
+    const n = ring.atoms.length;
+    ring.atoms.forEach((a, k) => {
+      atomInfo[a.i].inRing = true;
+      atomInfo[a.i].rings.push(r);
+      const info = bondInfo.get(mol.bondBetween(a, ring.atoms[(k + 1) % n]));
+      if (!info.ring || n < info.ring) info.ring = n;
+    });
+  });
+  for (const ring of rings) {
+    ring.aromatic = isAromatic(mol, ring, atomInfo, bondInfo);
+    if (!ring.aromatic) continue;
+    const n = ring.atoms.length;
+    ring.atoms.forEach((a, k) => {
+      atomInfo[a.i].aromatic = true;
+      bondInfo.get(mol.bondBetween(a, ring.atoms[(k + 1) % n])).aromatic = true;
+    });
+  }
+  // A lone pair next to a pi bond is shared with it (amides, anilines, esters, enols, pyrrole, furan):
+  // the atom is then flat, sp2, and one pair fewer counts for its shape.
+  for (const a of mol.atoms) {
+    const info = atomInfo[a.i];
+    if (!info.lp || a.bonds.some((b) => b.order > 1)) continue;
+    if (!(a.el === 7 || a.el === 8 || a.el === 16 || (a.el === 6 && a.q < 0))) continue;
+    info.conj = neighbours(a).some((x) => (x.el === 6 || x.el === 7 || x.el === 5)
+      && (atomInfo[x.i].aromatic || x.bonds.some((b) => b.order > 1 && other(b, x) !== a)));
+  }
+  for (const a of mol.atoms) {
+    const info = atomInfo[a.i];
+    info.lpShape = info.lp - (info.conj ? 1 : 0);
+    info.sn = info.sigma + info.lpShape;
+    info.hyb = a.el === 1 || !info.known ? '' : HYBRID[info.sn] || '';
+    info.shape = info.sigma >= 2 ? SHAPES[`${info.sigma},${info.lpShape}`] || '' : '';
+    info.electronGeometry = info.sigma >= 2 ? ELECTRON_GEOMETRY[info.sn] || '' : '';
+    info.axe = info.sigma >= 2 ? `AX${sub(info.sigma)}${info.lpShape ? 'E' + sub(info.lpShape) : ''}` : '';
+  }
+  return (mol._derived = { rings, atom: atomInfo, bond: bondInfo });
+}
+
+const SUBS = '₀₁₂₃₄₅₆₇₈₉';
+const sub = (n) => (n === 1 ? '' : String(n).split('').map((d) => SUBS[d]).join(''));
+export const subscript = (n) => String(n).split('').map((d) => SUBS[d]).join('');
+
+/** The smallest ring through each ring bond, each ring once. */
+function findRings(mol) {
+  const found = new Map();
+  for (const bond of mol.bonds) {
+    // shortest way from a to b that does not use this bond
+    const prev = new Map([[bond.a, null]]);
+    let frontier = [bond.a], reached = false;
+    while (frontier.length && !reached) {
+      const next = [];
+      for (const x of frontier) {
+        for (const b of x.bonds) {
+          if (b === bond) continue;
+          const y = other(b, x);
+          if (prev.has(y)) continue;
+          prev.set(y, x);
+          if (y === bond.b) { reached = true; break; }
+          next.push(y);
+        }
+        if (reached) break;
+      }
+      frontier = next;
+    }
+    if (!reached) continue;
+    const atoms = [];
+    for (let x = bond.b; x; x = prev.get(x)) atoms.push(x);
+    const key = atoms.map((a) => a.i).sort((p, q) => p - q).join(',');
+    if (!found.has(key)) found.set(key, { atoms, aromatic: false });
+  }
+  return [...found.values()];
+}
+
+/** Hueckel's rule on one ring of a Kekule structure: 4n + 2 pi electrons, every atom able to take part. */
+function isAromatic(mol, ring, atomInfo, bondInfo) {
+  const inRing = new Set(ring.atoms);
+  let pi = 0;
+  for (const a of ring.atoms) {
+    if (a.bonds.some((b) => b.order === 3)) return false;
+    const double = a.bonds.find((b) => b.order === 2);
+    if (double) {
+      const x = other(double, a);
+      if (inRing.has(x) || bondInfo.get(double).ring) pi += 1;       // in this ring, or in the ring fused to it
+      else if (x.el === 8 || x.el === 7 || x.el === 16) pi += 0;      // C=O in a pyridone gives nothing
+      else return false;
+      continue;
+    }
+    const info = atomInfo[a.i];
+    if (info.lp >= 1 && (a.el === 7 || a.el === 8 || a.el === 16 || a.el === 34 || (a.el === 6 && a.q < 0))) pi += 2;
+    else if (info.lp === 0 && !info.radical && info.sigma === 3 && (a.el === 5 || (a.el === 6 && a.q > 0))) pi += 0;
+    else return false;
+  }
+  return pi % 4 === 2;
+}
+
+/** { parts: [[symbol, count]…] in Hill order, charge } */
+export function formula(mol) {
+  const counts = {};
+  let charge = 0;
+  for (const a of mol.atoms) {
+    counts[EL[a.el].sym] = (counts[EL[a.el].sym] || 0) + 1;
+    charge += a.q;
+  }
+  return { parts: hillOrder(counts).map((s) => [s, counts[s]]), charge };
+}
+
+const SUPS = { '+': '⁺', '-': '⁻', 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
+
+export function chargeText(q) {
+  if (!q) return '';
+  const n = Math.abs(q) === 1 ? '' : String(Math.abs(q));
+  return (n + (q > 0 ? '+' : '-')).split('').map((c) => SUPS[c]).join('');
+}
+
+export function formulaText(mol) {
+  const f = formula(mol);
+  return f.parts.map(([s, n]) => s + (n > 1 ? subscript(n) : '')).join('') + chargeText(f.charge);
+}
+
+export const molarMass = (mol) => mol.atoms.reduce((s, a) => s + EL[a.el].mass, 0);
+
+/** The partner group of an element, for the words on an atom's card. */
+export function describe(mol, atom) {
+  const d = perceive(mol).atom[atom.i];
+  return { ...d, el: EL[atom.el], charge: atom.q, group: group(atom.el) };
+}

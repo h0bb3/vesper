@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Vesper: build molecules by hand, in 3D</title>
+  <meta name="description" content="A molecular model kit in your browser, made for chemistry students. Build any molecule by tapping atoms, see its VSEPR shape, lone pairs, R and S centres and conformer energies, and turn it around in 3D. Works on a phone. Free, no sign-up." />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f2ec" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#10122b" />
+  <link rel="canonical" href="https://h0bb3.github.io/vesper/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Vesper" />
+  <meta property="og:url" content="https://h0bb3.github.io/vesper/" />
+  <meta property="og:title" content="Vesper: build molecules by hand, in 3D" />
+  <meta property="og:description" content="A molecular model kit in your browser for chemistry students: tap to build, see VSEPR shapes, lone pairs, R and S, and conformer energies. Works on a phone." />
+  <meta property="og:image" content="https://h0bb3.github.io/vesper/assets/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Vesper: a 3D model of a molecule beside the words Build molecules by hand." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "Vesper",
+    "url": "https://h0bb3.github.io/vesper/",
+    "description": "A molecular model kit in the browser for chemistry students: build molecules by hand in 3D, see VSEPR shapes, lone pairs, stereocentres and conformer energies.",
+    "applicationCategory": "EducationalApplication",
+    "operatingSystem": "Any",
+    "offers": { "@type": "Offer", "price": "0" },
+    "license": "https://opensource.org/licenses/MIT"
+  }
+  </script>
+  <link rel="icon" href="./assets/vesper.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./assets/icon-180.png" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./style.css" />
+  <script type="module" src="./src/app.js"></script>
+  <script data-goatcounter="https://h0bb3.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</head>
+<body>
+  <canvas id="gl" aria-label="The molecule, in 3D"></canvas>
+  <canvas id="over" aria-hidden="true"></canvas>
+
+  <header id="top">
+    <div class="brand" aria-label="Vesper">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="13" r="6.2" fill="currentColor"/><circle cx="6.5" cy="23" r="3.6" fill="currentColor" opacity=".55"/><circle cx="25.5" cy="23" r="3.6" fill="currentColor" opacity=".55"/><path d="M11.6 17.2 8.4 20.6M20.4 17.2l3.2 3.4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      <span>Vesper</span>
+    </div>
+    <button id="formula" class="pill" title="About this molecule"><b id="formula-text"></b><span id="mass-text"></span></button>
+    <span class="grow"></span>
+    <button id="undo" class="icon" aria-label="Undo" title="Undo"></button>
+    <button id="redo" class="icon" aria-label="Redo" title="Redo"></button>
+    <button id="menu" class="icon" aria-label="Menu" title="Menu"></button>
+  </header>
+
+  <div id="side">
+    <button id="tidy" class="icon" aria-label="Tidy up the shape" title="Tidy up the shape"></button>
+    <button id="fit" class="icon" aria-label="Fit to the screen" title="Fit to the screen"></button>
+    <button id="look" class="icon" aria-label="How it is drawn" title="How it is drawn"></button>
+  </div>
+
+  <div id="dock">
+    <div id="toast" role="status" aria-live="polite"></div>
+    <section id="card" hidden></section>
+    <p id="hint"></p>
+    <div id="strip" role="toolbar" aria-label="What to build with"></div>
+    <nav id="tools" aria-label="Tools">
+      <button data-tool="build"><i></i><span>Build</span></button>
+      <button data-tool="erase"><i></i><span>Erase</span></button>
+      <button data-tool="move"><i></i><span>Move</span></button>
+      <button data-tool="twist"><i></i><span>Twist</span></button>
+      <button data-tool="inspect"><i></i><span>Measure</span></button>
+    </nav>
+  </div>
+
+  <div id="shade" hidden></div>
+  <section id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <header><h2 id="sheet-title"></h2><button id="sheet-close" class="icon" aria-label="Close"></button></header>
+    <div id="sheet-body"></div>
+  </section>
+  <input type="file" id="file" hidden accept=".mol,.sdf,.mdl,.txt,chemical/x-mdl-molfile,chemical/x-mdl-sdfile" />
+  <noscript><p class="plain">Vesper is a 3D molecular model kit. It needs JavaScript to run.</p></noscript>
+</body>
+</html>
