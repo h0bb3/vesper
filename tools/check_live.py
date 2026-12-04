@@ -29,6 +29,9 @@ def main():
         p = b.page
         p.call('Network.enable')
         p.call('Network.setBlockedURLs', urls=['*gc.zgo.at*', '*goatcounter.com*'])
+        # as on a first visit: nothing kept from an earlier run of this script
+        origin = '/'.join(URL.split('/')[:3])
+        p.call('Storage.clearDataForOrigin', origin=origin, storageTypes='all')
         p.goto(URL)
         p.wait('window.vesper && vesper.ready', timeout=40)
         p.wait('vesper.idle()', timeout=30)
