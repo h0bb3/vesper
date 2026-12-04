@@ -1151,8 +1151,14 @@ start();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
-  // the examples and groups are fetched once the page is quiet, so that they are there without a connection too
-  setTimeout(() => loadLibrary().catch(() => {}), 4000);
+  // What this first visit loaded came in before the worker could keep a copy, so the page keeps one itself.
+  // The examples and the PubChem module follow once the page is quiet: then they are there without a connection too.
+  setTimeout(() => {
+    const loaded = [location.href.split('#')[0], ...performance.getEntriesByType('resource').map((r) => r.name)].filter((u) => u.startsWith(location.origin));
+    caches.open('vesper-1').then((c) => c.addAll([...new Set(loaded)])).catch(() => {});
+    loadLibrary().catch(() => {});
+    import('./pubchem.js').catch(() => {});
+  }, 3000);
 }
 
 // For the tests, and for the curious in the console.

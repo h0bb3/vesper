@@ -225,8 +225,7 @@ class Page:
             # minutes ago that the site still lets a browser reuse. Test what is published now.
             self.call('Network.enable')
             self.call('Network.setCacheDisabled', cacheDisabled=True)
-            # That is the page's own requests only: the kernel's worker fetches its modules on its own, and
-            # took a stale features.js from this profile's cache (2026-11-29). So the cache is emptied too.
+            # That covers the page's own requests only, so the cache is emptied too.
             self.call('Network.clearBrowserCache')
         self.call('Page.navigate', url=url)
         end = time.time() + timeout
