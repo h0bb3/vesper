@@ -31,6 +31,8 @@ Vesper keeps the chemistry straight while you do: hydrogens fill the open valenc
 
 **Keep and share.** A link that holds the whole molecule, a picture, a MOL or XYZ file, or a list kept in the browser. Once opened, Vesper also works without a connection and can be installed as an app.
 
+**Light or dark.** Vesper is dark where your device asks for dark. Under *How it is drawn* (the eye at the side) you can choose one yourself.
+
 ## How good the model is
 
 The shapes come from rules and a simple force field, not from quantum chemistry. These are numbers the tests check against measurements:

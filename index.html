@@ -5,8 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Vesper: build molecules by hand, in 3D</title>
   <meta name="description" content="A molecular model kit in your browser, made for chemistry students. Build any molecule by tapping atoms, see its VSEPR shape, lone pairs, R and S centres and conformer energies, and turn it around in 3D. Works on a phone. Free, no sign-up." />
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f2ec" />
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#10122b" />
+  <meta name="theme-color" content="#f4f2ec" />
+  <script>
+    // Light or dark, said before the page is drawn: what was chosen under "How it is drawn", or else what the
+    // device asks for. applyTheme in src/app.js says it again at each change.
+    (function () {
+      var theme = 'auto';
+      try { theme = (JSON.parse(localStorage.getItem('vesper.settings')) || {}).theme || 'auto'; } catch (e) { /* as the device */ }
+      var dark = theme === 'auto' ? matchMedia('(prefers-color-scheme: dark)').matches : theme === 'dark';
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      if (dark) document.querySelector('meta[name="theme-color"]').content = '#10122b';
+    })();
+  </script>
   <link rel="canonical" href="https://h0bb3.github.io/vesper/" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Vesper" />

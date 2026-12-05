@@ -1,7 +1,8 @@
 /* Vesper. One layout for every size: the molecule fills the screen; a bar on top, the tools at the bottom
-   where a thumb reaches them. Colours follow the system's light or dark setting. */
+   where a thumb reaches them. Light or dark: the root's data-theme says which. It is the device's setting, or what
+   was chosen under "How it is drawn" (the script in the head of index.html, and applyTheme in src/app.js). */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg-top: #f7f5f0; --bg-bottom: #e6e2d9; --fog: #ece9e2;
   --ink: #1c2028; --soft: #646b78; --line: rgba(28, 32, 40, .12);
   --panel: rgba(255, 255, 255, .88); --panel-solid: #ffffff; --raised: #f1efea;
@@ -12,16 +13,15 @@
   --radius: 16px;
   font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg-top: #0d1030; --bg-bottom: #221a46; --fog: #1a173b;
-    --ink: #eef0fb; --soft: #a2a7c4; --line: rgba(238, 240, 251, .14);
-    --panel: rgba(27, 28, 58, .86); --panel-solid: #1c1d3c; --raised: #2a2b52;
-    --accent: #a596ff; --accent-ink: #14122e; --accent-soft: #343068;
-    --edge: #05060f; --pair: #b9adff; --dot: #f4f1ff;
-    --plus: #ff7a6b; --minus: #7da2ff; --badge: #eef0fb; --badge-ink: #14122e;
-    --shadow: 0 6px 24px rgba(0, 0, 0, .45), 0 1px 3px rgba(0, 0, 0, .3);
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-top: #0d1030; --bg-bottom: #221a46; --fog: #1a173b;
+  --ink: #eef0fb; --soft: #a2a7c4; --line: rgba(238, 240, 251, .14);
+  --panel: rgba(27, 28, 58, .86); --panel-solid: #1c1d3c; --raised: #2a2b52;
+  --accent: #a596ff; --accent-ink: #14122e; --accent-soft: #343068;
+  --edge: #05060f; --pair: #b9adff; --dot: #f4f1ff;
+  --plus: #ff7a6b; --minus: #7da2ff; --badge: #eef0fb; --badge-ink: #14122e;
+  --shadow: 0 6px 24px rgba(0, 0, 0, .45), 0 1px 3px rgba(0, 0, 0, .3);
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }

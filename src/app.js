@@ -50,7 +50,7 @@ const store = {
   },
 };
 
-const settings = Object.assign({ style: 'ball', labels: 'hetero', pairs: false, hydrogens: true, stereo: true, autoH: true }, store.get('settings', {}));
+const settings = Object.assign({ style: 'ball', labels: 'hetero', pairs: false, hydrogens: true, stereo: true, autoH: true, theme: 'auto' }, store.get('settings', {}));
 build.settings.autoH = settings.autoH;
 
 const state = {
@@ -79,6 +79,16 @@ function readTheme() {
     top: rgb('--bg-top'), bottom: rgb('--bg-bottom'), fog: rgb('--fog'), edge: rgb('--edge'), accent: rgb('--accent'), pair: rgb('--pair'), dot: rgb('--dot'),
     accentCss: text('--accent'), softCss: text('--soft'), inkCss: text('--ink'), plus: text('--plus'), minus: text('--minus'), badge: text('--badge'), badgeText: text('--badge-ink'),
   };
+}
+
+const darkDevice = matchMedia('(prefers-color-scheme: dark)');
+/** Light or dark, as chosen or as the device asks: the root says which to the styles, the browser's own bar follows,
+ *  and what WebGL draws with is read anew. */
+function applyTheme() {
+  const dark = settings.theme === 'auto' ? darkDevice.matches : settings.theme === 'dark';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  $('meta[name="theme-color"]').content = dark ? '#10122b' : '#f4f2ec';
+  readTheme();
 }
 
 function layout() {
@@ -881,6 +891,7 @@ function saveSetting(key, value) {
   settings[key] = value;
   store.set('settings', settings);
   build.settings.autoH = settings.autoH;
+  if (key === 'theme') applyTheme();
   bounds();
   redraw();
 }
@@ -928,7 +939,8 @@ const sheets = {
       ${toggle('pairs', 'Lone pairs', settings.pairs, 'the electron pairs that are not in bonds')}
       ${toggle('stereo', 'R, S, E and Z', settings.stereo, 'labels at stereocentres and double bonds')}
       ${toggle('hydrogens', 'Hydrogens on carbon', settings.hydrogens)}
-      </div>`;
+      </div>
+      <h3>Light or dark</h3>${seg('theme', [['auto', 'As the device'], ['light', 'Light'], ['dark', 'Dark']], settings.theme)}`;
     openSheet('How it is drawn', body(), (act, b) => {
       if (b.dataset.value) saveSetting(act, b.dataset.value); else saveSetting(act, !settings[act]);
       $('#sheet-body').innerHTML = body();
@@ -1111,7 +1123,7 @@ $('#sheet-close').innerHTML = icon('close');
 // ---- starting
 
 function start() {
-  readTheme();
+  applyTheme();
   layout();
   const link = /[#&]m=([\w-]+)/.exec(location.hash);
   const kept = store.get('current', null);
@@ -1145,7 +1157,7 @@ function start() {
 }
 
 window.addEventListener('resize', layout);
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readTheme(); redraw(); });
+darkDevice.addEventListener('change', () => { applyTheme(); redraw(); });
 new ResizeObserver(layoutSoon).observe($('#dock'));
 start();
 

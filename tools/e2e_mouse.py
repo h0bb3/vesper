@@ -131,6 +131,28 @@ def main():
             time.sleep(0.1)
             check(f'the {style} style draws {count} bonds', p.js('vesper.scene.rodCount > 0') == (count > 0))
 
+        # light or dark: as the device (light, in this browser) until another is chosen; the choice is kept
+        theme = lambda: p.js('''[document.documentElement.dataset.theme, getComputedStyle(document.documentElement).getPropertyValue("--bg-top").trim(),
+            document.querySelector("meta[name=theme-color]").content, vesper.settings.theme]''')
+
+        def choose(value):
+            p.click('#look')
+            p.js('document.querySelector("[data-act=theme]").scrollIntoView()')
+            p.click(f'[data-act=theme][data-value={value}]')
+            p.click('#sheet-close')
+            time.sleep(0.1)
+
+        check('the page is light where the device is', theme(), ['light', '#f7f5f0', '#f4f2ec', 'auto'])
+        choose('dark')
+        check('Dark makes the page and the bar round it dark', theme(), ['dark', '#0d1030', '#10122b', 'dark'])
+        p.goto('index.html')
+        check('the choice is there before the page is drawn again', p.js('document.documentElement.dataset.theme'), 'dark')
+        p.wait('window.vesper && vesper.ready')
+        settle()
+        check('and after it', theme(), ['dark', '#0d1030', '#10122b', 'dark'])
+        choose('auto')
+        check('As the device gives the light page back', theme(), ['light', '#f7f5f0', '#f4f2ec', 'auto'])
+
         errors = [e for e in p.errors() if 'goatcounter' not in e]
         check('no errors in the console', errors, [])
     print(f'{len(failures)} failed' if failures else 'all passed')
