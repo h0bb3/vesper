@@ -18,7 +18,7 @@ export function connect(app) {
 
   /** Waits until nothing moves. A tab in the background gets no animation frames: there the steps are taken here. */
   async function rest() {
-    const moving = () => state.relax || state.fly || (state.twist && !state.twist.scan.done);
+    const moving = () => state.relax || state.fly || state.insetTo != null || (state.twist && !state.twist.scan.done) || (!document.hidden && app.arranging());
     while (moving()) {
       if (document.hidden) app.frame(performance.now());
       else {
@@ -63,6 +63,7 @@ export function connect(app) {
     if (!atom) throw new Error(`There is no atom ${i}: get_molecule lists them`);
     return atom;
   };
+  const unsure = (atoms) => (atoms.length ? atoms.map((x) => x.i) : undefined);
   const filled = () => { if (!state.mol.atoms.length) throw new Error('The table is empty: load or build a molecule first'); };
 
   function element(text) {
@@ -83,10 +84,12 @@ export function connect(app) {
     }
     if (e.action === 'set_bond') {
       if (!Array.isArray(e.atoms) || e.atoms.length !== 2 || ![0, 1, 2, 3].includes(e.order)) throw new Error('set_bond takes atoms: [a, b] and order: 0, 1, 2 or 3');
-      const [a, b] = e.atoms.map(ref), bond = mol.bondBetween(a, b);
+      const [a, b] = e.atoms.map(ref);
+      if (a === b) throw new Error('those are the same atom');
+      const bond = mol.bondBetween(a, b);
       if (bond) return e.order ? build.setBondOrder(mol, bond, e.order) : build.erase(mol, bond);
       if (!e.order) throw new Error('Those atoms are not bonded');
-      const [p, q] = [build.seat(a), build.seat(b)], there = mol.bondBetween(p, q);
+      const [p, q] = [build.seat(a), build.seat(b)], there = p !== q && mol.bondBetween(p, q);
       const r = there ? { ok: true } : build.connect(mol, p, q);
       return r.ok ? build.setBondOrder(mol, mol.bondBetween(p, q), e.order) : r;
     }
@@ -110,22 +113,23 @@ export function connect(app) {
       const ways = ['name', 'smiles', 'formula', 'cid', 'mol', 'link', 'saved'].filter((k) => a[k] != null && a[k] !== '');
       if (ways.length !== 1) throw new Error('Give one of name, smiles, formula, cid, file, mol, link or saved');
       const [way] = ways, what = String(a[way]).trim();
-      const more = {}, same = (item) => item.name.toLowerCase() === what.toLowerCase();
-      const example = way === 'name' && (await app.loadLibrary()).EXAMPLES.flatMap((s) => s.items).find(same);
+      const more = {};
+      const called = (list) => list.find((x) => x.name === what) || list.find((x) => x.name.toLowerCase() === what.toLowerCase());
+      const example = way === 'name' && called((await app.loadLibrary()).EXAMPLES.flatMap((s) => s.items));
       if (example) app.openExample(example);
-      else if (way === 'mol') app.openText(a.mol);
+      else if (way === 'mol') more.stereo_not_as_asked = unsure(app.openText(a.mol));
       else if (way === 'link' || way === 'saved') {
-        const kept = way === 'saved' && store.get('saved', []).find(same);
+        const kept = way === 'saved' && called(store.get('saved', []));
         if (way === 'saved' && !kept) throw new Error(`Nothing is saved as "${what}"`);
         const data = kept ? kept.data : (/[#&]m=([\w-]+)/.exec(what) || [])[1];
         if (!data) throw new Error('That is not a link to a molecule in Vesper');
         app.open(unpack(data), kept ? kept.name : '');
       } else {
         const pubchem = await import('./pubchem.js');
-        const found = await (way === 'smiles' ? pubchem.fromSmiles(what) : way === 'formula' ? pubchem.fromFormula(what) : pubchem.findMolecule(what));
+        const found = await (way === 'smiles' ? pubchem.fromSmiles(what) : way === 'formula' ? pubchem.fromFormula(what) : pubchem.fromName(what));
         app.open(found.mol, found.name, { relax: true });
-        Object.assign(more, { pubchem_cid: found.cid ? +found.cid : undefined, drawn_from_2d: found.drawn || undefined,
-          stereo_not_as_asked: found.unsure?.length ? found.unsure.map((x) => x.i) : undefined, others_with_this_formula: found.others });
+        Object.assign(more, { pubchem_cid: found.cid || undefined, drawn_from_2d: found.drawn || undefined,
+          stereo_not_as_asked: unsure(found.unsure), others_with_this_formula: found.others });
       }
       await rest();
       return { ...more, ...describe() };
@@ -154,9 +158,11 @@ export function connect(app) {
         throw new Error(`Edit ${n + 1} (${e.action}) could not be done: ${why}. Nothing was changed.`);
       });
       if (build.settings.autoH !== autoH) app.saveSetting('autoH', build.settings.autoH);
-      state.name = '';
-      app.commit({ relax: mol.atoms.length > 0 });
-      await rest();
+      if (edits.some((e) => e.action !== 'auto_hydrogens')) {
+        state.name = '';
+        app.commit({ relax: mol.atoms.length > 0 });
+        await rest();
+      } else { app.refresh(); app.redraw(); }
       return describe();
     },
 
@@ -221,7 +227,8 @@ export function connect(app) {
     async identify_molecule() {
       filled();
       const { identify } = await import('./pubchem.js');
-      const found = await identify(toSmiles(state.mol));
+      const asked = toSmiles(state.mol), found = await identify(asked);
+      if (toSmiles(state.mol) !== asked) throw new Error('The molecule was changed while PubChem looked for its name. Try again.');
       if (!found) return { found: false, note: 'PubChem does not have this structure' };
       state.name = found.name;
       app.remember(); app.refresh();

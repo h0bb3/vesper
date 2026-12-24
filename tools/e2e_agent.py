@@ -121,6 +121,12 @@ def main():
         check('without hydrogens of their own, atoms stay bare', got['formula'], 'O')
         use('edit_molecule', edits=[{'action': 'auto_hydrogens', 'on': True}])
 
+        use('load_molecule', name='Ethane')
+        check('an atom is not bonded to itself', use('edit_molecule', edits=[{'action': 'set_bond', 'atoms': [0, 0], 'order': 0}]), lambda t: 'same atom' in t)
+        n = p.js('vesper.state.history.length')
+        got = use('edit_molecule', edits=[{'action': 'auto_hydrogens', 'on': True}])
+        check('a setting alone is no change of the molecule', [got.get('name'), p.js('vesper.state.history.length')], ['Ethane', n])
+
         # measuring and conformers
         got = use('load_molecule', name='Butane')
         inner = [a['i'] for a in got['atoms'] if len(a['bonds']) == 2]
@@ -154,7 +160,12 @@ def main():
         check('saving in My molecules', use('saved_molecules', action='save', name='Ring')['saved'], [{'name': 'Ring', 'formula': 'C₆H₆'}])
         use('load_molecule', name='Water')
         check('and opening it again', [use('load_molecule', saved='ring')['formula'], on_screen()[1]], ['C₆H₆', 'Ring'])
+        use('load_molecule', name='Water')
+        use('saved_molecules', action='save', name='ring')
+        check('names that differ in case only are two', [use('load_molecule', saved=s)['formula'] for s in ('Ring', 'ring')], ['C₆H₆', 'H₂O'])
+        use('saved_molecules', action='delete', name='ring')
         check('and deleting it', use('saved_molecules', action='delete', name='Ring')['saved'], [])
+        use('load_molecule', name='Benzene')
         check('the examples and groups are listed', use('list_examples'), lambda v: len(v['examples']) == 6 and len(v['groups']) == 19)
 
         # the page and the agent together

@@ -9,8 +9,10 @@ const BASE = 'https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound';
 
 async function get(url, options) {
   let r;
+  const ask = () => fetch(url, options);
   try {
-    r = await fetch(url, options);
+    // when PubChem is asked too often its refusal looks to a page like no connection: wait a little and ask once more
+    r = await ask().catch(() => new Promise((done) => setTimeout(done, 1200)).then(ask));
   } catch (e) {
     throw new Error('PubChem could not be reached: are you online?');
   }
@@ -55,6 +57,17 @@ async function structure(where, options) {
   if (!r.ok) return null;
   const { mol, wedges } = parseMol(await r.text());
   return { mol, drawn, unsure: drawn ? fromDrawing(mol, wedges) : [] };
+}
+
+/** As findMolecule, but what has no 3D structure (salts, metals) is made from its drawing: { mol, name, cid, drawn, unsure }. */
+export async function fromName(query) {
+  const q = query.trim();
+  const r = await get(`${BASE}/${/^\d+$/.test(q) ? `cid/${q}` : `name/${encodeURIComponent(q)}`}/property/Title/JSON`);
+  if (!r.ok) throw new Error(`PubChem has nothing called "${q}"`);
+  const { CID: cid, Title: name } = (await r.json()).PropertyTable.Properties[0];
+  const found = await structure(`cid/${cid}`);
+  if (!found) throw new Error(`PubChem has no structure to show for "${q}"`);
+  return { ...found, name: name || q, cid };
 }
 
 /** { mol, name, cid, drawn, unsure } for a SMILES, also of a molecule PubChem does not have (then without a name). */

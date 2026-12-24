@@ -21,15 +21,17 @@ ASK = '''(async () => {
   const { toSmiles } = await import('./src/formats.js'), { identify, findMolecule } = await import('./src/pubchem.js');
   const { fromCentre } = await import('./src/builder.js');
   const out = [];
-  // two at a time: PubChem takes at most five requests a second
+  // two at a time, but no more than five requests a second: that is what PubChem allows
+  let free = 0;
+  const turn = () => { const now = Date.now(), at = Math.max(now, free); free = at + 220; return new Promise((r) => setTimeout(r, at - now)); };
   const items = lib.EXAMPLES.flatMap((s) => s.items), rows = [];
   const ask = async (n) => {
     const item = items[n];
     const mol = item.build ? fromCentre(item.build[0], item.build[1]) : Molecule.fromJSON(item.data), smiles = toSmiles(mol);
     let got;
+    await turn();
     try { got = await identify(smiles); } catch (e) { got = { name: 'ERROR ' + e.message, iupac: '' }; }
     rows[n] = [item.name, smiles, got ? got.name : '(not in PubChem)', got ? got.iupac : ''];
-    await new Promise((r) => setTimeout(r, 220));
   };
   let next = 0;
   await Promise.all([0, 1].map(async () => { while (next < items.length) await ask(next++); }));
@@ -61,7 +63,10 @@ ASK_MORE = '''(async () => {
     const body = 'smiles=' + encodeURIComponent(smiles), headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
     const { mol, wedges } = parseMol(await (await fetch('https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/SDF', { method: 'POST', headers, body })).text());
     fromDrawing(mol, wedges);
-    const [a, b] = [await identify(smiles), await identify(toSmiles(mol))];
+    await pause();
+    const a = await identify(smiles);
+    await pause();
+    const b = await identify(toSmiles(mol));
     kept.push([name, !!a && !!b && a.cid === b.cid, toSmiles(mol)]);
     await pause();
   }

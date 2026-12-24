@@ -8,7 +8,7 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 
 ## Tests
 
-`python tools/run_tests.py` runs everything. The parts are independent (`run_tests.py unit`, and each `tools/e2e_*.py`), so they can run at the same time, but each starts a Chrome that draws in software: with six at once `e2e_build.py` has timed out waiting for the energy curve. After a change to `src/pubchem.js`, `src/formats.js` or `fromDrawing`, also run `python tools/check_pubchem.py` (network). There "LOOK" on an example mostly means that PubChem uses another name.
+`python tools/run_tests.py` runs everything. The parts are independent (`run_tests.py unit`, and each `tools/e2e_*.py`), so they can run at the same time, but each starts a Chrome that draws in software: with six at once `e2e_build.py` has timed out waiting for the energy curve. After a change to `src/pubchem.js`, `src/formats.js` or `fromDrawing`, also run `python tools/check_pubchem.py` (network). There "LOOK" on an example mostly means that PubChem uses another name. PubChem allows five requests a second: do not run two scripts against it at once. Past the limit the page can only say that PubChem could not be reached.
 
 ## The MCP server (decided 2026-12-24)
 

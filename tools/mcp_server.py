@@ -53,7 +53,8 @@ class Tab:
 class Hub:
     def __init__(self):
         self.tabs, self.waiting = [], {}        # waiting: call id → (the tab, a queue for the answer)
-        self.ids = itertools.count(1)
+        # from the clock: a page may still answer a call of the server that was here before
+        self.ids = itertools.count(int(time.time() * 1000))
         self.lock, self.finding = threading.Lock(), threading.Lock()
         self.url = ''
 
@@ -98,7 +99,9 @@ class Hub:
             if not here:
                 raise RuntimeError('The page was closed. Try again.')
             tab.calls.put({'id': n, 'name': name, 'title': TITLES[name], 'args': args})
-            got = answer.get()
+            got = answer.get(timeout=120)
+        except queue.Empty:
+            raise RuntimeError('The page did not answer within two minutes. Try again, or ask the user to look at it.')
         finally:
             with self.lock:
                 del self.waiting[n]

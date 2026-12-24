@@ -918,11 +918,13 @@ function startAgain() {
 
 const openExample = (m) => open(m.build ? build.fromCentre(m.build[0], m.build[1]) : Molecule.fromJSON(m.data), m.name, { relax: true });
 
-/** Opens what a MOL or SDF file holds. */
+/** Opens what a MOL or SDF file holds. Returns the atoms whose R or S may not be what the file says. */
 function openText(text, title = '') {
   const { mol, name, flat, wedges } = parseMol(text);
-  if (flat) build.fromDrawing(mol, wedges, true);
+  const unsure = flat ? build.fromDrawing(mol, wedges, true) : [];
   open(mol, name || title, { relax: flat });
+  if (unsure.length) toast('Not every R and S of the drawing could be kept: check them', 5000);
+  return unsure;
 }
 
 /** Keeps what is on the table in the list of this browser. */
@@ -1215,5 +1217,6 @@ if (location.hostname === '127.0.0.1' && new URLSearchParams(location.search).ha
   import('./agent.js').then(({ connect }) => connect({
     state, settings, camera, store, commit, travel, open, openExample, openText, keep, closeSheet, saveSetting, setTool, refresh, redraw,
     remember, chooseTwist, twistTo, settleHeld, goToLowest, lookAlong, flyTo, bestView, fitDistance, bounds, frame, picture, linkTo, loadLibrary, toast,
+    arranging: () => layoutTimer !== 0,
   }));
 }
