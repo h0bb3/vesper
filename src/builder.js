@@ -164,7 +164,7 @@ export function cycleBond(mol, bond) {
 }
 
 /** A hydrogen stands for the place it holds on its atom: joining "to a hydrogen" joins to that atom. */
-const seat = (atom) => (atom.el === 1 && atom.bonds.length === 1 && other(atom.bonds[0], atom).el !== 1 ? other(atom.bonds[0], atom) : atom);
+export const seat = (atom) => (atom.el === 1 && atom.bonds.length === 1 && other(atom.bonds[0], atom).el !== 1 ? other(atom.bonds[0], atom) : atom);
 
 /** Joins two atoms with a bond (closing a ring, or making one molecule of two); one more bond if they are joined. */
 export function connect(mol, a, b) {
@@ -223,7 +223,7 @@ export function attach(mol, target, group) {
     const c = g.centroid(), home = mol.atoms.length ? mol.centroid() : [0, 0, 0];
     for (const a of g.atoms) mol.addAtom(a.el, V.add(V.add(V.sub(a.p, c), home), shift), a.q);
     for (const b of g.bonds) mol.addBond(mol.atoms[base + b.a.i], mol.atoms[base + b.b.i], b.order);
-    return { ok: true, added: mol.atoms.slice(base) };
+    return { ok: true, atom: mol.atoms[base + group.at], added: mol.atoms.slice(base) };
   }
   let host = seat(target), leaving = target !== host ? target : hydrogens(host).find((h) => h.bonds.length === 1);
   if (host.el === 1) return no('Attach it to an atom that can bond further');
@@ -250,7 +250,7 @@ export function attach(mol, target, group) {
   setLength(mol, bond, host, added);
   spin(mol, host, copy.get(F), added);
   adjustHydrogens(mol, host);
-  return { ok: true, added };
+  return { ok: true, atom: copy.get(F), added };
 }
 
 const bounds = (mol) => { const c = mol.centroid(); return Math.max(0, ...mol.atoms.map((a) => V.dist(a.p, c))); };
@@ -292,6 +292,79 @@ export function settle(mol, steps = 3000) {
   const e = ff.minimize(steps);
   ff.sync();
   return e;
+}
+
+// ---- from a drawing to a shape
+
+/** The hand of each centre with a wedge, read from a flat drawing: { centre, three, sign }: the sign that the
+ *  volume spanned by the bonds to `three` must have. */
+function hands(wedges) {
+  const out = new Map();
+  for (const [centre, to, up] of wedges) {
+    const around = neighbours(centre), at = (n) => V.sub(n.p, centre.p);
+    if (out.has(centre) || around.length < 3 || around.length > 4) continue;
+    const three = around.filter((n) => around.length === 3 || n !== to).sort((p, q) => Math.atan2(at(p)[1], at(p)[0]) - Math.atan2(at(q)[1], at(q)[0]));
+    // with all four drawn, the other three go round anticlockwise under a wedge, or over a hash
+    let sign = up ? -1 : 1;
+    if (around.length === 3) {
+      const [a, b, c] = three.map((n) => (n === to ? V.add(at(n), [0, 0, up ? 1 : -1]) : at(n)));
+      sign = Math.sign(V.dot(V.cross(a, b), c));
+    }
+    if (sign) out.set(centre, { centre, three, sign });
+  }
+  return [...out.values()];
+}
+
+const volume = ({ centre, three }) => { const [a, b, c] = three.map((n) => V.sub(n.p, centre.p)); return V.dot(V.cross(a, b), c); };
+
+/** Turns a centre into its mirror image and leaves the rest as it is; false when four ring bonds hold it. */
+function invert(centre) {
+  const around = neighbours(centre);
+  const branch = (n) => {
+    const seen = new Set([centre, n]);
+    for (const todo = [n]; todo.length;) for (const x of neighbours(todo.pop())) if (!seen.has(x)) { seen.add(x); todo.push(x); }
+    seen.delete(centre);
+    return seen;
+  };
+  const free = around.map((n) => [n, branch(n)]).filter(([n, side]) => !around.some((x) => x !== n && side.has(x))).sort((p, q) => p[1].size - q[1].size);
+  if (free.length >= 2) {                               // two branches change places: half a turn about the line between them
+    const [[p, P], [q, Q]] = free, axis = V.add(dirTo(centre, p), dirTo(centre, q));
+    const line = V.len(axis) < 1e-3 ? V.perpendicular(dirTo(centre, p)) : V.norm(axis);
+    for (const a of [...P, ...Q]) a.p = V.rotateAbout(a.p, centre.p, line, Math.PI);
+    return true;
+  }
+  const ring = around.filter((n) => !free.some(([f]) => f === n));
+  if (ring.length !== 3) return false;
+  // a corner of several rings goes through the plane of its three neighbours, and takes its branch along
+  const mid = V.scale(ring.reduce((s, n) => V.add(s, n.p), [0, 0, 0]), 1 / 3), inPlane = V.norm(V.sub(ring[1].p, ring[0].p));
+  for (const a of [centre, ...free.flatMap(([, side]) => [...side])]) a.p = V.rotateAbout(a.p, mid, inPlane, Math.PI);
+  return true;
+}
+
+/** Makes a flat drawing three-dimensional. Its wedges ([from, to, up]) decide the hand of the stereocentres, and the
+ *  force field finds the shape. `fill`: put in the hydrogens that a drawing leaves out. Returns the atoms whose hand
+ *  could not be had. */
+export function fromDrawing(mol, wedges, fill = false) {
+  const want = hands(wedges), drawn = new Set(wedges.map(([, to]) => to));
+  mol.atoms.forEach((a, i) => { a.p[2] += 0.25 * Math.sin(i * 2.4); });
+  for (const [from, to, up] of wedges) {
+    to.p[2] = up ? 1 : -1;
+    for (const h of hydrogens(from)) if (!drawn.has(h)) h.p[2] = up ? -1 : 1;
+  }
+  if (fill) {
+    const was = settings.autoH;
+    settings.autoH = true;
+    for (const a of [...mol.atoms]) if (a.el !== 1) adjustHydrogens(mol, a);
+    settings.autoH = was;
+  }
+  const wrong = () => want.filter((w) => Math.sign(volume(w)) !== w.sign);
+  for (let k = 0; k < 8 && want.length; k++) {
+    settle(mol);
+    const bad = wrong();
+    if (!bad.length) break;
+    for (const w of bad) invert(w.centre);
+  }
+  return wrong().map((w) => w.centre);
 }
 
 export { perceive };

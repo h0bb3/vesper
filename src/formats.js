@@ -6,7 +6,8 @@ import { allowedValences } from './chem.js';
 import { stereoParts } from './stereo.js';
 import * as V from './vec.js';
 
-/** { mol, name, flat }: flat when every atom lies in one plane, as in a file from a drawing program. */
+/** { mol, name, flat, wedges }: flat when every atom lies in one plane, as in a file from a drawing program;
+ *  wedges: [from, to, up] for each wedge or hash of the drawing, `from` its narrow end. */
 export function parseMol(text) {
   const lines = text.replace(/\r/g, '').split('\n');
   const at = lines.findIndex((l) => /V2000/.test(l));
@@ -16,7 +17,7 @@ export function parseMol(text) {
   }
   const na = parseInt(lines[at].slice(0, 3), 10), nb = parseInt(lines[at].slice(3, 6), 10);
   if (!(na > 0)) throw new Error('The file has no atoms in it');
-  const mol = new Molecule(), aromatic = [];
+  const mol = new Molecule(), aromatic = [], wedges = [];
   for (let i = 0; i < na; i++) {
     const l = lines[at + 1 + i] || '';
     let x = parseFloat(l.slice(0, 10)), y = parseFloat(l.slice(10, 20)), z = parseFloat(l.slice(20, 30)), sym = l.slice(31, 34).trim(), code = parseInt(l.slice(36, 39), 10) || 0;
@@ -37,6 +38,8 @@ export function parseMol(text) {
     }
     const bond = mol.addBond(mol.atoms[a - 1], mol.atoms[b - 1], t >= 1 && t <= 3 ? t : 1);
     if (t === 4) aromatic.push(bond);
+    const wedge = parseInt(l.slice(9, 12), 10);
+    if (t === 1 && (wedge === 1 || wedge === 6)) wedges.push([bond.a, bond.b, wedge === 1]);
   }
   let first = true;
   for (let i = at + 1 + na + nb; i < lines.length && !/^M {2}END/.test(lines[i]) && !/^\$\$\$\$/.test(lines[i]); i++) {
@@ -48,7 +51,7 @@ export function parseMol(text) {
   if (aromatic.length) kekulize(mol, aromatic);
   mol.touch();
   const zs = mol.atoms.map((a) => a.p[2]);
-  return { mol, name: (lines[at - 3] || '').trim(), flat: Math.max(...zs) - Math.min(...zs) < 0.01 };
+  return { mol, name: (lines[at - 3] || '').trim(), flat: Math.max(...zs) - Math.min(...zs) < 0.01, wedges };
 }
 
 /** Turns bonds marked aromatic into alternating single and double bonds. */

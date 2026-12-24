@@ -3,7 +3,7 @@ import { test, ok, equal, near, note } from './harness.js';
 import { Molecule, neighbours } from '../src/molecule.js';
 import { perceive, formulaText } from '../src/chem.js';
 import { ForceField, KJ } from '../src/forcefield.js';
-import { place, grow, cycleBond, attach, fromCentre, settle } from '../src/builder.js';
+import { place, grow, cycleBond, attach, fromCentre, fromDrawing, settle } from '../src/builder.js';
 import { parseMol, writeMol, writeXyz, pack, unpack, toSmiles } from '../src/formats.js';
 import { stereoLabels } from '../src/stereo.js';
 import { GROUPS, EXAMPLES } from '../src/library.js';
@@ -64,6 +64,20 @@ await test('aromatic bonds in a file (type 4) are given single and double in tur
   equal(formulaText(back), 'C₆H₆');
   equal(back.bonds.filter((b) => b.order === 2).length, 3, 'three double bonds');
   ok(perceive(back).rings[0].aromatic, 'and the ring is aromatic');
+});
+
+await test('a drawing becomes the hand its wedges say', () => {
+  // alanine with the hydrogens left out: nitrogen above the centre, on a wedge (1) or a hash (6)
+  const drawing = (wedge) => ['', '', '', '  6  5  0  0  0  0  0  0  0  0999 V2000',
+    ...[['C', 0, 0], ['N', 0, 1], ['C', -0.87, -0.5], ['C', 0.87, -0.5], ['O', 0.87, -1.5], ['O', 1.73, 0]]
+      .map(([el, x, y]) => `${x.toFixed(4).padStart(10)}${y.toFixed(4).padStart(10)}    0.0000 ${el}   0  0`),
+    `  1  2  1  ${wedge}`, '  1  3  1  0', '  1  4  1  0', '  4  5  2  0', '  4  6  1  0', 'M  END'].join('\n');
+  for (const [wedge, label] of [[1, 'R'], [6, 'S']]) {
+    const { mol, flat, wedges } = parseMol(drawing(wedge));
+    ok(flat, 'the drawing is flat');
+    equal(fromDrawing(mol, wedges, true).length, 0, 'centres that could not be had');
+    equal([formulaText(mol), labels(mol)], ['C₃H₇NO₂', label], `wedge ${wedge}`);
+  }
 });
 
 await test('a link holds the molecule to within 0.002 Å', () => {

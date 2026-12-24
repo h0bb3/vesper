@@ -305,6 +305,7 @@ function toast(text, ms = 2600) {
   t.classList.add('on');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('on'), ms);
+  return text;
 }
 
 const COMMON = [6, 7, 8, 1, 9, 17, 35, 53, 16, 15, 5, 14];
@@ -414,6 +415,7 @@ function showCard() {
 
 // ---- turning a bond
 
+/** Starts turning the molecule around a bond; returns the words for why not when it cannot be. */
 function chooseTwist(bond) {
   const mol = state.mol;
   if (perceive(mol).bond.get(bond).ring) return toast('That bond is part of a ring: it cannot turn on its own');
@@ -440,6 +442,7 @@ function chooseTwist(bond) {
   startScan();
   refresh();
   redraw();
+  return '';
 }
 
 /** Turns one side of the chosen bond by an angle (radians, right-handed about j to k). */
@@ -539,12 +542,19 @@ function drawCurve() {
   }
 }
 
-function lookAlong() {
-  const tw = state.twist, back = V.norm(V.sub(tw.j.p, tw.k.p));
+function goToLowest() {
+  const best = state.twist.scan.points.reduce((p, q) => (q.e < p.e ? q : p));
+  twistTo(best.phi / DEG);
+  settleHeld();
+}
+
+/** Turns the view so that atom j covers atom k: a Newman projection of the bond between them. */
+function lookAlong(j, k) {
+  const back = V.norm(V.sub(j.p, k.p));
   let up = camera.axes().up;
   up = V.addScaled(up, back, -V.dot(up, back));
   up = V.len(up) < 0.05 ? V.perpendicular(back) : V.norm(up);
-  flyTo({ target: V.lerp(tw.j.p, tw.k.p, 0.5), q: V.qFromBasis(V.cross(up, back), up, back) }, 500);
+  flyTo({ target: V.lerp(j.p, k.p, 0.5), q: V.qFromBasis(V.cross(up, back), up, back) }, 500);
 }
 
 // ---- taps and drags on the molecule
@@ -789,12 +799,8 @@ $('#card').addEventListener('click', (e) => {
   } else if (what === 'charge-up' || what === 'charge-down') {
     const a = state.selected[0];
     act(build.setCharge(state.mol, a, a.q + (what === 'charge-up' ? 1 : -1)));
-  } else if (what === 'newman') lookAlong();
-  else if (what === 'lowest') {
-    const best = state.twist.scan.points.reduce((p, q) => (q.e < p.e ? q : p));
-    twistTo(best.phi / DEG);
-    settleHeld();
-  }
+  } else if (what === 'newman') lookAlong(state.twist.j, state.twist.k);
+  else if (what === 'lowest') goToLowest();
 });
 
 // the energy curve is a slider for the angle
@@ -882,6 +888,12 @@ function download(name, data, type) {
 
 const fileName = () => (state.name || formulaText(state.mol)).replace(/[^\w\-₀-₉()+,. ]+/g, '').replace(/[₀-₉]/g, (d) => '₀₁₂₃₄₅₆₇₈₉'.indexOf(d)).trim() || 'molecule';
 
+/** A link that opens this molecule. From a copy on this computer it leads to the published page, which others can open. */
+function linkTo(mol) {
+  const here = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? $('link[rel=canonical]').href : location.origin + location.pathname;
+  return `${here}#m=${pack(mol)}`;
+}
+
 let library = null;
 async function loadLibrary() {
   return library || (library = await import('./library.js'));
@@ -894,6 +906,30 @@ function saveSetting(key, value) {
   if (key === 'theme') applyTheme();
   bounds();
   redraw();
+}
+
+function startAgain() {
+  state.mol.assign(new Molecule());
+  state.name = ''; state.selected = []; state.twist = null;
+  commit({ relax: false });
+  camera.set({ target: [0, 0, 0], q: camera.q, dist: 14 });
+  setTool('build');
+}
+
+const openExample = (m) => open(m.build ? build.fromCentre(m.build[0], m.build[1]) : Molecule.fromJSON(m.data), m.name, { relax: true });
+
+/** Opens what a MOL or SDF file holds. */
+function openText(text, title = '') {
+  const { mol, name, flat, wedges } = parseMol(text);
+  if (flat) build.fromDrawing(mol, wedges, true);
+  open(mol, name || title, { relax: flat });
+}
+
+/** Keeps what is on the table in the list of this browser. */
+function keep(as) {
+  const name = as || formulaText(state.mol);
+  store.set('saved', [{ name, formula: formulaText(state.mol), data: pack(state.mol) }, ...store.get('saved', []).filter((s) => s.name !== name)].slice(0, 200));
+  state.name = name; remember(); refresh();
 }
 
 const sheets = {
@@ -914,7 +950,7 @@ const sheets = {
       ${toggle('autoH', 'Hydrogens look after themselves', settings.autoH, 'off: add and erase them by hand, for radicals and unusual valences')}
       ${item('help', 'info', 'About and help')}
       </div>`, async (act, b) => {
-      if (act === 'new') { closeSheet(); state.mol.assign(new Molecule()); state.name = ''; state.selected = []; state.twist = null; commit({ relax: false }); camera.set({ target: [0, 0, 0], q: camera.q, dist: 14 }); setTool('build'); }
+      if (act === 'new') { closeSheet(); startAgain(); }
       else if (act === 'examples') sheets.examples();
       else if (act === 'find') sheets.find();
       else if (act === 'file') { closeSheet(); $('#file').click(); }
@@ -925,7 +961,7 @@ const sheets = {
       else if (act === 'xyz') { download(fileName() + '.xyz', writeXyz(state.mol, state.name || formulaText(state.mol)), 'chemical/x-xyz'); closeSheet(); }
       else if (act === 'png') { closeSheet(); savePicture(); }
       else if (act === 'link') {
-        const url = `${location.origin}${location.pathname}#m=${pack(state.mol)}`;
+        const url = linkTo(state.mol);
         closeSheet();
         try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch (e) { openSheet('A link to this molecule', `<p>Copy this link:</p><div class="field"><input readonly value="${esc(url)}" onfocus="this.select()"></div>`, null); }
       }
@@ -979,7 +1015,7 @@ const sheets = {
     openSheet('Examples', lib.EXAMPLES.map((s, si) => `<h3>${esc(s.title)}</h3><div class="tiles">${s.items.map((m, mi) => `<button class="tile" data-act="open" data-s="${si}" data-m="${mi}"><b>${esc(m.name)}</b><small>${esc(m.note)}</small></button>`).join('')}</div>`).join(''), (act, b) => {
       const m = lib.EXAMPLES[+b.dataset.s].items[+b.dataset.m];
       closeSheet();
-      open(m.build ? build.fromCentre(m.build[0], m.build[1]) : Molecule.fromJSON(m.data), m.name, { relax: true });
+      openExample(m);
     });
   },
 
@@ -1011,9 +1047,7 @@ const sheets = {
       const list = store.get('saved', []);
       if (act === 'submit') {
         if (!state.mol.atoms.length) return;
-        const name = b.elements.name.value.trim() || formulaText(state.mol);
-        store.set('saved', [{ name, formula: formulaText(state.mol), data: pack(state.mol) }, ...list.filter((s) => s.name !== name)].slice(0, 200));
-        state.name = name; remember(); refresh();
+        keep(b.elements.name.value.trim());
         toast('Saved');
       } else if (act === 'drop') {
         list.splice(+b.dataset.i, 1);
@@ -1076,6 +1110,8 @@ const sheets = {
       <p>One finger on the background turns the molecule, two fingers zoom, slide and roll it. With a mouse: drag, wheel, and right-drag to slide. The eye button changes the style and shows <b>lone pairs</b> and <b>R/S, E/Z</b> labels.</p>
       <h3>Learning from it</h3>
       <p><b>Measure</b>: tap one atom for its hybridisation, shape (AXE notation) and formal charge; two, three or four atoms for a distance, angle or dihedral. <b>Twist</b>: tap a bond to see the energy of a full turn around it, and drag to the conformer you want: staggered and eclipsed ethane, anti and gauche butane. <b>Move</b>: pull an atom and feel a ring resist. Tap the formula for the molar mass, SMILES and the name from PubChem.</p>
+      <h3>With an AI agent</h3>
+      <p>Claude Code, Codex and other AI agents can drive Vesper over MCP: ask for a molecule and it comes up here. <a href="https://github.com/h0bb3/vesper#let-an-ai-agent-drive-it" target="_blank" rel="noopener">How to connect one</a>.</p>
       <h3>What it is not</h3>
       <p>The shapes come from rules and a simple force field, not from quantum chemistry. Bond lengths are usually within a few hundredths of an ångström and conformer energies within a few kJ/mol for ordinary organic molecules; hydrogen bonds and charges between atoms are not in the model. R and S use the first CIP rule only, which covers nearly every textbook case; where it does not decide, no label is shown.</p>
       <h3>Privacy and source</h3>
@@ -1084,14 +1120,19 @@ const sheets = {
   },
 };
 
-function savePicture() {
+/** What is on the screen, without the bars, as a canvas. */
+function picture() {
   draw();
   const out = document.createElement('canvas');
   out.width = glCanvas.width; out.height = glCanvas.height;
   const c = out.getContext('2d');
   c.drawImage(glCanvas, 0, 0);
   c.drawImage(overCanvas, 0, 0);
-  out.toBlob((blob) => download(fileName() + '.png', blob), 'image/png');
+  return out;
+}
+
+function savePicture() {
+  picture().toBlob((blob) => download(fileName() + '.png', blob), 'image/png');
 }
 
 $('#file').addEventListener('change', async (e) => {
@@ -1099,22 +1140,11 @@ $('#file').addEventListener('change', async (e) => {
   e.target.value = '';
   if (!file) return;
   try {
-    const { mol, name, flat } = parseMol(await file.text());
-    if (flat) flatten(mol);
-    open(mol, name || file.name.replace(/\.\w+$/, ''), { relax: flat });
+    openText(await file.text(), file.name.replace(/\.\w+$/, ''));
   } catch (err) {
     toast(err.message, 4000);
   }
 });
-
-/** A drawing has no depth and often no hydrogens: add those, nudge it out of its plane, and let it settle. */
-function flatten(mol) {
-  mol.atoms.forEach((a, i) => { a.p[2] += 0.25 * Math.sin(i * 2.4); });
-  const was = build.settings.autoH;
-  build.settings.autoH = true;
-  for (const a of [...mol.atoms]) if (a.el !== 1) build.adjustHydrogens(mol, a);
-  build.settings.autoH = was;
-}
 
 for (const b of document.querySelectorAll('#tools button')) b.querySelector('i').innerHTML = icon(b.dataset.tool);
 for (const id of ['undo', 'redo', 'menu', 'tidy', 'fit', 'look']) $('#' + id).innerHTML = icon(id);
@@ -1179,3 +1209,11 @@ window.vesper = {
   /** Nothing is moving and nothing is about to. */
   idle: () => !state.relax && !state.fly && state.insetTo == null && !layoutTimer && !raf,
 };
+
+// Served by tools/mcp_server.py, the page takes commands from an AI agent.
+if (location.hostname === '127.0.0.1' && new URLSearchParams(location.search).has('agent')) {
+  import('./agent.js').then(({ connect }) => connect({
+    state, settings, camera, store, commit, travel, open, openExample, openText, keep, closeSheet, saveSetting, setTool, refresh, redraw,
+    remember, chooseTwist, twistTo, settleHeld, goToLowest, lookAlong, flyTo, bestView, fitDistance, bounds, frame, picture, linkTo, loadLibrary, toast,
+  }));
+}

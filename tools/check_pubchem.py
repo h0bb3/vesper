@@ -1,8 +1,11 @@
 """Asks PubChem what it calls each example of the library, from the SMILES that Vesper writes for it.
 A check of the SMILES writer and of the stereochemistry in it, against a database that knows.
-Needs the network; about a minute.
+Then opens molecules by SMILES and by formula, as an AI agent does, and checks that a drawing made 3D keeps
+its stereochemistry. Needs the network; about a minute.
 
-    python tools/check_pubchem.py
+    python tools/check_pubchem.py            both parts
+    python tools/check_pubchem.py library    the examples only
+    python tools/check_pubchem.py ask        the rest only
 """
 import sys
 from pathlib import Path
@@ -18,13 +21,19 @@ ASK = '''(async () => {
   const { toSmiles } = await import('./src/formats.js'), { identify, findMolecule } = await import('./src/pubchem.js');
   const { fromCentre } = await import('./src/builder.js');
   const out = [];
-  for (const set of lib.EXAMPLES) for (const item of set.items) {
+  // two at a time: PubChem takes at most five requests a second
+  const items = lib.EXAMPLES.flatMap((s) => s.items), rows = [];
+  const ask = async (n) => {
+    const item = items[n];
     const mol = item.build ? fromCentre(item.build[0], item.build[1]) : Molecule.fromJSON(item.data), smiles = toSmiles(mol);
     let got;
     try { got = await identify(smiles); } catch (e) { got = { name: 'ERROR ' + e.message, iupac: '' }; }
-    out.push([item.name, smiles, got ? got.name : '(not in PubChem)', got ? got.iupac : '']);
+    rows[n] = [item.name, smiles, got ? got.name : '(not in PubChem)', got ? got.iupac : ''];
     await new Promise((r) => setTimeout(r, 220));
-  }
+  };
+  let next = 0;
+  await Promise.all([0, 1].map(async () => { while (next < items.length) await ask(next++); }));
+  out.push(...rows);
   let found;
   try { const f = await findMolecule('caffeine'); found = f.name + ', ' + f.mol.atoms.length + ' atoms, CID ' + f.cid; } catch (e) { found = 'ERROR ' + e.message; }
   let missing;
@@ -34,14 +43,48 @@ ASK = '''(async () => {
   return { out, found, missing, salt };
 })()'''
 
+ASK_MORE = '''(async () => {
+  const lib = await import('./src/library.js'), { Molecule } = await import('./src/molecule.js');
+  const { toSmiles, parseMol } = await import('./src/formats.js'), { identify, fromSmiles, fromFormula } = await import('./src/pubchem.js');
+  const { settle, fromDrawing } = await import('./src/builder.js'), { formulaText } = await import('./src/chem.js');
+  const asked = [], kept = [], pause = () => new Promise((r) => setTimeout(r, 250));
+  for (const [how, text] of [
+    [fromSmiles, 'CC(=O)Oc1ccccc1C(=O)O'], [fromSmiles, '[Na+].[Cl-]'], [fromSmiles, 'F/C(Cl)=C(/Br)[C@H](I)C'], [fromSmiles, 'C1CC'],
+    [fromFormula, 'C2H6O'], [fromFormula, 'SO₄²⁻'], [fromFormula, 'SO4-2'], [fromFormula, 'NH4+'], [fromFormula, 'IF7'], [fromFormula, 'hello'],
+  ]) {
+    try { const f = await how(text); settle(f.mol); asked.push([text, f.name || '(no name)', formulaText(f.mol), f.drawn ? 'from a drawing' : '3D', toSmiles(f.mol), (f.others || []).slice(0, 2).map((o) => o.name).join(', ')]); }
+    catch (e) { asked.push([text, 'refused: ' + e.message]); }
+    await pause();
+  }
+  for (const name of ['L-Alanine', 'D-Alanine', 'L-Tartaric acid', '(R)-Carvone', '(E)-2-Butene', '(Z)-2-Butene', 'β-D-Glucose', 'Cholesterol', 'Penicillin G', 'Menthol']) {
+    const item = lib.EXAMPLES.flatMap((s) => s.items).find((m) => m.name === name), smiles = toSmiles(Molecule.fromJSON(item.data));
+    const body = 'smiles=' + encodeURIComponent(smiles), headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
+    const { mol, wedges } = parseMol(await (await fetch('https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/SDF', { method: 'POST', headers, body })).text());
+    fromDrawing(mol, wedges);
+    const [a, b] = [await identify(smiles), await identify(toSmiles(mol))];
+    kept.push([name, !!a && !!b && a.cid === b.cid, toSmiles(mol)]);
+    await pause();
+  }
+  return { asked, kept };
+})()'''
 
-def main():
+
+def answers(ask):
     with Browser(root=ROOT) as b:
         p = b.page
         p.goto('index.html')
         p.wait('window.vesper && vesper.ready')
-        p.js('window.answer = null; ' + ASK + '.then((v) => { window.answer = v; }); 1', wait=False)
+        p.js('window.answer = null; ' + ask + '.then((v) => { window.answer = v; }, (e) => { window.answer = { failed: String(e) }; }); 1', wait=False)
         got = p.wait('window.answer', timeout=300, poll=1)
+        if 'failed' in got:
+            sys.exit(got['failed'])
+        return got
+
+
+def main():
+    parts = sys.argv[1:] or ['library', 'ask']
+    if 'library' in parts:
+        got = answers(ASK)
         same = 0
         for name, smiles, title, iupac in got['out']:
             plain = lambda s: ''.join(ch for ch in s.lower() if ch.isalnum())
@@ -52,6 +95,12 @@ def main():
         print('find caffeine:', got['found'])
         print('find nonsense:', got['missing'])
         print('find a salt:  ', got['salt'])
+    if 'ask' in parts:
+        got = answers(ASK_MORE)
+        for row in got['asked']:
+            print('ask  ', ' | '.join(row))
+        for name, good, smiles in got['kept']:
+            print(f"{'ok   ' if good else 'LOOK '} the drawing of {name}, made 3D: {smiles}")
 
 
 if __name__ == '__main__':

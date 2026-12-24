@@ -1,0 +1,284 @@
+// The page's end of the MCP server (tools/mcp_server.py): commands from an AI agent come in as events, are done one
+// at a time with the same functions the buttons use, and are answered when the molecule has come to rest.
+// What each command takes is written in agent-tools.json, which the server hands to the agent.
+import { Molecule, neighbours, other } from './molecule.js';
+import { perceive, formulaText, molarMass } from './chem.js';
+import { ForceField, KJ } from './forcefield.js';
+import * as build from './builder.js';
+import { EL } from './periodic.js';
+import { stereoLabels } from './stereo.js';
+import { writeMol, writeXyz, toSmiles, unpack } from './formats.js';
+import * as V from './vec.js';
+
+const DEG = 180 / Math.PI;
+const round = (x, places) => +x.toFixed(places);
+
+export function connect(app) {
+  const { state, settings, camera, store } = app;
+
+  /** Waits until nothing moves. A tab in the background gets no animation frames: there the steps are taken here. */
+  async function rest() {
+    const moving = () => state.relax || state.fly || (state.twist && !state.twist.scan.done);
+    while (moving()) {
+      if (document.hidden) app.frame(performance.now());
+      else {
+        await new Promise((done) => {
+          const go = () => { cancelAnimationFrame(next); document.removeEventListener('visibilitychange', go); done(); };
+          const next = requestAnimationFrame(go);
+          document.addEventListener('visibilitychange', go);
+        });
+      }
+    }
+  }
+
+  function describe() {
+    const mol = state.mol;
+    if (!mol.atoms.length) return { empty: true, atoms: [] };
+    const d = perceive(mol), marks = stereoLabels(mol), energy = new ForceField(mol).energy() * KJ;
+    const carried = (a) => a.el === 1 && !a.q && a.bonds.length === 1 && other(a.bonds[0], a).el !== 1;
+    return {
+      name: state.name || undefined,
+      formula: formulaText(mol),
+      molar_mass: round(molarMass(mol), 3),
+      smiles: toSmiles(mol),
+      atom_count: mol.atoms.length,
+      pieces: mol.pieces().length,
+      rings: d.rings.map((r) => ({ atoms: r.atoms.map((a) => a.i), aromatic: r.aromatic })),
+      strain_energy_kj_mol: round(energy, 1),
+      atoms: mol.atoms.filter((a) => !carried(a)).map((a) => {
+        const at = d.atom[a.i], hs = neighbours(a).filter(carried).map((h) => h.i);
+        return {
+          i: a.i, element: EL[a.el].sym, position: a.p.map((x) => round(x, 3)), charge: a.q || undefined,
+          hybridisation: at.hyb || undefined, shape: at.shape || undefined, axe: at.axe || undefined,
+          lone_pairs: at.known ? at.lp : undefined, unpaired_electron: at.radical ? true : undefined, stereo: marks.get(a),
+          bonds: a.bonds.filter((b) => !carried(other(b, a))).map((b) => ({ to: other(b, a).i, order: b.order, stereo: marks.get(b) })),
+          hydrogens: hs.length ? hs : undefined,
+        };
+      }),
+    };
+  }
+
+  const atomAt = (i) => {
+    const atom = state.mol.atoms[i];
+    if (!atom) throw new Error(`There is no atom ${i}: get_molecule lists them`);
+    return atom;
+  };
+  const filled = () => { if (!state.mol.atoms.length) throw new Error('The table is empty: load or build a molecule first'); };
+
+  function element(text) {
+    const t = String(text).trim().toLowerCase();
+    const z = EL.findIndex((e) => e && (e.sym.toLowerCase() === t || e.name.toLowerCase() === t));
+    if (z < 1) throw new Error(`"${text}" is not an element`);
+    return z;
+  }
+
+  /** Does one edit; `ref` finds the atom that an index or a label stands for. */
+  function edit(e, ref, groups) {
+    const mol = state.mol;
+    if (e.action === 'set_element') return build.transmute(mol, ref(e.atom), element(e.element));
+    if (e.action === 'add_atom') {
+      const beside = () => { const c = mol.centroid(); return [c[0] + Math.max(0, ...mol.atoms.map((a) => V.dist(a.p, c))) + 3, c[1], c[2]]; };
+      const r = e.to == null ? build.place(mol, element(e.element), mol.atoms.length ? beside() : [0, 0, 0]) : build.grow(mol, ref(e.to), element(e.element));
+      return r.ok && !r.atom ? { ok: true, atom: ref(e.to) } : r;
+    }
+    if (e.action === 'set_bond') {
+      if (!Array.isArray(e.atoms) || e.atoms.length !== 2 || ![0, 1, 2, 3].includes(e.order)) throw new Error('set_bond takes atoms: [a, b] and order: 0, 1, 2 or 3');
+      const [a, b] = e.atoms.map(ref), bond = mol.bondBetween(a, b);
+      if (bond) return e.order ? build.setBondOrder(mol, bond, e.order) : build.erase(mol, bond);
+      if (!e.order) throw new Error('Those atoms are not bonded');
+      const [p, q] = [build.seat(a), build.seat(b)], there = mol.bondBetween(p, q);
+      const r = there ? { ok: true } : build.connect(mol, p, q);
+      return r.ok ? build.setBondOrder(mol, mol.bondBetween(p, q), e.order) : r;
+    }
+    if (e.action === 'attach_group') {
+      const g = groups.find((x) => x.name.toLowerCase() === String(e.group).trim().toLowerCase());
+      if (!g) throw new Error(`There is no group "${e.group}". The groups: ${groups.map((x) => x.name).join(', ')}`);
+      return build.attach(mol, e.to == null ? null : ref(e.to), { mol: Molecule.fromJSON(g.data), at: g.at, leave: g.leave });
+    }
+    if (e.action === 'remove') return build.erase(mol, ref(e.atom));
+    if (e.action === 'set_charge') {
+      if (!Number.isInteger(e.charge)) throw new Error('set_charge takes a whole number as charge');
+      return build.setCharge(mol, ref(e.atom), e.charge);
+    }
+    if (e.action === 'auto_hydrogens') { build.settings.autoH = !!e.on; return { ok: true }; }
+    if (e.action === 'clear') { mol.assign(new Molecule()); return { ok: true }; }
+    throw new Error(`There is no action "${e.action}"`);
+  }
+
+  const commands = {
+    async load_molecule(a) {
+      const ways = ['name', 'smiles', 'formula', 'cid', 'mol', 'link', 'saved'].filter((k) => a[k] != null && a[k] !== '');
+      if (ways.length !== 1) throw new Error('Give one of name, smiles, formula, cid, file, mol, link or saved');
+      const [way] = ways, what = String(a[way]).trim();
+      const more = {}, same = (item) => item.name.toLowerCase() === what.toLowerCase();
+      const example = way === 'name' && (await app.loadLibrary()).EXAMPLES.flatMap((s) => s.items).find(same);
+      if (example) app.openExample(example);
+      else if (way === 'mol') app.openText(a.mol);
+      else if (way === 'link' || way === 'saved') {
+        const kept = way === 'saved' && store.get('saved', []).find(same);
+        if (way === 'saved' && !kept) throw new Error(`Nothing is saved as "${what}"`);
+        const data = kept ? kept.data : (/[#&]m=([\w-]+)/.exec(what) || [])[1];
+        if (!data) throw new Error('That is not a link to a molecule in Vesper');
+        app.open(unpack(data), kept ? kept.name : '');
+      } else {
+        const pubchem = await import('./pubchem.js');
+        const found = await (way === 'smiles' ? pubchem.fromSmiles(what) : way === 'formula' ? pubchem.fromFormula(what) : pubchem.findMolecule(what));
+        app.open(found.mol, found.name, { relax: true });
+        Object.assign(more, { pubchem_cid: found.cid ? +found.cid : undefined, drawn_from_2d: found.drawn || undefined,
+          stereo_not_as_asked: found.unsure?.length ? found.unsure.map((x) => x.i) : undefined, others_with_this_formula: found.others });
+      }
+      await rest();
+      return { ...more, ...describe() };
+    },
+
+    get_molecule: () => describe(),
+
+    async edit_molecule({ edits }) {
+      if (!Array.isArray(edits)) throw new Error('edits is a list of edits');
+      const { GROUPS } = await app.loadLibrary();
+      const mol = state.mol, before = mol.clone(), autoH = settings.autoH;
+      const start = [...mol.atoms], labels = new Map();
+      const ref = (x) => {
+        const atom = labels.get(x) || start[x];
+        if (!atom || !mol.atoms.includes(atom)) throw new Error(atom ? `atom ${x} is gone after the edits before` : `there is no atom ${x}`);
+        return atom;
+      };
+      state.selected = []; state.twist = null; state.hover = null;
+      edits.forEach((e, n) => {
+        let why;
+        try { const r = edit(e, ref, GROUPS); if (!r.ok) why = r.why; else if (e.label != null) labels.set(e.label, r.atom); } catch (err) { why = err.message; }
+        if (!why) return;
+        mol.assign(before);
+        build.settings.autoH = autoH;
+        app.refresh(); app.redraw();
+        throw new Error(`Edit ${n + 1} (${e.action}) could not be done: ${why}. Nothing was changed.`);
+      });
+      if (build.settings.autoH !== autoH) app.saveSetting('autoH', build.settings.autoH);
+      state.name = '';
+      app.commit({ relax: mol.atoms.length > 0 });
+      await rest();
+      return describe();
+    },
+
+    measure({ atoms }) {
+      if (!Array.isArray(atoms) || atoms.length < 1 || atoms.length > 4) throw new Error('Give one to four atoms');
+      const s = atoms.map(atomAt), p = s.map((a) => a.p);
+      app.setTool('inspect');
+      state.selected = s;
+      app.refresh(); app.redraw();
+      const elements = s.map((a) => EL[a.el].sym).join('–');
+      if (s.length === 1) return describe().atoms.find((a) => a.i === s[0].i) || { i: s[0].i, element: elements, position: p[0].map((x) => round(x, 3)), bonds: [{ to: neighbours(s[0])[0].i, order: 1 }] };
+      if (s.length === 2) return { atoms: elements, distance: round(V.dist(...p), 3), bond_order: state.mol.bondBetween(...s)?.order ?? 0 };
+      if (s.length === 3) return { atoms: elements, angle: round(V.angle(...p) * DEG, 1) };
+      return { atoms: elements, dihedral: round(V.dihedral(...p) * DEG, 1) };
+    },
+
+    async twist_bond({ bond, angle, lowest, look_along: along }) {
+      if (!Array.isArray(bond) || bond.length !== 2) throw new Error('bond is the two bonded atoms: [a, b]');
+      const [a, b] = bond.map(atomAt), found = state.mol.bondBetween(a, b);
+      if (!found) throw new Error(`Atoms ${a.i} and ${b.i} are not bonded`);
+      app.setTool('twist');
+      const why = app.chooseTwist(found);
+      if (why) throw new Error(why);
+      await rest();
+      const tw = state.twist;
+      if (lowest) app.goToLowest();
+      else if (angle != null) { app.twistTo(angle / DEG); app.settleHeld(); }
+      await rest();
+      if (along) { app.lookAlong(tw.j, tw.k); await rest(); }
+      return {
+        dihedral: round(V.dihedral(tw.i.p, tw.j.p, tw.k.p, tw.l.p) * DEG, 1),
+        atoms: [tw.i, tw.j, tw.k, tw.l].map((x) => x.i),
+        above_lowest_kj_mol: round(Math.max(0, tw.energy - tw.scan.low), 1),
+        curve: tw.scan.points.map((q) => [Math.round(q.phi), round(q.e - tw.scan.low, 1)]),
+      };
+    },
+
+    async set_view(a) {
+      const names = { style: 'style', labels: 'labels', lone_pairs: 'pairs', stereo: 'stereo', hydrogens: 'hydrogens', theme: 'theme' };
+      for (const [k, key] of Object.entries(names)) if (a[k] != null) app.saveSetting(key, a[k]);
+      if (a.reset || a.turn || a.zoom) {
+        app.bounds();
+        const to = a.reset ? { target: state.centre.slice(), q: app.bestView(), dist: app.fitDistance() } : camera.state();
+        if (a.turn) [[1, 0, 0], [0, 1, 0], [0, 0, 1]].forEach((axis, k) => { to.q = V.qNorm(V.qMul(V.qFromAxis(axis, a.turn[k] / DEG), to.q)); });
+        if (a.zoom) to.dist = Math.max(1.5, Math.min(600, to.dist / a.zoom));
+        app.flyTo(to);
+      }
+      await rest();
+      return Object.fromEntries(Object.entries(names).map(([k, key]) => [k, settings[key]]));
+    },
+
+    take_picture: () => ({ image: app.picture().toDataURL('image/png').split(',')[1] }),
+
+    export_molecule({ format }) {
+      filled();
+      const title = state.name || formulaText(state.mol);
+      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), link: () => app.linkTo(state.mol) }[format];
+      if (!write) throw new Error('format is mol, xyz, smiles or link');
+      return { text: write() };
+    },
+
+    async identify_molecule() {
+      filled();
+      const { identify } = await import('./pubchem.js');
+      const found = await identify(toSmiles(state.mol));
+      if (!found) return { found: false, note: 'PubChem does not have this structure' };
+      state.name = found.name;
+      app.remember(); app.refresh();
+      return { found: true, name: found.name, iupac_name: found.iupac, pubchem_cid: found.cid, page: `https://pubchem.ncbi.nlm.nih.gov/compound/${found.cid}` };
+    },
+
+    async list_examples() {
+      const lib = await app.loadLibrary();
+      return {
+        examples: Object.fromEntries(lib.EXAMPLES.map((s) => [s.title, s.items.map((m) => (m.note ? `${m.name}: ${m.note}` : m.name))])),
+        groups: lib.GROUPS.map((g) => `${g.name}: ${g.text}`),
+      };
+    },
+
+    saved_molecules({ action, name }) {
+      const list = store.get('saved', []);
+      if (action === 'save') { filled(); app.keep(String(name || '').trim()); }
+      else if (action === 'delete') {
+        if (!list.some((s) => s.name === name)) throw new Error(`Nothing is saved as "${name}"`);
+        store.set('saved', list.filter((s) => s.name !== name));
+      }
+      return { saved: store.get('saved', []).map((s) => ({ name: s.name, formula: s.formula })) };
+    },
+
+    undo: ({ steps = 1 }) => step(-steps),
+    redo: ({ steps = 1 }) => step(steps),
+  };
+
+  async function step(by) {
+    const to = Math.max(0, Math.min(state.history.length - 1, state.at + by));
+    if (to === state.at) throw new Error(by < 0 ? 'There is nothing to undo' : 'There is nothing to redo');
+    app.travel(to);
+    await rest();
+    return describe();
+  }
+
+  const QUIET = ['get_molecule', 'list_examples', 'take_picture', 'export_molecule'];      // these change nothing on the screen
+
+  async function run({ id, name, title, args }) {
+    let answer;
+    try {
+      if (state.welcome) { state.welcome = false; state.room = 0; store.set('seen', true); app.refresh(); }
+      if (!QUIET.includes(name)) { app.closeSheet(); app.toast(`AI agent: ${title.toLowerCase()}`); }
+      await rest();
+      answer = { result: await commands[name](args) };
+    } catch (e) {
+      answer = { error: e.message };
+    }
+    await fetch('/agent/answer', { method: 'POST', body: JSON.stringify({ id, ...answer }) }).catch(() => {});
+  }
+
+  let queue = Promise.resolve();
+  function listen() {
+    const events = new EventSource('/agent/events');
+    events.onmessage = (e) => { const call = JSON.parse(e.data); queue = queue.then(() => run(call)); };
+    // the browser tries again by itself, except when it has given up
+    events.onerror = () => { if (events.readyState === EventSource.CLOSED) setTimeout(listen, 2000); };
+  }
+  listen();
+}

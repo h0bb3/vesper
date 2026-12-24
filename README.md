@@ -27,11 +27,47 @@ Vesper keeps the chemistry straight while you do: hydrogens fill the open valenc
 - Show lone pairs, R/S labels at stereocentres and E/Z at double bonds.
 - Tap the formula for the molar mass, the SMILES and the name of the compound (asked from PubChem).
 
-**Start from something.** 85 examples (VSEPR shapes, ions, functional groups, stereochemistry, biomolecules, medicines), any molecule PubChem has a 3D structure for, or a MOL or SDF file.
+**Start from something.** 85 examples (VSEPR shapes, ions, functional groups, stereochemistry, biomolecules, medicines), any molecule PubChem has a 3D structure for, or a MOL or SDF file. A flat drawing becomes 3D, with the R and S its wedges say.
 
 **Keep and share.** A link that holds the whole molecule, a picture, a MOL or XYZ file, or a list kept in the browser. Once opened, Vesper also works without a connection and can be installed as an app.
 
 **Light or dark.** Vesper is dark where your device asks for dark. Under *How it is drawn* (the eye at the side) you can choose one yourself.
+
+## Let an AI agent drive it
+
+Claude Code, Codex and other AI agents can work Vesper for you: "show me caffeine", "swap that methyl for a phenyl", "which conformer of butane is lowest?". The molecule comes up in your browser, and you can go on building by hand: the agent sees what you did.
+
+You need Python 3 and a copy of Vesper on the computer where the agent runs:
+
+```
+git clone https://github.com/h0bb3/vesper
+```
+
+Then, in the same folder, connect Claude Code:
+
+```
+claude mcp add --scope user vesper -- python "$PWD/vesper/tools/mcp_server.py"
+```
+
+or Codex:
+
+```
+codex mcp add vesper -- python "$PWD/vesper/tools/mcp_server.py"
+```
+
+Any other MCP client takes the same command, `python` with the full path to `tools/mcp_server.py`, as a stdio server. (On some systems Python 3 is called `python3`.) Start a new session after connecting and ask for a molecule. Vesper opens in your browser at the first command.
+
+| Tool | What it does |
+| --- | --- |
+| `load_molecule` | opens a molecule by name, SMILES, formula, PubChem number, MOL or SDF file, Vesper link, or from *My molecules* |
+| `get_molecule` | reads out formula, molar mass, SMILES, rings, strain energy, and each atom's position, shape, hybridisation, lone pairs, charge and R/S |
+| `edit_molecule` | adds, changes, joins and removes atoms, bonds, groups and charges |
+| `measure`, `twist_bond` | distances, angles and dihedrals; conformers and the energy of a full turn |
+| `set_view`, `take_picture` | style, labels, lone pairs, light or dark, turning and zooming; a PNG |
+| `export_molecule` | MOL, XYZ, SMILES or a link |
+| `identify_molecule`, `list_examples`, `saved_molecules`, `undo`, `redo` | the name from PubChem, the examples and groups, *My molecules*, and back and forth |
+
+The page is served from your own computer (`http://127.0.0.1:8377`), so *My molecules* there is a list of its own, apart from the one on the public page. If no browser can be opened, the agent gives you the address.
 
 ## How good the model is
 
@@ -69,9 +105,9 @@ python -m http.server 8000
 python tools/run_tests.py
 ```
 
-This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless browser, then the scripts that use the page with a finger (`tools/e2e_build.py`) and with a mouse (`tools/e2e_mouse.py`).
+This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless browser, then the scripts that use the page with a finger (`tools/e2e_build.py`), with a mouse (`tools/e2e_mouse.py`) and as an AI agent through the MCP server (`tools/e2e_agent.py`).
 
-`python tools/check_pubchem.py` needs the network: it asks PubChem to name each of the 85 examples from the SMILES Vesper writes, which checks the SMILES and the stereochemistry in it against a database that knows.
+`python tools/check_pubchem.py` needs the network: it asks PubChem to name each of the 85 examples from the SMILES Vesper writes, which checks the SMILES and the stereochemistry in it against a database that knows. It also opens molecules by SMILES and by formula.
 
 ## The code
 
@@ -84,7 +120,8 @@ This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless 
 | `src/forcefield.js` | the energy and its minimiser |
 | `src/stereo.js` | R/S and E/Z |
 | `src/formats.js` | MOL, XYZ, SMILES and the link format |
-| `src/pubchem.js` | the two requests to PubChem |
+| `src/pubchem.js` | the requests to PubChem |
+| `tools/mcp_server.py`, `src/agent.js`, `src/agent-tools.json` | the MCP server, its end in the page, and what each tool takes |
 | `src/renderer.js`, `src/view.js`, `src/shape.js` | drawing with WebGL2, the camera, picking, lone-pair lobes |
 | `src/elements.js`, `src/library.js` | data, written by `tools/make_elements.py` and `tools/make_library.py` |
 
@@ -96,7 +133,7 @@ This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless 
 
 ## Privacy
 
-Your molecules stay in your browser. A request goes to PubChem only when you search by name or ask for the name of what you built. Visits are counted without cookies, with GoatCounter.
+Your molecules stay in your browser. A request goes to PubChem only when you search by name or ask for the name of what you built, or when an AI agent you connected looks up a molecule by name, SMILES or formula. A connected agent also sees the molecule on the table. Visits are counted without cookies, with GoatCounter.
 
 ## Licence
 

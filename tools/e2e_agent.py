@@ -1,0 +1,182 @@
+"""Drives Vesper through its MCP server, as an AI agent does, and checks what comes up in the page.
+Needs no network: tools/check_pubchem.py checks what comes from PubChem.
+
+    python tools/e2e_agent.py
+"""
+import base64
+import json
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'tools'))
+from browser import Browser  # noqa: E402
+
+failures = []
+
+
+def check(what, got, want=True):
+    good = got == want if not callable(want) else want(got)
+    print(('ok    ' if good else 'FAIL  ') + what + ('' if good else f'   got {got!r}'))
+    if not good:
+        failures.append(what)
+
+
+class Agent:
+    """Just enough of an MCP client."""
+
+    def __init__(self):
+        self.server = subprocess.Popen([sys.executable, str(ROOT / 'tools' / 'mcp_server.py')], encoding='utf-8',
+                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.url = self.server.stderr.readline().split(' ', 1)[1].strip()
+        self.n = 0
+        self.hello = self.ask('initialize', protocolVersion='2025-06-18', capabilities={}, clientInfo={'name': 'test', 'version': '1'})
+        self.send({'jsonrpc': '2.0', 'method': 'notifications/initialized'})
+
+    def send(self, message):
+        self.server.stdin.write(json.dumps(message) + '\n')
+        self.server.stdin.flush()
+
+    def ask(self, method, **params):
+        self.n += 1
+        self.send({'jsonrpc': '2.0', 'id': self.n, 'method': method, 'params': params})
+        got = json.loads(self.server.stdout.readline())
+        assert got['id'] == self.n, got
+        return got.get('result', got.get('error'))
+
+    def content(self, tool, /, **args):
+        return self.ask('tools/call', name=tool, arguments=args)
+
+    def use(self, tool, /, **args):
+        """The answer of a tool as data; the words of an error as text."""
+        got = self.content(tool, **args)
+        text = got['content'][0]['text']
+        return text if got.get('isError') or tool == 'export_molecule' else json.loads(text)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.server.stdin.close()
+        self.server.wait(10)
+
+
+def main():
+    with Agent() as agent, Browser(root=ROOT, size=(1000, 700)) as b, tempfile.TemporaryDirectory() as folder:
+        p, use = b.page, agent.use
+        p.goto(agent.url.replace('?agent', ''))       # the bare address leads to the page that listens
+        p.wait('window.vesper && vesper.ready')
+        p.js('localStorage.clear()')
+        on_screen = lambda: [p.js('vesper.formulaText(vesper.state.mol)'), p.js('document.querySelector("#formula-text").textContent')]
+
+        check('the server says what it is', [agent.hello['serverInfo']['name'], agent.hello['protocolVersion']], ['vesper', '2025-06-18'])
+        tools = [t['name'] for t in agent.ask('tools/list')['tools']]
+        check('it lists its tools', len(tools), 13)
+        check('an unknown method is an error', agent.ask('nonsense').get('code'), -32601)
+
+        # opening
+        got = use('load_molecule', name='caffeine')
+        check('a molecule asked for by name comes up in the page', on_screen(), ['C₈H₁₀N₄O₂', 'Caffeine'])
+        check('and is described', [got['formula'], got['molar_mass'], got['atom_count'], len(got['rings'])], ['C₈H₁₀N₄O₂', 194.194, 24, 2])
+        check('it is at rest when the answer comes', p.js('!vesper.state.relax && !vesper.state.fly'))
+        check('the user sees who did it', p.js('document.querySelector("#toast").textContent'), 'AI agent: open a molecule')
+        got = use('load_molecule', name='Sulfur tetrafluoride')
+        s = next(a for a in got['atoms'] if a['element'] == 'S')
+        check('shapes and lone pairs are read out', [s['shape'], s['lone_pairs'], s['hybridisation']], ['seesaw', 1, 'sp³d'])
+        check('two ways at once are refused', use('load_molecule', name='water', smiles='O'), lambda t: t.startswith('Give one of'))
+
+        # building: methane to ethanol to acetic acid
+        use('load_molecule', name='Methane')
+        got = use('edit_molecule', edits=[
+            {'action': 'add_atom', 'to': 0, 'element': 'C', 'label': 'c2'},
+            {'action': 'add_atom', 'to': 'c2', 'element': 'oxygen'},
+        ])
+        check('edits build ethanol from methane', [got['smiles'], got['formula']], ['CCO', 'C₂H₆O'])
+        got = use('undo')
+        check('the list of edits is one step to undo', got['formula'], 'CH₄')
+        use('redo')
+        got = use('get_molecule')
+        inner = next(a for a in got['atoms'] if a['element'] == 'C' and len(a['bonds']) == 2)
+        got = use('edit_molecule', edits=[{'action': 'add_atom', 'to': inner['i'], 'element': 'O', 'label': 'o'}, {'action': 'set_bond', 'atoms': [inner['i'], 'o'], 'order': 2}])
+        check('a double bond makes it acetic acid', got['formula'], 'C₂H₄O₂')
+        before = p.js('JSON.stringify(vesper.state.mol)')
+        got = use('edit_molecule', edits=[{'action': 'clear'}, {'action': 'remove', 'atom': 0}])
+        check('an edit that cannot be done says why', got, lambda t: t.startswith('Edit 2 (remove) could not be done'))
+        check('and then nothing is changed', p.js('JSON.stringify(vesper.state.mol)'), before)
+        got = use('edit_molecule', edits=[{'action': 'clear'}, {'action': 'attach_group', 'group': 'phenyl', 'label': 'ring'}, {'action': 'attach_group', 'group': 'Nitro', 'to': 'ring'}])
+        check('groups build nitrobenzene on an empty table', got['formula'], 'C₆H₅NO₂')
+        got = use('edit_molecule', edits=[{'action': 'clear'}, {'action': 'add_atom', 'element': 'N'}, {'action': 'set_charge', 'atom': 0, 'charge': 1}])
+        check('an index from before the list does not mean a new atom', got, lambda t: 'atom 0 is gone' in t)
+        got = use('edit_molecule', edits=[{'action': 'clear'}, {'action': 'add_atom', 'element': 'N', 'label': 'n'}, {'action': 'set_charge', 'atom': 'n', 'charge': 1}])
+        check('a charge makes ammonium', got['formula'], 'NH₄⁺' if got['formula'].startswith('N') else 'H₄N⁺')
+        ring = [{'action': 'clear'}, {'action': 'add_atom', 'element': 'C', 'label': 'a0'}]
+        ring += [{'action': 'add_atom', 'element': 'C', 'to': f'a{k}', 'label': f'a{k + 1}'} for k in range(5)]
+        got = use('edit_molecule', edits=ring + [{'action': 'set_bond', 'atoms': ['a0', 'a5'], 'order': 1}])
+        check('a chain closes to cyclohexane', [got['formula'], len(got['rings'][0]['atoms'])], ['C₆H₁₂', 6])
+        got = use('edit_molecule', edits=[{'action': 'auto_hydrogens', 'on': False}, {'action': 'clear'}, {'action': 'add_atom', 'element': 'O'}])
+        check('without hydrogens of their own, atoms stay bare', got['formula'], 'O')
+        use('edit_molecule', edits=[{'action': 'auto_hydrogens', 'on': True}])
+
+        # measuring and conformers
+        got = use('load_molecule', name='Butane')
+        inner = [a['i'] for a in got['atoms'] if len(a['bonds']) == 2]
+        got = use('measure', atoms=inner)
+        check('a distance', got['distance'], lambda d: abs(d - 1.53) < 0.03)
+        check('the page shows it too', p.js('document.querySelector("#card .big").textContent'), lambda t: t.startswith(f"{got['distance']:.3f}"))
+        got = use('twist_bond', bond=inner, angle=60)
+        check('butane turned to gauche', [abs(got['dihedral']), got['above_lowest_kj_mol'], len(got['curve'])], lambda v: 55 < v[0] < 72 and 3 < v[1] < 6 and v[2] == 36)
+        got = use('twist_bond', bond=inner, lowest=True, look_along=True)
+        check('and to its lowest, anti', [abs(got['dihedral']), got['above_lowest_kj_mol']], lambda v: v[0] > 175 and v[1] < 0.3)
+        use('load_molecule', name='Benzene')
+        check('a bond in a ring does not turn', use('twist_bond', bond=[0, 1]), lambda t: 'ring' in t)
+
+        # looking and exporting
+        q = p.js('vesper.camera.q')
+        got = use('set_view', style='fill', lone_pairs=True, turn=[0, 90, 0])
+        check('the view changes', [got['style'], got['lone_pairs'], p.js('vesper.settings.style'), p.js('vesper.camera.q') != q], ['fill', True, 'fill', True])
+        use('set_view', style='ball', lone_pairs=False, reset=True)
+        png = Path(folder) / 'benzene.png'
+        got = agent.content('take_picture', path=str(png))['content']
+        check('a picture comes back and is saved', [got[0]['mimeType'], base64.b64decode(got[0]['data'])[:4], png.read_bytes() == base64.b64decode(got[0]['data'])], ['image/png', b'\x89PNG', True])
+        check('SMILES', use('export_molecule', format='smiles'), lambda t: t.count('C') == 6)
+        check('a link leads to the published page', use('export_molecule', format='link'), lambda t: t.startswith('https://h0bb3.github.io/vesper/#m='))
+        link = use('export_molecule', format='link')
+        mol = Path(folder) / 'benzene.mol'
+        use('export_molecule', format='mol', path=str(mol))
+        use('load_molecule', name='Water')
+        check('a MOL file saved by one command is opened by another', use('load_molecule', file=str(mol))['formula'], 'C₆H₆')
+        use('load_molecule', name='Water')
+        check('a link opens', use('load_molecule', link=link)['formula'], 'C₆H₆')
+        check('saving in My molecules', use('saved_molecules', action='save', name='Ring')['saved'], [{'name': 'Ring', 'formula': 'C₆H₆'}])
+        use('load_molecule', name='Water')
+        check('and opening it again', [use('load_molecule', saved='ring')['formula'], on_screen()[1]], ['C₆H₆', 'Ring'])
+        check('and deleting it', use('saved_molecules', action='delete', name='Ring')['saved'], [])
+        check('the examples and groups are listed', use('list_examples'), lambda v: len(v['examples']) == 6 and len(v['groups']) == 19)
+
+        # the page and the agent together
+        p.js('vesper.setTool("build"); vesper.build.transmute(vesper.state.mol, vesper.state.mol.atoms.find((a) => a.el === 1), 17); 1')
+        check('the agent sees what was built by hand', use('get_molecule')['formula'], 'C₆H₅Cl')
+        p.js('Object.defineProperty(document, "hidden", { value: true }); window.requestAnimationFrame = () => 1; 1')
+        check('a page in the background still answers', use('load_molecule', name='Aspirin')['formula'], 'C₉H₈O₄')
+        p.goto(agent.url)
+        p.wait('window.vesper && vesper.ready')
+        check('a page that is loaded again goes on', use('get_molecule')['formula'], 'C₉H₈O₄')
+        request = urllib.request.Request(agent.url.split('?')[0] + 'agent/events', headers={'Origin': 'https://example.com'})
+        try:
+            status = urllib.request.urlopen(request, timeout=5).status
+        except urllib.error.HTTPError as e:
+            status = e.code
+        check('another site cannot listen in place of the page', status, 403)
+        errors = [e for e in p.errors() if 'goatcounter' not in e]
+        check('no errors in the console', errors, [])
+    print(f'{len(failures)} failed' if failures else 'all passed')
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == '__main__':
+    sys.stdout.reconfigure(encoding='utf-8')
+    main()

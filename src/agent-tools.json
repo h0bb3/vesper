@@ -1,0 +1,156 @@
+[
+  {
+    "name": "load_molecule",
+    "title": "Open a molecule",
+    "description": "Puts a molecule on the table in Vesper, where the user sees it in 3D, and returns it as get_molecule does. Give one of: name, smiles, formula, cid, file, mol, link or saved. Names are looked up among Vesper's examples and then in PubChem. SMILES work for any molecule, also salts and ones PubChem does not have. A formula opens its best-known molecule and lists others that share it. drawn_from_2d in the answer means that PubChem had a drawing only and Vesper's force field made the shape. stereo_not_as_asked then lists atoms whose R or S came out wrong, if any. Undo brings back what was there before.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "A name: caffeine, L-alanine, 2-methylpropan-2-ol, sulfur tetrafluoride" },
+        "smiles": { "type": "string", "description": "A SMILES: CC(=O)Oc1ccccc1C(=O)O" },
+        "formula": { "type": "string", "description": "A molecular formula, with any charge last: C2H6O, NH4+, SO4 2-" },
+        "cid": { "type": "integer", "description": "A PubChem compound number: 2519" },
+        "file": { "type": "string", "description": "The path of a MOL or SDF file on this computer" },
+        "mol": { "type": "string", "description": "The text of a MOL or SDF file (V2000)" },
+        "link": { "type": "string", "description": "A Vesper link (…#m=…)" },
+        "saved": { "type": "string", "description": "The name of a molecule in the user's list My molecules" }
+      }
+    }
+  },
+  {
+    "name": "get_molecule",
+    "title": "Read the molecule",
+    "description": "What is on the table now, also after the user has built by hand: name, formula, molar mass (g/mol), SMILES, rings, strain energy in Vesper's force field, and every atom. Each atom has its index (used by edit_molecule, measure and twist_bond), position in ångström, formal charge, hybridisation, VSEPR shape, lone pairs, R/S label and bonds. Hydrogens are listed by index on the atom that carries them.",
+    "inputSchema": { "type": "object", "properties": {} }
+  },
+  {
+    "name": "edit_molecule",
+    "title": "Change the molecule",
+    "description": "Builds and changes the molecule on the table with a list of edits, done in order as one step to undo. Vesper then fills open valences with hydrogens and settles the shape, and the answer is the new molecule with its new indices. If one edit cannot be done, none is. An atom is given by its index from the latest answer (indices hold for the whole list, also when atoms come and go within it) or by a label that an earlier edit in the list gave.\nActions:\nset_element {atom, element}: turns an atom into another element. A hydrogen turned into carbon grows the chain.\nadd_atom {element, to, label}: bonds a new atom to an atom, in place of one of its hydrogens. Without to, puts down a separate atom.\nset_bond {atoms: [a, b], order}: 1, 2 or 3 joins two atoms or changes their bond (this is how rings close), 0 removes the bond.\nattach_group {group, to, label}: a whole group in place of a hydrogen (list_examples names the groups). Without to, puts it down as a molecule.\nremove {atom}\nset_charge {atom, charge}\nauto_hydrogens {on}: whether hydrogens look after themselves. Turn it off for radicals and unusual valences. It stays as set.\nclear: empties the table.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "edits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "action": { "type": "string", "enum": ["set_element", "add_atom", "set_bond", "attach_group", "remove", "set_charge", "auto_hydrogens", "clear"] },
+              "atom": { "type": ["integer", "string"], "description": "An atom: its index or a label" },
+              "to": { "type": ["integer", "string"], "description": "The atom to bond to: its index or a label" },
+              "atoms": { "type": "array", "items": { "type": ["integer", "string"] }, "description": "The two atoms of a bond" },
+              "element": { "type": "string", "description": "Symbol or name: N, chlorine" },
+              "order": { "type": "integer", "enum": [0, 1, 2, 3] },
+              "group": { "type": "string", "description": "Phenyl, Carboxyl, Nitro …" },
+              "charge": { "type": "integer" },
+              "on": { "type": "boolean" },
+              "label": { "type": "string", "description": "A name for the atom that add_atom adds, or the atom of the group that bonds, for later edits in this list" }
+            },
+            "required": ["action"]
+          }
+        }
+      },
+      "required": ["edits"]
+    }
+  },
+  {
+    "name": "measure",
+    "title": "Measure",
+    "description": "Marks one to four atoms on the screen and measures them: two give a distance (Å), three an angle and four a dihedral (degrees). One shows the user that atom's hybridisation, shape and charge.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "atoms": { "type": "array", "items": { "type": "integer" }, "minItems": 1, "maxItems": 4, "description": "Atom indices, in order" } },
+      "required": ["atoms"]
+    }
+  },
+  {
+    "name": "twist_bond",
+    "title": "Turn a bond",
+    "description": "Turns the molecule around a bond to choose a conformer, and shows the user the energy of a full turn. Returns the dihedral, which atoms define it, the energy above the lowest point (kJ/mol) and the whole curve as [angle, energy] pairs. Without angle or lowest it only shows the curve. The bond cannot be part of a ring.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "bond": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2, "description": "The indices of the two bonded atoms" },
+        "angle": { "type": "number", "description": "The dihedral to turn to, in degrees: 180 is anti, 60 gauche, 0 eclipsed" },
+        "lowest": { "type": "boolean", "description": "Turn to the lowest point of the curve" },
+        "look_along": { "type": "boolean", "description": "Look along the bond, as in a Newman projection" }
+      },
+      "required": ["bond"]
+    }
+  },
+  {
+    "name": "set_view",
+    "title": "Change the view",
+    "description": "Changes how the molecule is drawn and where it is seen from. Everything left out stays as it is. Returns the settings.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "style": { "type": "string", "enum": ["ball", "fill", "stick"], "description": "Ball and stick, space-filling, or sticks" },
+        "labels": { "type": "string", "enum": ["none", "hetero", "all"], "description": "Element symbols on no atoms, on all but C and H, or on all" },
+        "lone_pairs": { "type": "boolean" },
+        "stereo": { "type": "boolean", "description": "R, S, E and Z labels" },
+        "hydrogens": { "type": "boolean", "description": "Show the hydrogens on carbon" },
+        "theme": { "type": "string", "enum": ["auto", "light", "dark"] },
+        "turn": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "Degrees to turn the molecule about the screen's x (to the right), y (up) and z (towards the viewer) axes: [0, 90, 0] shows it from the side" },
+        "zoom": { "type": "number", "description": "2 is twice as close, 0.5 half" },
+        "reset": { "type": "boolean", "description": "The view that shows the whole molecule best" }
+      }
+    }
+  },
+  {
+    "name": "take_picture",
+    "title": "Take a picture",
+    "description": "Returns a PNG picture of the molecule as the user sees it, without the toolbars. With path it is also saved to that file.",
+    "inputSchema": { "type": "object", "properties": { "path": { "type": "string", "description": "A .png file to save on this computer" } } }
+  },
+  {
+    "name": "export_molecule",
+    "title": "Export the molecule",
+    "description": "The molecule as text: a MOL file (V2000), an XYZ file, a SMILES, or a link that opens it in Vesper for anyone. With path it is saved to that file instead of returned.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "format": { "type": "string", "enum": ["mol", "xyz", "smiles", "link"] },
+        "path": { "type": "string", "description": "A file to save on this computer" }
+      },
+      "required": ["format"]
+    }
+  },
+  {
+    "name": "identify_molecule",
+    "title": "Name the molecule",
+    "description": "Asks PubChem what the molecule on the table is called: its name, IUPAC name and PubChem number. The name is then shown in Vesper.",
+    "inputSchema": { "type": "object", "properties": {} }
+  },
+  {
+    "name": "list_examples",
+    "title": "List the examples",
+    "description": "The example molecules in Vesper by subject (VSEPR shapes, ions, stereochemistry, biomolecules, medicines), which load_molecule opens by name, and the groups that edit_molecule can attach.",
+    "inputSchema": { "type": "object", "properties": {} }
+  },
+  {
+    "name": "saved_molecules",
+    "title": "My molecules",
+    "description": "The user's own list, My molecules, kept in this browser: list it, save what is on the table under a name, or delete one by name. load_molecule opens one with saved.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "enum": ["list", "save", "delete"] },
+        "name": { "type": "string" }
+      },
+      "required": ["action"]
+    }
+  },
+  {
+    "name": "undo",
+    "title": "Undo",
+    "description": "Takes back the latest changes, the user's own as well as yours, and returns the molecule.",
+    "inputSchema": { "type": "object", "properties": { "steps": { "type": "integer", "minimum": 1, "description": "1 if left out" } } }
+  },
+  {
+    "name": "redo",
+    "title": "Redo",
+    "description": "Does again what undo took back, and returns the molecule.",
+    "inputSchema": { "type": "object", "properties": { "steps": { "type": "integer", "minimum": 1, "description": "1 if left out" } } }
+  }
+]
