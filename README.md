@@ -35,9 +35,34 @@ Vesper keeps the chemistry straight while you do: hydrogens fill the open valenc
 
 ## Let an AI agent drive it
 
-Claude Code, Codex and other AI agents can work Vesper for you: "show me caffeine", "swap that methyl for a phenyl", "which conformer of butane is lowest?". The molecule comes up in your browser, and you can go on building by hand: the agent sees what you did.
+Claude Code, Codex, ChatGPT and other AI agents can work Vesper for you: "show me caffeine", "swap that methyl for a phenyl", "which conformer of butane is lowest?". The molecule comes up in your browser, on a computer or a phone, and you can go on building by hand: the agent sees what you did.
 
-You need Python 3 and a copy of Vesper on the computer where the agent runs:
+1. Open [Vesper](https://h0bb3.github.io/vesper/) and choose **Connect** (on a phone the robot at the side, or **Connect an AI agent** in the menu).
+2. Press **Copy for your agent** and paste it into the agent's chat. Or copy the command for Claude Code or Codex, which is there too, into a terminal and start a new session. For Claude Code it looks like this, with an address of your own at the end:
+
+```
+claude mcp add --transport http --scope user vesper https://vibedit.app/Vesper/mcp/<your code>
+```
+
+3. Keep the page open and ask for a molecule.
+
+There is nothing to install. The page connects out to a relay at vibedit.app, the one [CoreCAD](https://github.com/h0bb3/corecad) uses, and the relay passes the agent's commands to it. The address belongs to your browser and goes on working the next time you open Vesper, until you choose **New address**. Whoever has it can see and change the molecule and *My molecules* while the page is connected. A phone stops pages in the background, so there Vesper has to stay on the screen.
+
+What an agent can do:
+
+| Tool | What it does |
+| --- | --- |
+| `load_molecule` | opens a molecule by name, SMILES, formula, PubChem number, the text of a MOL or SDF file, Vesper link, or from *My molecules* |
+| `get_molecule` | reads out formula, molar mass, SMILES, rings, strain energy, and each atom's position, shape, hybridisation, lone pairs, charge and R/S |
+| `edit_molecule` | adds, changes, joins and removes atoms, bonds, groups and charges |
+| `measure`, `twist_bond` | distances, angles and dihedrals; conformers and the energy of a full turn |
+| `set_view`, `take_picture` | style, labels, lone pairs, light or dark, turning and zooming; a PNG |
+| `export_molecule` | MOL, XYZ, SMILES or a link |
+| `identify_molecule`, `list_examples`, `saved_molecules`, `undo`, `redo` | the name from PubChem, the examples and groups, *My molecules*, and back and forth |
+
+### On your own computer only
+
+The agent can also run Vesper from a copy on its own computer. Then nothing goes through a relay, and it can open and save files there (`file` and `path` in `load_molecule`, `take_picture` and `export_molecule`). You need Python 3 and a copy of Vesper on the computer where the agent runs:
 
 ```
 git clone https://github.com/h0bb3/vesper
@@ -56,16 +81,6 @@ codex mcp add vesper -- python "$PWD/vesper/tools/mcp_server.py"
 ```
 
 Any other MCP client takes the same command, `python` with the full path to `tools/mcp_server.py`, as a stdio server. (On some systems Python 3 is called `python3`.) Start a new session after connecting and ask for a molecule. Vesper opens in your browser at the first command.
-
-| Tool | What it does |
-| --- | --- |
-| `load_molecule` | opens a molecule by name, SMILES, formula, PubChem number, MOL or SDF file, Vesper link, or from *My molecules* |
-| `get_molecule` | reads out formula, molar mass, SMILES, rings, strain energy, and each atom's position, shape, hybridisation, lone pairs, charge and R/S |
-| `edit_molecule` | adds, changes, joins and removes atoms, bonds, groups and charges |
-| `measure`, `twist_bond` | distances, angles and dihedrals; conformers and the energy of a full turn |
-| `set_view`, `take_picture` | style, labels, lone pairs, light or dark, turning and zooming; a PNG |
-| `export_molecule` | MOL, XYZ, SMILES or a link |
-| `identify_molecule`, `list_examples`, `saved_molecules`, `undo`, `redo` | the name from PubChem, the examples and groups, *My molecules*, and back and forth |
 
 The page is served from your own computer (`http://127.0.0.1:8377`), so *My molecules* there is a list of its own, apart from the one on the public page. If no browser can be opened, the agent gives you the address.
 
@@ -133,7 +148,7 @@ This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless 
 
 ## Privacy
 
-Your molecules stay in your browser. A request goes to PubChem only when you search by name or ask for the name of what you built, or when an AI agent you connected looks up a molecule by name, SMILES or formula. A connected agent also sees the molecule on the table. Visits are counted without cookies, with GoatCounter.
+Your molecules stay in your browser. A request goes to PubChem only when you search by name or ask for the name of what you built, or when an AI agent you connected looks up a molecule by name, SMILES or formula. A connected agent also sees the molecule on the table and *My molecules*; nothing connects until you choose to. With **Connect**, what the agent asks and gets passes through vibedit.app, which keeps none of it. With the copy on your own computer it does not. Visits are counted without cookies, with GoatCounter.
 
 ## Licence
 

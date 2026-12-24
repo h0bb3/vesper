@@ -1,6 +1,6 @@
-// The page's end of the MCP server (tools/mcp_server.py): commands from an AI agent come in as events, are done one
-// at a time with the same functions the buttons use, and are answered when the molecule has come to rest.
-// What each command takes is written in agent-tools.json, which the server hands to the agent.
+// The commands an AI agent gives. They are done one at a time, with the same functions the buttons use, and answered
+// when the molecule has come to rest. What each one takes is written in agent-tools.json. They come over the relay
+// (bridge.js), or from the MCP server on this computer (tools/mcp_server.py).
 import { Molecule, neighbours, other } from './molecule.js';
 import { perceive, formulaText, molarMass } from './chem.js';
 import { ForceField, KJ } from './forcefield.js';
@@ -13,7 +13,9 @@ import * as V from './vec.js';
 const DEG = 180 / Math.PI;
 const round = (x, places) => +x.toFixed(places);
 
-export function connect(app) {
+/** Gives run(name, args, mayStart), which does a command and resolves to { result } or { error }. When its turn comes it
+ *  asks `mayStart`, if there is one: a command nobody waits for any more is left undone, and resolves to null. */
+export function createAgent(app, tools) {
   const { state, settings, camera, store } = app;
 
   /** Waits until nothing moves. A tab in the background gets no animation frames: there the steps are taken here. */
@@ -111,7 +113,7 @@ export function connect(app) {
   const commands = {
     async load_molecule(a) {
       const ways = ['name', 'smiles', 'formula', 'cid', 'mol', 'link', 'saved'].filter((k) => a[k] != null && a[k] !== '');
-      if (ways.length !== 1) throw new Error('Give one of name, smiles, formula, cid, file, mol, link or saved');
+      if (ways.length !== 1) throw new Error('Give one of name, smiles, formula, cid, mol, link or saved');
       const [way] = ways, what = String(a[way]).trim();
       const more = {};
       const called = (list) => list.find((x) => x.name === what) || list.find((x) => x.name.toLowerCase() === what.toLowerCase());
@@ -267,25 +269,30 @@ export function connect(app) {
 
   const QUIET = ['get_molecule', 'list_examples', 'take_picture', 'export_molecule'];      // these change nothing on the screen
 
-  async function run({ id, name, title, args }) {
-    let answer;
+  async function command(name, args) {
+    const tool = tools.find((t) => t.name === name);
     try {
+      if (!tool) throw new Error(`There is no tool called ${name}`);
       if (state.welcome) { state.welcome = false; state.room = 0; store.set('seen', true); app.refresh(); }
-      if (!QUIET.includes(name)) { app.closeSheet(); app.toast(`AI agent: ${title.toLowerCase()}`); }
+      if (!QUIET.includes(name)) { app.closeSheet(); app.toast(`AI agent: ${tool.title.toLowerCase()}`); }
       await rest();
-      answer = { result: await commands[name](args) };
+      return { result: await commands[name](args) };
     } catch (e) {
-      answer = { error: e.message };
+      return { error: e.message };
     }
-    await fetch('/agent/answer', { method: 'POST', body: JSON.stringify({ id, ...answer }) }).catch(() => {});
   }
 
   let queue = Promise.resolve();
-  function listen() {
-    const events = new EventSource('/agent/events');
-    events.onmessage = (e) => { const call = JSON.parse(e.data); queue = queue.then(() => run(call)); };
-    // the browser tries again by itself, except when it has given up
-    events.onerror = () => { if (events.readyState === EventSource.CLOSED) setTimeout(listen, 2000); };
-  }
-  listen();
+  return (name, args, mayStart = () => true) => (queue = queue.then(async () => ((await mayStart()) ? command(name, args) : null)));
+}
+
+/** Takes commands from tools/mcp_server.py, which serves the page then: they come in as events and are answered by POST. */
+export function listen(run) {
+  const events = new EventSource('/agent/events');
+  events.onmessage = async (e) => {
+    const { id, name, args } = JSON.parse(e.data);
+    fetch('/agent/answer', { method: 'POST', body: JSON.stringify({ id, ...(await run(name, args)) }) }).catch(() => {});
+  };
+  // the browser tries again by itself, except when it has given up
+  events.onerror = () => { if (events.readyState === EventSource.CLOSED) setTimeout(listen, 2000, run); };
 }

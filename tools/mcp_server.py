@@ -28,6 +28,14 @@ from browser import Quiet, Server  # noqa: E402
 PORT = 8377                 # the same each time, so that the browser keeps the user's molecules and settings
 PROTOCOL = '2025-11-25'     # the newest version of MCP this was written for
 TOOLS = json.loads((ROOT / 'src' / 'agent-tools.json').read_text(encoding='utf-8'))
+# What this server adds to the page's own tools: files on this computer.
+for tool, name, about, more in (
+        ('load_molecule', 'file', 'The path of a MOL or SDF file on this computer', ' Or give file.'),
+        ('take_picture', 'path', 'A .png file to save on this computer', ' With path it is also saved to that file.'),
+        ('export_molecule', 'path', 'A file to save on this computer', ' With path it is saved to that file instead of returned.')):
+    t = next(t for t in TOOLS if t['name'] == tool)
+    t['inputSchema']['properties'][name] = {'type': 'string', 'description': about}
+    t['description'] += more
 TITLES = {t['name']: t['title'] for t in TOOLS}
 INSTRUCTIONS = (
     'Vesper is a 3D molecular model kit in the user\'s browser. These tools drive the page the user is looking at: '

@@ -62,6 +62,29 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 .pill span { color: var(--soft); font-size: 13px; }
 @media (max-width: 430px) { .brand span { display: none; } .pill span { display: none; } }
 
+/* ---- the connection to an AI agent: with its word in the top bar where there is room, else a button at the side */
+#top .agent { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 13px; margin-right: 4px; border-radius: 999px; font-weight: 600; font-size: 14px; background: var(--panel); box-shadow: var(--shadow); }
+.agent i, .agent-status i { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--soft); flex: none; }
+.agent.on i, .agent-status.on i { background: #2fa36b; border-color: #2fa36b; }
+.agent.connecting i, .agent.retrying i, .agent-status.connecting i, .agent-status.retrying i { background: #d9962b; border-color: #d9962b; }
+.agent.busy i { animation: pulse 1s ease-in-out infinite alternate; }
+@keyframes pulse { to { opacity: .25; } }
+#side .agent { position: relative; }
+#side .agent i { position: absolute; right: 7px; bottom: 7px; box-shadow: 0 0 0 2px var(--panel-solid); }
+#side .agent.off i { display: none; }
+@media (min-width: 701px) { #side .agent { display: none; } }
+@media (max-width: 700px) { #top .agent { display: none; } }
+.agent-status { display: flex; align-items: center; gap: 9px; }
+.agent-status i { margin-left: 2px; }
+.steps { margin: 0 4px; padding: 0 0 0 20px; }
+.steps > li { margin: 12px 0; padding-left: 4px; }
+.steps > li::marker { font-weight: 650; color: var(--accent); }
+.steps .btn { margin-top: 8px; }
+.code { display: flex; align-items: stretch; gap: 6px; margin: 4px 0 10px; }
+.code pre { flex: 1; min-width: 0; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--raised); font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.code .btn { height: auto; min-height: 44px; margin: 0; }
+#sheet-body .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 4px; }
+
 /* ---- the buttons at the side */
 #side {
   position: fixed; right: calc(8px + env(safe-area-inset-right)); top: calc(64px + env(safe-area-inset-top)); z-index: 3;

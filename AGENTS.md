@@ -10,10 +10,23 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 
 `python tools/run_tests.py` runs everything. The parts are independent (`run_tests.py unit`, and each `tools/e2e_*.py`), so they can run at the same time, but each starts a Chrome that draws in software: with six at once `e2e_build.py` has timed out waiting for the energy curve. After a change to `src/pubchem.js`, `src/formats.js` or `fromDrawing`, also run `python tools/check_pubchem.py` (network). There "LOOK" on an example mostly means that PubChem uses another name. PubChem allows five requests a second: do not run two scripts against it at once. Past the limit the page can only say that PubChem could not be reached.
 
-## The MCP server (decided 2026-12-24)
+## AI agents: two ways in, one set of commands (decided 2026-12-24)
 
-- **A local stdio server, not a relay.** BoardLab and CoreCAD go through a relay on vibedit.app. Vesper needs no server for anything else, so `tools/mcp_server.py` serves the page from the agent's own computer, opens it, and passes commands on. Nothing to deploy, no codes, no Node.
-- **The page does the work.** `src/agent.js` calls the same functions as the buttons, so undo, saving and the settled shape are the same for agent and user. Python only carries messages and reads and writes files. A new tool is an entry in `src/agent-tools.json` and a function with the same name in `src/agent.js`.
+- **The page does the work.** `src/agent.js` calls the same functions as the buttons, so undo, saving and the settled shape are the same for agent and user. A new tool is an entry in `src/agent-tools.json` and a function with the same name in `src/agent.js`. Both ways in get it.
+
+### Connect, over the relay (the way users are shown)
+
+- **As CoreCAD does it, because Tobias asked for exactly that:** a clone and Python was too much to ask. The same flow (copying connects, "Copy for your agent"), the same relay and the same messages. `src/bridge.js` is the page's end. Read CoreCAD's `src/api/bridge.js` and `bridge/README.md` before changing it.
+- **The relay is not here.** Its code is `bridge/relay.js` in `h0bb3/corecad` (`product: 'Vesper'`), copied to `src/corecad-relay.js` in the private `h0bb3/vibedit` and mounted in its `src/server.js` at `/Vesper`. Change it in corecad first. It takes pages from `https://h0bb3.github.io` only: if Vesper moves, change `origins` there. A tool list over 64 KB or a message over 8 MB is refused.
+- No cloud stands in for Vesper as it does for CoreCAD: with the page closed, or stopped in the background of a phone, commands fail with a text that says so. `bridge.js` keeps the screen on for ten minutes after a sign of the user or the agent, and connects at once when the page is shown again.
+- **A command nobody waits for is not done.** The relay fails a command after 90 s, or when the page disconnects, and the agent may then ask again. So the page asks the relay just before it starts one (`took` with `ask`, answered `go` or `gone`).
+- The code is kept in localStorage although `h0bb3.github.io` is shared with the account's other Pages sites, whose scripts can read it. Without it the agent's address would change at every reload. An origin of its own, as CoreCAD and BoardLab have, would close that.
+- The button is hidden on localhost, where the relay refuses the page. `?bridge=ws://localhost:…/Vesper/ws` shows it and names a relay on this computer. `tools/e2e_bridge.py` plays the relay in the page; `tools/check_live.py` goes through the real one.
+- Claude Code reads the tools when a session starts, so after `claude mcp add` a new session is needed. The page can be opened later: the relay remembers an address's tools, but only until it is restarted or 200 other addresses have connected since.
+
+### The local server
+
+- `tools/mcp_server.py` serves the page from the agent's own computer, opens it, and passes commands on: a stdio server, with no relay and no Node. It adds `file` and `path` to the tools, since only it can reach the disk.
 - Events go to the page over server-sent events and answers come back by POST: both are in every browser and in Python's standard library, WebSocket is not.
 - An answer is sent when nothing moves any more. A tab in the background gets no animation frames, so `rest()` steps the page by itself when `document.hidden`.
 - The port is fixed (8377) because browser storage belongs to the origin, port included. A second agent at the same time gets a free port. On Windows `allow_reuse_address` must be off, or two servers share one port without an error.

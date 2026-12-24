@@ -1,11 +1,14 @@
 """Opens the published site as a phone would and checks that it works there: the page loads, a molecule can be
-built with a finger, the examples and PubChem answer, and the files a link preview or a home screen needs exist.
+built with a finger, the examples and PubChem answer, an AI agent reaches the page through the relay, and the files a
+link preview or a home screen needs exist.
 Visits by this script are not counted.
 
     python tools/check_live.py [url]
 """
+import json
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,6 +25,15 @@ def check(what, got, want=True):
     print(('ok    ' if good else 'FAIL  ') + what + ('' if good else f'   got {got!r}'))
     if not good:
         failures.append(what)
+
+
+def ask(address, method, **params):
+    """One request to the relay, as an MCP client sends it. The answer comes as one server-sent event."""
+    body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}).encode()
+    headers = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream', 'User-Agent': 'vesper-check'}
+    with urllib.request.urlopen(urllib.request.Request(address, body, headers), timeout=60) as r:
+        text = r.read().decode()
+    return json.loads(next(line[5:] for line in text.splitlines() if line.startswith('data:')) if 'data:' in text[:200] else text)['result']
 
 
 def main():
@@ -57,6 +69,25 @@ def main():
         check('PubChem finds aspirin from the published page', found, 'Aspirin 21')
         named = p.js('import("./src/pubchem.js").then((m) => m.identify(vesper.toSmiles(vesper.state.mol))).then((f) => f && f.name, (e) => "ERROR " + e.message)')
         check('and names the caffeine on the table', named, 'Caffeine')
+
+        # an AI agent, through the real relay
+        p.tap('#side .agent')
+        p.wait('!!document.querySelector("#sheet [data-act=toggle]")', timeout=20)
+        p.js('document.querySelector("#sheet [data-act=toggle]").click()')
+        p.wait('document.querySelector("#sheet .agent-status").classList.contains("on")', timeout=20)
+        address = p.js('[...document.querySelectorAll("#sheet .code pre")].at(-1).textContent')
+        hello = ask(address, 'initialize', protocolVersion='2025-06-18', capabilities={}, clientInfo={'name': 'check', 'version': '1'})
+        check('the relay answers an agent as Vesper', [hello['serverInfo']['name'], hello['instructions'][:9]], ['vesper', 'Vesper is'])
+        check('with the tools of the page', len(ask(address, 'tools/list')['tools']), 14)
+        got = ask(address, 'tools/call', name='load_molecule', arguments={'name': 'Benzene'})
+        check('and brings up a molecule in it', [json.loads(got['content'][0]['text'])['formula'], formula()], ['C₆H₆', 'C₆H₆'])
+        got = ask(address, 'tools/call', name='undo', arguments={})
+        check('and takes it back', [json.loads(got['content'][0]['text'])['formula'], formula()], ['C₈H₁₀N₄O₂', 'C₈H₁₀N₄O₂'])
+        p.tap('#side .agent')
+        p.js('document.querySelector("#sheet [data-act=toggle]").click()')
+        time.sleep(1)
+        check('a page that has disconnected is not reached', ask(address, 'tools/call', name='undo', arguments={})['content'][0]['text'], lambda t: t.startswith('No Vesper tab is connected'))
+        p.tap('#sheet-close')
 
         for path, kind in (('assets/og.png', 'image/png'), ('assets/icon-180.png', 'image/png'), ('assets/vesper.svg', 'image/svg+xml'),
                            ('manifest.webmanifest', None), ('sw.js', None), ('src/library.js', None)):

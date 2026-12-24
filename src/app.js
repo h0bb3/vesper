@@ -32,6 +32,7 @@ const ICON = {
   down: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/>',
   image: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 5-4.5 3.5 3 2.5-2 3.5 3.5"/>',
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.2"/>',
+  agent: '<rect x="4.5" y="8" width="15" height="11" rx="3"/><path d="M12 8V4.5M2.5 12.5v3M21.5 12.5v3"/><circle cx="12" cy="3.6" r=".9"/><path d="M9.3 12.4v1.6M14.7 12.4v1.6"/>',
   atom: '<circle cx="12" cy="12" r="2.2"/><ellipse cx="12" cy="12" rx="9" ry="4"/><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(120 12 12)"/>',
   bin: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
   table: '<path d="M3 5h4.5v5h9V5H21v14H3z"/><path d="M3 14.5h18M9 10v9M15 10v9"/>',
@@ -834,6 +835,7 @@ $('#tidy').addEventListener('click', () => { if (state.mol.atoms.length) { if (s
 $('#fit').addEventListener('click', () => keepInView(true));
 $('#look').addEventListener('click', () => sheets.look());
 $('#menu').addEventListener('click', () => sheets.menu());
+for (const b of document.querySelectorAll('.agent')) b.addEventListener('click', () => sheets.connect());
 $('#formula').addEventListener('click', () => sheets.about());
 
 window.addEventListener('keydown', (e) => {
@@ -846,8 +848,9 @@ window.addEventListener('keydown', (e) => {
 
 // ---- panels
 
-let sheetAction = null;
+let sheetAction = null, connecting = false;           // connecting: the sheet about the agent is the one that is open
 function openSheet(title, html, onAction) {
+  connecting = false;
   $('#sheet-title').textContent = title;
   $('#sheet-body').innerHTML = html;
   $('#sheet-body').scrollTop = 0;
@@ -859,7 +862,7 @@ function openSheet(title, html, onAction) {
 function closeSheet() {
   $('#sheet').hidden = true;
   $('#shade').hidden = true;
-  sheetAction = null;
+  sheetAction = null; connecting = false;
 }
 
 $('#shade').addEventListener('click', closeSheet);
@@ -950,6 +953,7 @@ const sheets = {
       ${item('xyz', 'down', 'Save as an XYZ file', 'coordinates for a calculation')}`}
       </div><h3>Building</h3><div class="list">
       ${toggle('autoH', 'Hydrogens look after themselves', settings.autoH, 'off: add and erase them by hand, for radicals and unusual valences')}
+      ${mayConnect ? item('connect', 'agent', 'Connect an AI agent', 'Claude Code, Codex and others can work here') : ''}
       ${item('help', 'info', 'About and help')}
       </div>`, async (act, b) => {
       if (act === 'new') { closeSheet(); startAgain(); }
@@ -957,6 +961,7 @@ const sheets = {
       else if (act === 'find') sheets.find();
       else if (act === 'file') { closeSheet(); $('#file').click(); }
       else if (act === 'saved') sheets.saved();
+      else if (act === 'connect') sheets.connect();
       else if (act === 'help') sheets.help();
       else if (act === 'autoH') { saveSetting('autoH', !settings.autoH); b.setAttribute('aria-checked', settings.autoH); }
       else if (act === 'mol') { download(fileName() + '.mol', writeMol(state.mol, state.name || formulaText(state.mol)), 'chemical/x-mdl-molfile'); closeSheet(); }
@@ -1104,6 +1109,47 @@ const sheets = {
     });
   },
 
+  async connect() {
+    let bridge;
+    try { bridge = await loadBridge(); } catch (e) { closeSheet(); toast('Vesper needs a connection to the net for this'); return; }
+    let copied = '', failed = '';           // the button that copied last, or the text that could not be copied
+    const body = () => {
+      const b = bridge.state, off = b.status === 'off';
+      const code = (act, text) => `<div class="code"><pre>${esc(text)}</pre><button class="btn" data-act="${act}">${copied === act ? 'Copied' : 'Copy'}</button></div>`;
+      return `<p>Ask Claude Code, Codex, ChatGPT or another AI agent for a molecule, and it comes up here. You see every step, and Undo takes back what it does to the molecule.</p>
+        <p class="agent-status ${b.status}" role="status"><i></i><span>${esc(agentStatus(b))}</span></p>
+        <ol class="steps">
+        <li><b>Copy the address of this page.</b> ${off ? 'Copying also connects it. ' : ''}Keep the page open while you work.<br><button class="btn main" data-act="copy-message">${copied === 'copy-message' ? 'Copied' : 'Copy for your agent'}</button>${failed ? `<p>The browser would not copy. Select this text and copy it:</p><div class="code"><pre>${esc(failed)}</pre></div>` : ''}</li>
+        <li><b>Paste it into your agent's chat.</b> An agent that can add an MCP server does so by itself. In a chat app it tells you where the address goes.</li>
+        <li><b>Ask for a molecule:</b> “show me caffeine”, “swap that methyl for a phenyl”.</li></ol>
+        <h3>Or add it yourself</h3>
+        <p>Claude Code, in a terminal. Then start a new session:</p>${code('copy-claude', agentCommand.claude(b))}
+        <p>Codex:</p>${code('copy-codex', agentCommand.codex(b))}
+        <p>The address only, for a custom connector in Claude or ChatGPT:</p>${code('copy-address', b.address)}
+        <div class="row"><button class="btn${off ? ' main' : ''}" data-act="toggle">${off ? 'Connect' : 'Disconnect'}</button><button class="btn" data-act="renew">${copied === 'renew' ? 'This is the new address' : 'New address'}</button></div>
+        <p class="note">On a phone Vesper has to stay on the screen: a phone stops pages in the background, and this one connects again when you come back. Whoever has the address can see and change the molecule and My molecules while this page is connected, so treat it like a password. New address makes the old one useless. What the agent asks and gets passes through vibedit.app, which keeps none of it. Names and SMILES it looks up go to PubChem.</p>`;
+    };
+    let shown = body();
+    openSheet('Connect an AI agent', shown, async (act) => {
+      const b = bridge.state;
+      if (act === 'toggle') { if (b.status === 'off') bridge.connect(); else bridge.disconnect(); return; }
+      if (act === 'renew') { copied = act; failed = ''; bridge.renew(); return; }
+      const text = { 'copy-message': agentCommand.message, 'copy-claude': agentCommand.claude, 'copy-codex': agentCommand.codex, 'copy-address': (x) => x.address }[act](b);
+      if (b.status === 'off') bridge.connect();
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = act; failed = '';
+      } catch (e) { copied = ''; failed = text; }
+      if (connecting) connecting();
+    });
+    connecting = () => {
+      const now = body(), focus = document.activeElement.dataset.act;
+      if (now === shown) return;                                            // a text being selected stays selected
+      $('#sheet-body').innerHTML = shown = now;
+      if (focus) $(`#sheet-body [data-act="${focus}"]`)?.focus({ preventScroll: true });
+    };
+  },
+
   help() {
     openSheet('About Vesper', `<p><b>Vesper is a molecular model kit.</b> You build by hand, and it keeps the chemistry straight: hydrogens fill open valences, new atoms go where VSEPR puts them, and a small force field settles the shape.</p>
       <h3>Building</h3>
@@ -1113,14 +1159,67 @@ const sheets = {
       <h3>Learning from it</h3>
       <p><b>Measure</b>: tap one atom for its hybridisation, shape (AXE notation) and formal charge; two, three or four atoms for a distance, angle or dihedral. <b>Twist</b>: tap a bond to see the energy of a full turn around it, and drag to the conformer you want: staggered and eclipsed ethane, anti and gauche butane. <b>Move</b>: pull an atom and feel a ring resist. Tap the formula for the molar mass, SMILES and the name from PubChem.</p>
       <h3>With an AI agent</h3>
-      <p>Claude Code, Codex and other AI agents can drive Vesper over MCP: ask for a molecule and it comes up here. <a href="https://github.com/h0bb3/vesper#let-an-ai-agent-drive-it" target="_blank" rel="noopener">How to connect one</a>.</p>
+      <p>Claude Code, Codex, ChatGPT and other AI agents can work in Vesper: ask for a molecule and it comes up here. ${mayConnect ? 'Choose <b>Connect an AI agent</b> in the menu. ' : ''}<a href="https://github.com/h0bb3/vesper#let-an-ai-agent-drive-it" target="_blank" rel="noopener">What an agent can do</a>.</p>
       <h3>What it is not</h3>
       <p>The shapes come from rules and a simple force field, not from quantum chemistry. Bond lengths are usually within a few hundredths of an ångström and conformer energies within a few kJ/mol for ordinary organic molecules; hydrogen bonds and charges between atoms are not in the model. R and S use the first CIP rule only, which covers nearly every textbook case; where it does not decide, no label is shown.</p>
       <h3>Privacy and source</h3>
-      <p>Your molecules stay in your browser. Only when you ask for a name or search by name is that one request sent to <a href="https://pubchem.ncbi.nlm.nih.gov/" target="_blank" rel="noopener">PubChem</a>. Visits are counted without cookies (GoatCounter). Vesper is free and open source (MIT): <a href="https://github.com/h0bb3/vesper" target="_blank" rel="noopener">github.com/h0bb3/vesper</a>. Element data and example structures are from PubChem.</p>
+      <p>Your molecules stay in your browser. Only when you ask for a name or search by name is that one request sent to <a href="https://pubchem.ncbi.nlm.nih.gov/" target="_blank" rel="noopener">PubChem</a>. An AI agent you connect sees the molecule and My molecules, may look things up in PubChem, and is reached through vibedit.app, which keeps nothing. Visits are counted without cookies (GoatCounter). Vesper is free and open source (MIT): <a href="https://github.com/h0bb3/vesper" target="_blank" rel="noopener">github.com/h0bb3/vesper</a>. Element data and example structures are from PubChem.</p>
       <p class="note">Shortcuts on a keyboard: <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo, <kbd>Esc</kbd> close or deselect.</p>`, null);
   },
 };
+
+// ---- an AI agent at work here
+
+/** On this computer the page is served by tools/mcp_server.py or a test, and the relay takes the public page only. */
+const mayConnect = !/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || new URLSearchParams(location.search).has('bridge');
+
+const agentCommand = {
+  claude: (b) => `claude mcp add --transport http --scope user vesper ${b.address}`,
+  codex: (b) => `codex mcp add vesper --url ${b.address}`,
+  message: (b) => `Connect to my Vesper page (a 3D molecular model kit open in my browser), so that you can bring up and build molecules in it while I watch. It is a remote MCP server: Streamable HTTP, no sign-in, at
+
+${b.address}
+
+If you can add an MCP server yourself (a command such as "mcp add", or your MCP settings), add it under the name "vesper" and use its tools. If they come only with a new session, tell me to start one. If you cannot add it, tell me in a few words where to add it as a custom connector in the app I am using you in. It works while that page is open and connected.`,
+};
+
+function agentStatus(b) {
+  const clock = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (b.status === 'connecting') return 'Connecting…';
+  if (b.status !== 'on') return b.note || 'Not connected.';
+  if (b.last) return `Connected. Last command: ${b.last.name}${b.last.ok ? '' : ' (refused)'} at ${clock(b.last.at)} (${b.calls} so far).`;
+  return b.seen ? `Connected. An agent looked in at ${clock(b.seen)}.` : 'Connected. Waiting for an agent.';
+}
+
+function showAgent(b) {
+  for (const button of document.querySelectorAll('.agent')) {
+    for (const s of ['off', 'on', 'connecting', 'retrying']) button.classList.toggle(s, b.status === s);
+    button.classList.toggle('busy', b.busy > 0);
+    const word = $('span', button);
+    if (word) word.textContent = b.busy ? 'Agent at work' : b.status === 'on' ? 'Connected' : 'Connect';
+  }
+  if (connecting) connecting();
+}
+
+let agent = null, bridgeComing = null;
+/** Does the commands of an agent, wherever they come from. */
+async function loadAgent() {
+  const [{ createAgent, listen }, tools] = await Promise.all([import('./agent.js'), fetch(new URL('./agent-tools.json', import.meta.url)).then((r) => r.json())]);
+  agent = agent || createAgent({
+    state, settings, camera, store, commit, travel, open, openExample, openText, keep, closeSheet, saveSetting, setTool, refresh, redraw,
+    remember, chooseTwist, twistTo, settleHeld, goToLowest, lookAlong, flyTo, bestView, fitDistance, bounds, frame, picture, linkTo, loadLibrary, toast,
+    arranging: () => layoutTimer !== 0,
+  }, tools);
+  return { run: agent, tools, listen };
+}
+
+/** The connection to agents elsewhere (bridge.js). */
+function loadBridge() {
+  bridgeComing = bridgeComing || Promise.all([import('./bridge.js'), loadAgent()])
+    .then(([{ createBridge }, { run, tools }]) => createBridge({ run, tools, store, onChange: showAgent }));
+  bridgeComing.catch(() => { bridgeComing = null; });
+  return bridgeComing;
+}
 
 /** What is on the screen, without the bars, as a canvas. */
 function picture() {
@@ -1151,6 +1250,7 @@ $('#file').addEventListener('change', async (e) => {
 for (const b of document.querySelectorAll('#tools button')) b.querySelector('i').innerHTML = icon(b.dataset.tool);
 for (const id of ['undo', 'redo', 'menu', 'tidy', 'fit', 'look']) $('#' + id).innerHTML = icon(id);
 $('#sheet-close').innerHTML = icon('close');
+$('#side .agent').innerHTML = icon('agent') + '<i></i>';
 
 // ---- starting
 
@@ -1212,11 +1312,7 @@ window.vesper = {
   idle: () => !state.relax && !state.fly && state.insetTo == null && !layoutTimer && !raf,
 };
 
-// Served by tools/mcp_server.py, the page takes commands from an AI agent.
-if (location.hostname === '127.0.0.1' && new URLSearchParams(location.search).has('agent')) {
-  import('./agent.js').then(({ connect }) => connect({
-    state, settings, camera, store, commit, travel, open, openExample, openText, keep, closeSheet, saveSetting, setTool, refresh, redraw,
-    remember, chooseTwist, twistTo, settleHeld, goToLowest, lookAlong, flyTo, bestView, fitDistance, bounds, frame, picture, linkTo, loadLibrary, toast,
-    arranging: () => layoutTimer !== 0,
-  }));
-}
+// Commands from an AI agent: from tools/mcp_server.py when it serves the page, else over the relay if it was connected last time.
+if (location.hostname === '127.0.0.1' && new URLSearchParams(location.search).has('agent')) loadAgent().then(({ run, listen }) => listen(run));
+if (!mayConnect) for (const b of document.querySelectorAll('.agent')) b.hidden = true;
+else if (store.get('agent.on', false)) loadBridge().then((b) => b.connect()).catch(() => {});
