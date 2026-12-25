@@ -134,6 +134,15 @@ def run(shots, size, touch):
         p.wait('vesper.idle()')
         check('Enter opens the only one left', [closed(), p.js('document.querySelector("#formula-text").textContent'), focus()], [True, 'Caffeine', 'menu'])
 
+        # opened with the mouse or a finger while the focus is somewhere else
+        press = p.tap if touch else p.click
+        on('#formula')
+        press('#menu')
+        press('#sheet [data-act=examples]')
+        p.wait('!!document.querySelector(".tile[data-s]")')
+        p.key('Escape')
+        check('Menu pressed with the ' + ('finger' if touch else 'mouse') + ' gets the focus back, not what had it before', focus(), 'menu')
+
         # panels that draw themselves again
         on('#look')
         p.key('Enter')

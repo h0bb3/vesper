@@ -761,7 +761,9 @@ document.addEventListener('touchend', (e) => {
   pressing = null;
   if (!p || e.touches.length || !e.cancelable || Math.hypot(t.clientX - p.x, t.clientY - p.y) > 10) return;
   e.preventDefault();
-  if (!p.b.disabled && p.b.isConnected) p.b.click();
+  if (p.b.disabled || !p.b.isConnected) return;
+  p.b.focus({ preventScroll: true });                 // as the browser's own press would: openSheet notes who opened it
+  p.b.click();
 }, { capture: true, passive: false });
 document.addEventListener('touchcancel', () => { pressing = null; }, true);
 
