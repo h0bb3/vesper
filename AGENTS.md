@@ -33,6 +33,12 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 - stdout is the protocol. The server moves it away from file descriptor 1 at the start, since a browser it starts may print there.
 - An agent in a session without a desktop (circus on nyx runs in Windows session 0) cannot open a browser that the user sees. The tool then answers with the address to open. To try the opening itself, set `BROWSER` to a script that starts a headless Chrome.
 
+## Panels and the keyboard
+
+- `openSheet` moves the focus into the panel, `stepFocus` keeps Tab there, and `closeSheet` gives the focus back to what opened the first panel (Menu, also after Menu → Examples). A panel that draws itself again uses `redrawSheet`, never `innerHTML`: otherwise the focus is lost.
+- The focus goes to the panel's body, not to its first control: a second Enter would otherwise choose "Start again". Only a field one is meant to type in gets it directly, and in Examples not on a touch screen, where the keyboard would cover the list.
+- An agent's command calls `closeSheet` also when nothing is open. It must then leave the focus alone.
+
 ## SMILES, formulas and drawings
 
 - Vesper writes SMILES but does not read them: PubChem does, also for molecules it does not have. For those (and for salts) it sends a flat drawing, and `fromDrawing` in `src/builder.js` makes it 3D.

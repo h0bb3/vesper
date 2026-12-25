@@ -27,7 +27,7 @@ Vesper keeps the chemistry straight while you do: hydrogens fill the open valenc
 - Show lone pairs, R/S labels at stereocentres and E/Z at double bonds.
 - Tap the formula for the molar mass, the SMILES and the name of the compound (asked from PubChem).
 
-**Start from something.** 85 examples (VSEPR shapes, ions, functional groups, stereochemistry, biomolecules, medicines), any molecule PubChem has a 3D structure for, or a MOL or SDF file. A flat drawing becomes 3D, with the R and S its wedges say.
+**Start from something.** 85 examples to search by name (VSEPR shapes, ions, functional groups, stereochemistry, biomolecules, medicines), any molecule PubChem has a 3D structure for, or a MOL or SDF file. A flat drawing becomes 3D, with the R and S its wedges say.
 
 **Keep and share.** A link that holds the whole molecule, a picture, a MOL or XYZ file, or a list kept in the browser. Once opened, Vesper also works without a connection and can be installed as an app.
 
@@ -120,7 +120,7 @@ python -m http.server 8000
 python tools/run_tests.py
 ```
 
-This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless browser, then the scripts that use the page with a finger (`tools/e2e_build.py`), with a mouse (`tools/e2e_mouse.py`) and as an AI agent through the MCP server (`tools/e2e_agent.py`).
+This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless browser, then the scripts that use the page with a finger (`tools/e2e_build.py`), with a mouse (`tools/e2e_mouse.py`), with the keyboard in the panels (`tools/e2e_panels.py`) and as an AI agent through the MCP server (`tools/e2e_agent.py`).
 
 `python tools/check_pubchem.py` needs the network: it asks PubChem to name each of the 85 examples from the SMILES Vesper writes, which checks the SMILES and the stereochemistry in it against a database that knows. It also opens molecules by SMILES and by formula.
 

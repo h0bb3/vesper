@@ -331,7 +331,7 @@ function refresh() {
   $('#undo').disabled = state.at <= 0;
   $('#redo').disabled = state.at >= state.history.length - 1;
   for (const b of document.querySelectorAll('#tools button')) b.classList.toggle('on', b.dataset.tool === state.tool);
-  const strip = $('#strip');
+  const strip = $('#strip'), held = strip.contains(document.activeElement) && document.activeElement;
   if (state.tool === 'build') {
     const list = COMMON.includes(state.element) ? COMMON : [state.element, ...COMMON];
     const left = strip.firstChild ? strip.firstChild.scrollLeft : 0;
@@ -339,6 +339,7 @@ function refresh() {
       + `<button class="chip" data-act="table" title="All the elements" aria-label="All the elements">${icon('table')}</button>`
       + `<button class="chip wide${state.group ? ' on' : ''}" data-act="groups">${state.group ? esc(state.group.name) : 'Groups'}</button>`;
     strip.firstChild.scrollLeft = left;
+    if (held) twin(held)?.focus({ preventScroll: true });
   } else strip.innerHTML = '';
   $('#hint').textContent = hintText();
   showCard();
@@ -839,30 +840,59 @@ for (const b of document.querySelectorAll('.agent')) b.addEventListener('click',
 $('#formula').addEventListener('click', () => sheets.about());
 
 window.addEventListener('keydown', (e) => {
+  const inSheet = !$('#sheet').hidden;
+  if (inSheet && e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); stepFocus(e.shiftKey); return; }
+  if (inSheet && e.key === 'Escape' && !e.isComposing) { closeSheet(); return; }
   if (e.target.matches('input, textarea')) return;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
   if (mod && key === 'z') { e.preventDefault(); travel(state.at + (e.shiftKey ? 1 : -1)); }
   else if (mod && key === 'y') { e.preventDefault(); travel(state.at + 1); }
-  else if (e.key === 'Escape') { if (!$('#sheet').hidden) closeSheet(); else if (state.selected.length || state.twist) { state.selected = []; state.twist = null; refresh(); redraw(); } }
+  else if (e.key === 'Escape' && (state.selected.length || state.twist)) { state.selected = []; state.twist = null; refresh(); redraw(); }
 });
 
 // ---- panels
 
 let sheetAction = null, connecting = false;           // connecting: the sheet about the agent is the one that is open
+let opener = null;                                    // what had the focus when the first panel opened: it gets it back
+
+/** The button that stands where b stood, after a redraw of the strip. */
+const twin = (b) => (b.isConnected ? b : $(b.dataset.el ? `#strip [data-el="${b.dataset.el}"]` : `#strip [data-act="${b.dataset.act}"]`));
+const controls = (root) => [...root.querySelectorAll('button, a[href], input')].filter((c) => !c.disabled && c.getClientRects().length);
+
+/** Tab and Shift+Tab go round among the controls of the open panel. From its text they go to the first one and to Close. */
+function stepFocus(back) {
+  const all = controls($('#sheet')), at = all.indexOf(document.activeElement);
+  const next = at < 0 ? (back ? 0 : 1) : at + (back ? -1 : 1);
+  all[(next + all.length) % all.length].focus();
+}
+
 function openSheet(title, html, onAction) {
+  if ($('#sheet').hidden) opener = document.activeElement;
   connecting = false;
   $('#sheet-title').textContent = title;
   $('#sheet-body').innerHTML = html;
-  $('#sheet-body').scrollTop = 0;
   sheetAction = onAction;
   $('#sheet').hidden = false;
   $('#shade').hidden = false;
+  $('#sheet-body').scrollTop = 0;                    // not before: what is hidden does not scroll
+  $('#sheet-body').focus({ preventScroll: true });
+}
+
+/** Draws the open panel again. The focus stays on the control in the same place. */
+function redrawSheet(html) {
+  const body = $('#sheet-body'), had = document.activeElement, at = controls(body).indexOf(had);
+  const ours = had === document.body || body.contains(had);
+  body.innerHTML = html;
+  if (ours) ((at >= 0 && controls(body).slice(0, at + 1).pop()) || body).focus({ preventScroll: true });
 }
 
 function closeSheet() {
+  if ($('#sheet').hidden) return;                     // an agent's command closes what is open, and often nothing is
   $('#sheet').hidden = true;
   $('#shade').hidden = true;
   sheetAction = null; connecting = false;
+  ((opener !== document.body && twin(opener)) || $('#menu')).focus({ preventScroll: true });      // the welcome card is gone by now
+  opener = null;
 }
 
 $('#shade').addEventListener('click', closeSheet);
@@ -986,7 +1016,7 @@ const sheets = {
       <h3>Light or dark</h3>${seg('theme', [['auto', 'As the device'], ['light', 'Light'], ['dark', 'Dark']], settings.theme)}`;
     openSheet('How it is drawn', body(), (act, b) => {
       if (b.dataset.value) saveSetting(act, b.dataset.value); else saveSetting(act, !settings[act]);
-      $('#sheet-body').innerHTML = body();
+      redrawSheet(body());
     });
   },
 
@@ -1019,16 +1049,36 @@ const sheets = {
 
   async examples() {
     const lib = await loadLibrary();
-    openSheet('Examples', lib.EXAMPLES.map((s, si) => `<h3>${esc(s.title)}</h3><div class="tiles">${s.items.map((m, mi) => `<button class="tile" data-act="open" data-s="${si}" data-m="${mi}"><b>${esc(m.name)}</b><small>${esc(m.note)}</small></button>`).join('')}</div>`).join(''), (act, b) => {
+    openSheet('Examples', `<form class="field filter"><input type="search" name="q" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Find an example by name" aria-label="Find an example by name" enterkeyhint="search"></form>
+      <p id="filter-status" role="status"></p><button class="btn" data-act="find" hidden>Look for it in PubChem</button>
+      ${lib.EXAMPLES.map((s, si) => `<section><h3>${esc(s.title)}</h3><div class="tiles">${s.items.map((m, mi) => `<button class="tile" data-act="open" data-s="${si}" data-m="${mi}"><b>${esc(m.name)}</b><small>${esc(m.note)}</small></button>`).join('')}</div></section>`).join('')}`, (act, b) => {
+      if (act === 'find') return sheets.find(field.value.trim());
+      if (act === 'submit') {                           // Enter opens the only one left, or goes on to the first of them
+        const left = tiles.filter((t) => !t.hidden);
+        if (left.length !== 1) return (left[0] || other).focus();
+        b = left[0];
+      }
       const m = lib.EXAMPLES[+b.dataset.s].items[+b.dataset.m];
       closeSheet();
       openExample(m);
     });
+    const body = $('#sheet-body'), field = $('input', body), other = $('[data-act=find]', body), tiles = [...body.querySelectorAll('.tile')];
+    field.addEventListener('input', () => {
+      const words = field.value.toLowerCase().split(/\s+/).filter(Boolean);
+      for (const t of tiles) { const name = $('b', t).textContent.toLowerCase(); t.hidden = !words.every((w) => name.includes(w)); }
+      for (const s of body.querySelectorAll('section')) s.hidden = !$('.tile:not([hidden])', s);
+      const n = tiles.filter((t) => !t.hidden).length;
+      $('#filter-status').textContent = !words.length ? '' : n ? `${n} example${n > 1 ? 's' : ''}` : 'No example has that name.';
+      other.hidden = n > 0;
+      body.scrollTop = 0;
+    });
+    // with a mouse one can type at once; on a phone the keyboard would cover the list
+    if (!matchMedia('(pointer: coarse)').matches) field.focus({ preventScroll: true });
   },
 
-  find() {
+  find(q = '') {
     openSheet('Find a molecule', `<form><p>Type a name: <b>caffeine</b>, <b>L-alanine</b>, <b>2-methylpropan-2-ol</b>. PubChem, the open database of the US National Institutes of Health, sends back a 3D structure.</p>
-      <div class="field"><input name="q" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Name of a molecule" enterkeyhint="search"><button class="btn main">Find</button></div><p id="find-status" role="status"></p></form>`, async (act, form) => {
+      <div class="field"><input name="q" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Name of a molecule" value="${esc(q)}" enterkeyhint="search"><button class="btn main">Find</button></div><p id="find-status" role="status"></p></form>`, async (act, form) => {
       if (act !== 'submit') return;
       const status = $('#find-status'), q = form.elements.q.value;
       status.textContent = 'Asking PubChem…';
@@ -1055,6 +1105,7 @@ const sheets = {
       if (act === 'submit') {
         if (!state.mol.atoms.length) return;
         keep(b.elements.name.value.trim());
+        document.activeElement.blur();                 // so that a phone puts its keyboard away
         toast('Saved');
       } else if (act === 'drop') {
         list.splice(+b.dataset.i, 1);
@@ -1064,7 +1115,7 @@ const sheets = {
         try { open(unpack(list[+b.dataset.i].data), list[+b.dataset.i].name); } catch (e) { toast(e.message); }
         return;
       }
-      $('#sheet-body').innerHTML = body();
+      redrawSheet(body());
     });
   },
 
@@ -1143,10 +1194,9 @@ const sheets = {
       if (connecting) connecting();
     });
     connecting = () => {
-      const now = body(), focus = document.activeElement.dataset.act;
+      const now = body();
       if (now === shown) return;                                            // a text being selected stays selected
-      $('#sheet-body').innerHTML = shown = now;
-      if (focus) $(`#sheet-body [data-act="${focus}"]`)?.focus({ preventScroll: true });
+      redrawSheet(shown = now);
     };
   },
 
