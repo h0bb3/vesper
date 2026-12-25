@@ -912,7 +912,7 @@ $('#sheet-body').addEventListener('submit', (e) => {
 
 const item = (act, ico, title, note = '') => `<button class="item" data-act="${act}">${icon(ico)}<span>${title}${note ? `<small>${note}</small>` : ''}</span></button>`;
 const toggle = (act, title, on, note = '') => `<button class="item" role="switch" aria-checked="${on}" data-act="${act}"><span>${title}${note ? `<small>${note}</small>` : ''}</span><i class="switch"></i></button>`;
-const seg = (name, options, value) => `<div class="seg">${options.map(([v, t]) => `<button data-act="${name}" data-value="${v}" class="${v === value ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+const seg = (name, options, value) => `<div class="seg">${options.map(([v, t]) => `<button data-act="${name}" data-value="${v}" aria-pressed="${v === value}" class="${v === value ? 'on' : ''}">${t}</button>`).join('')}</div>`;
 
 function download(name, data, type) {
   const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type }));
@@ -968,8 +968,12 @@ function readRecord({ text, before }) {
 function openRecord(record, title = '') {
   const { mol, name, flat, unsure } = readRecord(record);
   open(mol, name || title, { relax: flat });
-  if (unsure.length) toast('Not every R and S of the drawing could be kept: check them', 5000);
+  checkHands(unsure);
   return unsure;
+}
+
+function checkHands(unsure) {
+  if (unsure.length) toast('Not every R and S of the drawing could be kept: check them', 5000);
 }
 
 const SAVED_MOST = 200;                               // My molecules holds no more
@@ -1059,13 +1063,23 @@ async function keepRecords(list, title, progress) {
   ].filter(Boolean).join(' ');
 }
 
+/** The ways to look a molecule up under Find a molecule. */
+const WAYS = {
+  name: { title: 'Name', word: 'name', label: 'Name of a molecule', hint: 'caffeine', ask: (pubchem, q) => pubchem.fromName(q),
+    text: 'Type a name: <b>caffeine</b>, <b>L-alanine</b>, <b>sodium chloride</b>, <b>2-methylpropan-2-ol</b>.' },
+  smiles: { title: 'SMILES', word: 'SMILES', label: 'SMILES of a molecule', hint: 'CC(=O)Oc1ccccc1C(=O)O', ask: (pubchem, q) => pubchem.fromSmiles(q),
+    text: 'Paste a SMILES, also of a molecule that PubChem does not have. <b>CC(=O)Oc1ccccc1C(=O)O</b> is aspirin.' },
+  formula: { title: 'Formula', word: 'formula', label: 'Formula of a molecule', hint: 'C2H6O or SO4 2-', ask: (pubchem, q) => pubchem.fromFormula(q),
+    text: 'Type a formula: <b>C2H6O</b>, <b>NH4+</b>, <b>SO4 2-</b>. Many molecules can share one: the best known opens.' },
+};
+
 const sheets = {
   menu() {
     const empty = !state.mol.atoms.length;
     openSheet('Vesper', `<div class="list">
       ${item('new', 'plus', 'Start again', 'clears the table: undo brings it back')}
       ${item('examples', 'book', 'Examples', 'shapes, functional groups, stereochemistry, biomolecules')}
-      ${item('find', 'search', 'Find a molecule by name', 'its 3D structure from PubChem')}
+      ${item('find', 'search', 'Find a molecule', 'by name, SMILES or formula, in PubChem')}
       ${item('file', 'file', 'Open a file', 'MOL or SDF')}
       ${item('saved', 'save', 'My molecules', 'kept on this device')}
       </div><h3>This molecule</h3><div class="list">
@@ -1227,22 +1241,48 @@ const sheets = {
     if (!matchMedia('(pointer: coarse)').matches) field.focus({ preventScroll: true });
   },
 
+  /** Looks a molecule up in PubChem. `q`: what stands in the field from the start. */
   find(q = '') {
-    openSheet('Find a molecule', `<form><p>Type a name: <b>caffeine</b>, <b>L-alanine</b>, <b>2-methylpropan-2-ol</b>. PubChem, the open database of the US National Institutes of Health, sends back a 3D structure.</p>
-      <div class="field"><input name="q" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Name of a molecule" value="${esc(q)}" enterkeyhint="search"><button class="btn main">Find</button></div><p id="find-status" role="status"></p></form>`, async (act, form) => {
+    let way = 'name', asked = 0;                        // asked: only the last question may open something
+    openSheet('Find a molecule', `${seg('way', Object.entries(WAYS).map(([k, w]) => [k, w.title]), way)}
+      <form><p id="find-text"></p>
+      <div class="field"><input name="q" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(q)}" enterkeyhint="search"><button class="btn main">Find</button></div><p id="find-status" role="status"></p></form>
+      <p class="note">The answer comes from PubChem, the open database of the US National Institutes of Health. Where it has only a flat drawing, as of salts, Vesper makes the 3D shape. Metal complexes often come in loose parts, as PubChem draws them.</p>`, async (act, b) => {
+      if (act === 'way') {
+        way = b.dataset.value;
+        asked++;
+        show();
+        return field.focus({ preventScroll: true });
+      }
       if (act !== 'submit') return;
-      const status = $('#find-status'), q = form.elements.q.value;
+      const what = field.value.trim(), mine = ++asked;
+      if (!what) { status.textContent = `Type a ${WAYS[way].word} first`; return; }
       status.textContent = 'Asking PubChem…';
+      // the panel may have been closed meanwhile, and another opened, or something else asked for
+      const wanted = () => mine === asked && field.isConnected && !$('#sheet').hidden;
       try {
-        const { findMolecule } = await import('./pubchem.js');
-        const found = await findMolecule(q);
+        const found = await WAYS[way].ask(await import('./pubchem.js'), what);
+        if (!wanted()) return;
         closeSheet();
         open(found.mol, found.name, { relax: true });
+        checkHands(found.unsure);
       } catch (e) {
-        status.textContent = e.message;
+        if (wanted()) status.textContent = e.message;
       }
     });
-    setTimeout(() => $('#sheet-body input')?.focus(), 50);
+    const body = $('#sheet-body'), field = $('input', body), status = $('#find-status');
+    const show = () => {                                // in place: what is typed stays
+      for (const b of body.querySelectorAll('[data-act=way]')) {
+        b.classList.toggle('on', b.dataset.value === way);
+        b.setAttribute('aria-pressed', b.dataset.value === way);
+      }
+      $('#find-text').innerHTML = WAYS[way].text;
+      field.placeholder = WAYS[way].hint;
+      field.setAttribute('aria-label', WAYS[way].label);
+      status.textContent = '';
+    };
+    show();
+    setTimeout(() => { if (field.isConnected) field.focus(); }, 50);
   },
 
   saved() {
@@ -1380,7 +1420,7 @@ const sheets = {
       <h3>What it is not</h3>
       <p>The shapes come from rules and a simple force field, not from quantum chemistry. Bond lengths are usually within a few hundredths of an ångström and conformer energies within a few kJ/mol for ordinary organic molecules; hydrogen bonds and charges between atoms are not in the model. R and S use the first CIP rule only, which covers nearly every textbook case; where it does not decide, no label is shown.</p>
       <h3>Privacy and source</h3>
-      <p>Your molecules stay in your browser. Only when you ask for a name or search by name is that one request sent to <a href="https://pubchem.ncbi.nlm.nih.gov/" target="_blank" rel="noopener">PubChem</a>. An AI agent you connect sees the molecule and My molecules, may look things up in PubChem, and is reached through vibedit.app, which keeps nothing. Visits are counted without cookies (GoatCounter). Vesper is free and open source (MIT): <a href="https://github.com/h0bb3/vesper" target="_blank" rel="noopener">github.com/h0bb3/vesper</a>. Element data and example structures are from PubChem.</p>
+      <p>Your molecules stay in your browser. Only when you ask for a name or look a molecule up is that sent to <a href="https://pubchem.ncbi.nlm.nih.gov/" target="_blank" rel="noopener">PubChem</a>. An AI agent you connect sees the molecule and My molecules, may look things up in PubChem, and is reached through vibedit.app, which keeps nothing. Visits are counted without cookies (GoatCounter). Vesper is free and open source (MIT): <a href="https://github.com/h0bb3/vesper" target="_blank" rel="noopener">github.com/h0bb3/vesper</a>. Element data and example structures are from PubChem.</p>
       <p class="note">Shortcuts on a keyboard: <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo, <kbd>Esc</kbd> close or deselect.</p>`, null);
   },
 };

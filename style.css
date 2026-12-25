@@ -213,8 +213,9 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 .filter { position: sticky; top: 0; z-index: 1; margin: 0 -4px; padding: 4px 4px 8px; background: var(--panel-solid); }
 .filter ~ section .tile, .filter ~ .list .item { scroll-margin: 64px 0 8px; }
 .filter + .list { margin-top: 4px; }      /* room for the focus ring */
-#filter-status, #keep-status { overflow-wrap: anywhere; }
-#filter-status:empty, #keep-status:empty, #sdf-status:empty { margin: 0; }
+#filter-status, #keep-status, #find-text, #find-status { overflow-wrap: anywhere; }
+#find-text { min-height: 3em; }             /* two lines, so that the panel stays where it is between Name, SMILES and Formula */
+#filter-status:empty, #keep-status:empty, #sdf-status:empty, #find-status:empty { margin: 0; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 6px 4px; }
 .facts dt { color: var(--soft); }
 .facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }

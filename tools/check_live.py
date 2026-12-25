@@ -36,7 +36,38 @@ def ask(address, method, **params):
     return json.loads(next(line[5:] for line in text.splitlines() if line.startswith('data:')) if 'data:' in text[:200] else text)['result']
 
 
+def find(p, press):
+    """Menu, Find a molecule, in each of its three ways."""
+    for way, text, want in (('name', 'sodium chloride', ['Sodium Chloride', 'ClNa']), ('smiles', 'CC(=O)Oc1ccccc1C(=O)O', ['Aspirin', 'C₉H₈O₄']),
+                            ('formula', 'SO4 2-', ['Sulfate Ion', 'O₄S²⁻'])):
+        press('#menu')
+        press('#sheet [data-act=find]')
+        p.wait('document.activeElement.name === "q"')
+        press(f'#sheet [data-value={way}]')
+        p.type(text)
+        p.key('Enter')
+        p.wait('document.querySelector("#sheet").hidden || !/^(Asking.*)?$/.test(document.querySelector("#find-status").textContent)', timeout=40)
+        said = p.js('document.querySelector("#sheet").hidden ? "" : document.querySelector("#find-status").textContent')
+        check(f'Find a molecule opens the {way} {text}', said or [p.js('vesper.state.name'), p.js('vesper.formulaText(vesper.state.mol)')], want)
+        p.key('Escape')
+        p.wait('vesper.idle()', timeout=30)
+        time.sleep(1)
+
+
+def wide():
+    with Browser(root=ROOT, size=(1440, 900)) as b:
+        p = b.page
+        p.call('Network.enable')
+        p.call('Network.setBlockedURLs', urls=['*gc.zgo.at*', '*goatcounter.com*'])
+        p.goto(URL)
+        p.wait('window.vesper && vesper.ready && vesper.idle()', timeout=40)
+        find(p, p.click)
+
+
 def main():
+    print('--- 1440 x 900')
+    wide()
+    print('--- 390 x 844, touch')
     with Browser(root=ROOT, size=(390, 844), scale=2, touch=True) as b:
         p = b.page
         p.call('Network.enable')
@@ -69,6 +100,11 @@ def main():
         check('PubChem finds aspirin from the published page', found, 'Aspirin 21')
         named = p.js('import("./src/pubchem.js").then((m) => m.identify(vesper.toSmiles(vesper.state.mol))).then((f) => f && f.name, (e) => "ERROR " + e.message)')
         check('and names the caffeine on the table', named, 'Caffeine')
+
+        find(p, p.tap)
+        p.js('document.querySelector("#undo").click(); document.querySelector("#undo").click(); document.querySelector("#undo").click()')
+        p.wait('vesper.idle()', timeout=30)
+        check('undo brings the caffeine back', formula(), 'C₈H₁₀N₄O₂')
 
         # an AI agent, through the real relay
         p.tap('#side .agent')
@@ -114,7 +150,8 @@ def main():
         p.call('Network.emulateNetworkConditions', offline=False, latency=0, downloadThroughput=-1, uploadThroughput=-1)
         check('the link preview points at the published address', p.js('document.querySelector(\'meta[property="og:url"]\').content'), 'https://h0bb3.github.io/vesper/')
         # the visit counter is blocked above on purpose: that one failed request is not an error of the page
-        errors = [e for e in p.errors() if not (e.startswith('network:') and e.rstrip().endswith('(Script)'))]
+        errors = [e for e in p.errors() if not (e.startswith('network:') and e.rstrip().endswith('(Script)'))
+                  and 'record_type=3d' not in e]      # nor is it that PubChem has no 3D structure of a salt
         check('no errors in the console', errors, [])
     print(f'{len(failures)} failed' if failures else 'all passed')
     sys.exit(1 if failures else 0)

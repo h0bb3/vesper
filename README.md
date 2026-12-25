@@ -27,7 +27,7 @@ Vesper keeps the chemistry straight while you do: hydrogens fill the open valenc
 - Show lone pairs, R/S labels at stereocentres and E/Z at double bonds.
 - Tap the formula for the molar mass, the SMILES and the name of the compound (asked from PubChem).
 
-**Start from something.** 85 examples to search by name (VSEPR shapes, ions, functional groups, stereochemistry, biomolecules, medicines), any molecule PubChem has a 3D structure for, or a MOL or SDF file. When an SDF file holds several molecules, you choose one from a list, or save them all to *My molecules*. A flat drawing becomes 3D, with the R and S its wedges say.
+**Start from something.** 85 examples to search by name (VSEPR shapes, ions, functional groups, stereochemistry, biomolecules, medicines), any molecule in PubChem by name, SMILES or formula, also salts, or a MOL or SDF file. When an SDF file holds several molecules, you choose one from a list, or save them all to *My molecules*. A flat drawing becomes 3D, with the R and S its wedges say.
 
 **Keep and share.** A link that holds the whole molecule, a picture, a MOL or XYZ file, or a list kept in the browser, which can be saved as one SDF file and opened on another device. Once opened, Vesper also works without a connection and can be installed as an app.
 
@@ -148,7 +148,7 @@ This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless 
 
 ## Privacy
 
-Your molecules stay in your browser. A request goes to PubChem only when you search by name or ask for the name of what you built, or when an AI agent you connected looks up a molecule by name, SMILES or formula. A connected agent also sees the molecule on the table and *My molecules*; nothing connects until you choose to. With **Connect**, what the agent asks and gets passes through vibedit.app, which keeps none of it. With the copy on your own computer it does not. Visits are counted without cookies, with GoatCounter.
+Your molecules stay in your browser. A request goes to PubChem only when you look a molecule up by name, SMILES or formula or ask for the name of what you built, or when an AI agent you connected does. A connected agent also sees the molecule on the table and *My molecules*; nothing connects until you choose to. With **Connect**, what the agent asks and gets passes through vibedit.app, which keeps none of it. With the copy on your own computer it does not. Visits are counted without cookies, with GoatCounter.
 
 ## Licence
 

@@ -1,4 +1,5 @@
-"""Uses the panels with the keyboard: where the focus goes, the search field over the examples, and the
+"""Uses the panels with the keyboard: where the focus goes, the search field over the examples, Find a
+molecule (this script answers for PubChem), and the
 choice between the molecules of a file, also of the one that My molecules saves. On a wide screen with
 a mouse, and on a phone.
 
@@ -24,6 +25,33 @@ def check(what, got, want=True):
     print(('ok    ' if good else 'FAIL  ') + what + ('' if good else f'   got {got!r}'))
     if not good:
         failures.append(what)
+
+
+def drawing(atoms, bonds):
+    """The text of a flat MOL file. atoms: (element, x, y); bonds: (from, to, order, 1 for a wedge and 6 for a hash)."""
+    return '\n'.join(['', '', '', f'{len(atoms):3}{len(bonds):3}  0  0  0  0  0  0  0  0999 V2000',
+                      *(f'{x:10.4f}{y:10.4f}    0.0000 {el:3} 0  0' for el, x, y in atoms), *('%3d%3d%3d%3d' % b for b in bonds), 'M  END', ''])
+
+
+SALT = drawing([('Na', 0, 0), ('Cl', 3, 0)], [])
+# bicyclobutane with one fluorine up and one down: no molecule can have both, so one R or S has to give
+TWISTED = drawing([('C', 0, .6), ('C', 0, -.6), ('C', -1, 0), ('C', 1, 0), ('F', 0, 1.8), ('F', 0, -1.8)],
+                  [(1, 2, 1, 0), (1, 3, 1, 0), (2, 3, 1, 0), (1, 4, 1, 0), (2, 4, 1, 0), (1, 5, 1, 1), (2, 6, 1, 6)])
+
+# PubChem as this script plays it. answers: [part of the address, or of what is sent, text]: the first that fits is the
+# answer, and none is a 404. While `held` is an array the answers wait in it.
+PUBCHEM = """((answers) => {
+  const real = window.fetch;
+  window.asked = []; window.held = null;
+  window.fetch = async (url, options) => {
+    if (!String(url).includes('pubchem')) return real(url, options);
+    const what = decodeURIComponent(String(url).split('/compound/')[1] + ' ' + (options?.body || ''));
+    window.asked.push(what);
+    if (window.held) await new Promise((go) => window.held.push(go));
+    const found = answers.find(([part]) => what.includes(part));
+    return new Response(found ? found[1] : '', { status: found ? 200 : 404 });
+  };
+})(%s)"""
 
 
 def run(shots, size, touch):
@@ -138,8 +166,107 @@ def run(shots, size, touch):
         p.wait('vesper.idle()')
         check('Enter opens the only one left', [closed(), p.js('document.querySelector("#formula-text").textContent'), focus()], [True, 'Caffeine', 'menu'])
 
-        # opened with the mouse or a finger while the focus is somewhere else
+        # Find a molecule
+        def titles(*pairs):
+            return json.dumps({'PropertyTable': {'Properties': [{'CID': cid, 'Title': name} for cid, name in pairs]}})
+
+        water = p.js("""Promise.all(['library', 'molecule', 'formats'].map((f) => import(`./src/${f}.js`))).then(([l, m, f]) => {
+            const x = l.EXAMPLES.flatMap((s) => s.items).find((i) => i.name === 'Water');
+            return f.writeMol(x.build ? vesper.build.fromCentre(...x.build) : m.Molecule.fromJSON(x.data), 'Water'); })""")
+        p.js(PUBCHEM % json.dumps([
+            ['name/salt/property', titles((1, 'Sodium Chloride'))], ['cid/1/SDF ', SALT],
+            ['name/water/property', titles((2, 'Water'))], ['cid/2/SDF?record_type=3d', water],
+            ['smiles/SDF smiles=[Na+].[Cl-]', SALT], ['smiles/property/Title,IUPACName/JSON smiles=[Na+].[Cl-]', titles((1, 'Sodium Chloride'))],
+            ['smiles/SDF smiles=twisted', TWISTED],
+            ['fastformula/H2O/', json.dumps({'IdentifierList': {'CID': [2, 3]}})], ['cid/2,3/property', titles((2, 'Water'), (3, 'Another'))]]))
+        said = lambda: p.js('document.querySelector("#find-status").textContent')
+        toast = lambda: p.js('document.querySelector("#toast").textContent')
+        way = lambda: p.js('[...document.querySelectorAll("#sheet [aria-pressed=true]")].map((b) => b.dataset.value + (b.matches(".on") ? "" : " not marked")).join()')
+        hint = lambda: p.js('document.querySelector("#sheet input").placeholder')
+        table = lambda: [p.js('vesper.formulaText(vesper.state.mol)'), p.js('vesper.state.name')]
+
+        def find():
+            on('#menu')
+            p.key('Enter')
+            on('#sheet [data-act=find]')
+            p.key('Enter')
+            p.wait('document.activeElement.name === "q"')
+
+        def choose_way(value):
+            on(f'#sheet [data-value={value}]')
+            p.key('Enter')
+
+        find()
+        check('Find a molecule asks for a name, with the focus in the field', [way(), hint(), focus()], ['name', 'caffeine', 'q'])
+        round_trip('Find a molecule')
+        shot('find-name')
+        on('#sheet input')
+        p.key('Enter')
+        check('an empty field is not sent', [said(), p.js('asked.length')], ['Type a name first', 0])
+        p.type('nothing')
+        p.key('Enter')
+        p.wait('/nothing called/.test(document.querySelector("#find-status").textContent)')
+        check('a name that is not there is said so, and the panel stays', [said(), closed(), focus()], ['PubChem has nothing called "nothing"', False, 'q'])
+        choose_way('smiles')
+        check('SMILES: what is typed stays, the message goes, and the field has the focus',
+              [way(), hint(), said(), p.js('document.querySelector("#sheet input").value'), focus()], ['smiles', 'CC(=O)Oc1ccccc1C(=O)O', '', 'nothing', 'q'])
+        shot('find-smiles')
         press = p.tap if touch else p.click
+        press('#sheet [data-value=formula]')
+        check('Formula, with the ' + ('finger' if touch else 'mouse'), [way(), hint(), focus()], ['formula', 'C2H6O or SO4 2-', 'q'])
+        shot('find-formula')
+        p.key('Enter')
+        p.wait('/is not a formula/.test(document.querySelector("#find-status").textContent)')
+        choose_way('smiles')
+        p.js('document.querySelector("#sheet input").value = "C".repeat(300)')
+        p.key('Enter')
+        p.wait('/cannot read/.test(document.querySelector("#find-status").textContent)')
+        check('a long SMILES in the message stays inside', p.js('(() => { const s = document.querySelector("#sheet-body"); return s.scrollWidth <= s.clientWidth; })()'))
+        p.key('Escape')
+        check('Escape gives the focus back to Menu', [closed(), focus()], [True, 'menu'])
+
+        for value, text, want in (('name', 'salt', ['ClNa', 'Sodium Chloride']), ('name', ' water ', ['H₂O', 'Water']),
+                                  ('smiles', '[Na+].[Cl-]', ['ClNa', 'Sodium Chloride']), ('formula', 'H2O', ['H₂O', 'Water'])):
+            find()
+            if value != 'name':
+                choose_way(value)
+            p.type(text)
+            p.key('Enter')
+            p.wait('document.querySelector("#sheet").hidden && vesper.idle()')
+            check(f'the {value} {text.strip()} opens', [table(), focus()], [want, 'menu'])
+        p.js('document.querySelector("#toast").textContent = ""')
+        find()
+        choose_way('smiles')
+        p.type('twisted')
+        p.key('Enter')
+        p.wait('document.querySelector("#sheet").hidden && vesper.idle()')
+        check('an R or S that could not be kept is told, and a molecule without a name has none', [toast(), table()[1]],
+              ['Not every R and S of the drawing could be kept: check them', ''])
+
+        # answers that nobody waits for any more
+        before = table()
+        find()
+        p.type('water')
+        p.js('window.held = []')
+        p.key('Enter')
+        p.wait('held.length === 1')
+        p.key('Escape')
+        p.js('{ const go = held; window.held = null; go.forEach((f) => f()); }')
+        time.sleep(0.5)
+        check('an answer after the panel is closed opens nothing', [closed(), table()], [True, before])
+        find()
+        p.type('salt')
+        p.js('window.held = []')
+        p.key('Enter')
+        p.wait('held.length === 1')
+        p.js('document.querySelector("#sheet input").value = "water"; window.first = held; window.held = null')
+        p.key('Enter')
+        p.wait('document.querySelector("#sheet").hidden && vesper.idle()')
+        p.js('first.forEach((f) => f())')
+        time.sleep(0.5)
+        check('of two questions the last one counts', table(), ['H₂O', 'Water'])
+
+        # opened with the mouse or a finger while the focus is somewhere else
         on('#formula')
         press('#menu')
         press('#sheet [data-act=examples]')
