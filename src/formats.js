@@ -62,6 +62,7 @@ export function parseMol(text, before = 0) {
       [a, b, t] = l.trim().split(/\s+/).map((s) => parseInt(s, 10));
       if (!(a > 0 && b > 0 && a <= na && b <= na)) throw new Error(`Line ${before + at + 2 + na + i} of the file is not a bond`);
     }
+    if (a === b) throw new Error(`Line ${before + at + 2 + na + i} of the file bonds an atom to itself`);
     const bond = mol.addBond(mol.atoms[a - 1], mol.atoms[b - 1], t >= 1 && t <= 3 ? t : 1);
     if (t === 4) aromatic.push(bond);
     const wedge = parseInt(l.slice(9, 12), 10);

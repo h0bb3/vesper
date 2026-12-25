@@ -335,6 +335,44 @@ def run(shots, size, touch):
         check('a browser without room is told', said(), 'Nothing was saved: this browser has no room for it.')
         p.js('Storage.prototype.setItem = window.setItem')
         p.key('Escape')
+        # names of its own making keep clear of those the file gives, and only what is new takes room
+        p.js('localStorage.removeItem("vesper.saved")')
+        bare = water.replace('Water', '')
+        itself = drawn.replace('  1  2  1  0', '  1  1  1  0')
+        save_all('mix.sdf', '$$$$\n'.join([water, water, water.replace('Water', 'Water (2)'), bare, water.replace('Water', 'mix 4'), '\n' + itself[1:]]))
+        check('a name the file gives goes to the one that has it', [said(), [n for n, _ in saved()]],
+              ['Saved 5 molecules to My molecules. 1 could not be read.', ['Water', 'Water (3)', 'Water (2)', 'mix 4 (2)', 'mix 4']])
+        p.key('Escape')
+        p.js("""(() => { const l = JSON.parse(localStorage.getItem('vesper.saved')), w = l[0];
+            localStorage.setItem('vesper.saved', JSON.stringify([{ ...w, name: 'mix 1' }, ...[...Array(198).keys()].map((i) => ({ ...w, name: 'mine ' + i }))])); })()""")
+        save_all('mix.sdf', '$$$$\n'.join([bare, water, water.replace('Water', 'late'), water.replace('V2000', 'V3000')]))
+        check('the last place is used, and what cannot be read is not said to lack room', [said(), len(saved())],
+              ['Saved 2 molecules to My molecules. 1 could not be read. 1 did not fit: My molecules holds 200.', 200])
+        p.key('Escape')
+        # My molecules is open when the saving ends: its rows move
+        p.js("""(() => { const w = JSON.parse(localStorage.getItem('vesper.saved'))[0];
+            localStorage.setItem('vesper.saved', JSON.stringify(['A', 'B', 'C'].map((name) => ({ ...w, name })))); })()""")
+
+        def meanwhile(act, then=''):
+            """Starts a long saving, closes the panel and opens another, all before the saving can end."""
+            choose('drawings.sdf', '$$$$\n'.join([drawn] * 60))
+            p.wait('!document.querySelector("#sheet").hidden')
+            p.js(f"""for (const s of ['#sheet [data-act=keep]', '#sheet-close', '#menu', '#sheet [data-act={act}]']) document.querySelector(s).click(); {then}""")
+
+        meanwhile('saved', 'document.querySelector("#sheet input").value = "typed"; document.querySelector("#sheet [aria-label=\'Delete C\']").focus()')
+        p.wait('/^Saved/.test(document.querySelector("#sdf-status").textContent)', timeout=60)
+        check('My molecules shows what has come, and the focus is on no row', [p.js('document.querySelectorAll("#saved [data-act=drop]").length'), focus(), p.js('document.querySelector("#sheet input").value')], [63, 'sheet-body', 'typed'])
+        p.js("""(() => { const l = JSON.parse(localStorage.getItem('vesper.saved')); localStorage.setItem('vesper.saved', JSON.stringify([{ ...l[0], name: 'new' }, ...l])); })()""")
+        p.js('document.querySelector("#sheet [aria-label=\'Delete C\']").click()')
+        check('Delete C deletes C, whatever has moved', [n for n, _ in saved() if len(n) < 4], ['new', 'A', 'B'])
+        p.key('Escape')
+        p.js('localStorage.removeItem("vesper.saved"); document.querySelector("#toast").textContent = ""')
+        meanwhile('help')
+        p.wait('JSON.parse(localStorage.getItem("vesper.saved") || "[]").length === 60', timeout=60)
+        check('under another panel the toast waits', p.js('document.querySelector("#toast").textContent'), '')
+        p.key('Escape')
+        check('until that is closed', p.js('document.querySelector("#toast").textContent'), 'Saved 60 molecules to My molecules.')
+        p.js('document.querySelector("#toast").textContent = ""')
         # closed while it works: it goes on, and a toast tells
         p.js('localStorage.removeItem("vesper.saved")')
         choose('drawings.sdf', '$$$$\n'.join([drawn] * 60))

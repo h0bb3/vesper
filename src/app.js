@@ -855,6 +855,7 @@ window.addEventListener('keydown', (e) => {
 // ---- panels
 
 let sheetAction = null, connecting = false;           // connecting: the sheet about the agent is the one that is open
+let savedSheet = null, later = '';                     // savedSheet: My molecules is open, and this draws it anew; later: a toast for when the panel closes
 let opener = null;                                    // what had the focus when the first panel opened: it gets it back
 
 /** The button that stands where b stood, after a redraw of the strip. */
@@ -870,7 +871,7 @@ function stepFocus(back) {
 
 function openSheet(title, html, onAction) {
   if ($('#sheet').hidden) opener = document.activeElement;
-  connecting = false;
+  connecting = false; savedSheet = null;
   $('#sheet-title').textContent = title;
   $('#sheet-body').innerHTML = html;
   sheetAction = onAction;
@@ -892,9 +893,10 @@ function closeSheet() {
   if ($('#sheet').hidden) return;                     // an agent's command closes what is open, and often nothing is
   $('#sheet').hidden = true;
   $('#shade').hidden = true;
-  sheetAction = null; connecting = false;
+  sheetAction = null; connecting = false; savedSheet = null;
   ((opener !== document.body && twin(opener)) || $('#menu')).focus({ preventScroll: true });      // the welcome card is gone by now
   opener = null;
+  if (later) { toast(later, 5000); later = ''; }
 }
 
 $('#shade').addEventListener('click', closeSheet);
@@ -979,6 +981,36 @@ function keep(as) {
   state.name = name; remember(); refresh();
 }
 
+/** Finds names and room in My molecules, as it is now, for the molecules of a file. `named`: the names the file gives. */
+function placer(named) {
+  const before = new Map(store.get('saved', []).map((s) => [s.name, s])), saved = new Map();
+  let room = SAVED_MOST - before.size, replaced = 0;
+  /** The first name, of those that `own` or else `other` leads to, that nothing in the file has and `fits` takes. */
+  const nameFor = (own, other, fits) => {
+    if (own && !saved.has(own)) return own;
+    for (let n = own ? 2 : 1; ; n++) {
+      const name = n > 1 ? `${own || other} (${n})` : other;
+      if (!saved.has(name) && !named.has(name) && fits(name)) return name;
+    }
+  };
+  return {
+    saved,
+    get replaced() { return replaced; },
+    /** Whether one may fit, told without reading it. */
+    mayFit: (own, other) => room > 0 || before.has(nameFor(own, other, () => true)),
+    /** Returns the name it got, or null when the list is full. */
+    put({ own, other, formula, data }) {
+      // a name that the file does not give must not replace another molecule
+      const name = nameFor(own, other, (n) => !before.has(n) || before.get(n).data === data), old = before.get(name);
+      if (!old && room <= 0) return null;
+      if (!old) room--; else if (old.data !== data) replaced++;
+      saved.set(name, { name, formula, data });
+      return name;
+    },
+    all: () => [...saved.values(), ...[...before.values()].filter((s) => !saved.has(s.name))],
+  };
+}
+
 /** Puts the molecules of a file in My molecules, in the order of the file, without opening them. As with Save, one with the
  *  same name is replaced; no other is pushed out, so what does not fit is left. `title`: for those without a name.
  *  `progress` is called with the number of records done, between pauses that let the page draw. Returns what to tell the user. */
@@ -990,43 +1022,37 @@ async function keepRecords(list, title, progress) {
     await new Promise((go) => { setTimeout(go); });
     since = performance.now();
   };
-  const names = new Set(store.get('saved', []).map((s) => s.name)), read = [];
-  let room = SAVED_MOST - names.size, bad = 0, full = 0;
+  const named = new Set(list.map((r) => r.name).filter(Boolean)), first = placer(named), read = [], check = [];
+  let bad = 0, full = 0;
   for (const [i, record] of list.entries()) {
-    const known = names.has(record.name);
-    if (!known && room <= 0) { full++; continue; }       // the file may hold thousands
     await pause(i);
+    const own = record.name, other = `${title} ${i + 1}`;
     try {
-      const { mol, name, flat, unsure } = readRecord(record);
+      // the file may hold thousands: of those without room it is only asked whether they can be read
+      if (!first.mayFit(own, other)) { parseMol(record.text, record.before); full++; continue; }
+      const { mol, flat, unsure } = readRecord(record);
       if (flat) {                                        // as startRelax does on the table
         const ff = new ForceField(mol);
         for (let steps = 0; steps < 8000 && !ff.settled; steps += 5) { ff.step(5); await pause(i); }
         ff.sync();
       }
-      read.push({ name, other: `${title} ${i + 1}`, unsure: unsure.length > 0, formula: formulaText(mol), data: pack(mol) });
-      if (!known) room--;
+      const one = { own, other, unsure: unsure.length > 0, formula: formulaText(mol), data: pack(mol) };
+      unpack(one.data);                                  // what could not be opened again must not replace anything
+      first.put(one);
+      read.push(one);
     } catch (e) { bad++; }
   }
-  // from here on without a pause: the list may have changed while the file was read
-  const before = new Map(store.get('saved', []).map((s) => [s.name, s])), saved = new Map(), check = [];
-  let replaced = 0;
-  room = SAVED_MOST - before.size;
-  for (const { name: own, other, unsure, formula, data } of read) {
-    // a name that the file does not give must not replace another molecule
-    const free = (n) => !saved.has(n) && (n === own || !before.has(n) || before.get(n).data === data);
-    const first = own || other;
-    let name = first;
-    for (let n = 2; !free(name); n++) name = `${first} (${n})`;
-    const old = before.get(name);
-    if (!old && room <= 0) { full++; continue; }
-    if (!old) room--; else if (old.data !== data) replaced++;
-    saved.set(name, { name, formula, data });
-    if (unsure) check.push(name);
+  // the list may have changed while the file was read. From here on there is no pause
+  const last = placer(named);
+  for (const one of read) {
+    const name = last.put(one);
+    if (name == null) full++; else if (one.unsure) check.push(name);
   }
-  if (saved.size && !store.set('saved', [...saved.values(), ...[...before.values()].filter((s) => !saved.has(s.name))])) return 'Nothing was saved: this browser has no room for it.';
+  const n = last.saved.size;
+  if (n && !store.set('saved', last.all())) return 'Nothing was saved: this browser has no room for it.';
   return [
-    saved.size ? `Saved ${saved.size} molecule${saved.size > 1 ? 's' : ''} to My molecules.` : 'Nothing was saved.',
-    replaced && `${replaced} replaced ${replaced > 1 ? 'others' : 'another'} with the same name.`,
+    n ? `Saved ${n} molecule${n > 1 ? 's' : ''} to My molecules.` : 'Nothing was saved.',
+    last.replaced && `${last.replaced} replaced ${last.replaced > 1 ? 'others' : 'another'} with the same name.`,
     bad && `${bad} could not be read.`,
     full && `${full} did not fit: My molecules holds ${SAVED_MOST}.`,
     check.length && `Not every R and S of the drawing could be kept, so check: ${check.join(', ')}.`,
@@ -1165,11 +1191,14 @@ const sheets = {
       if (act === 'keep') {
         if (keeping) return;
         keeping = true;
-        const status = $('#keep-status'), here = () => status.isConnected && !$('#sheet').hidden;
+        const status = $('#keep-status');
         const said = await keepRecords(list, title, (n) => { status.textContent = `Saving: ${n} of ${list.length}…`; });
         keeping = false;
         status.textContent = said;
-        if (!here()) toast(said, 5000);                  // the panel was closed meanwhile
+        // the panel may have been closed meanwhile, and another opened, which would cover a toast
+        if (savedSheet) savedSheet(said);
+        else if ($('#sheet').hidden) toast(said, 5000);
+        else if (!status.isConnected) later = said;
         return;
       }
       if (act === 'submit') {                           // as in Examples: Enter opens the only one left
@@ -1217,14 +1246,15 @@ const sheets = {
   },
 
   saved() {
+    let shown;                                          // the rows: the list may change under them
     const body = () => {
-      const list = store.get('saved', []);
+      const list = shown = store.get('saved', []);
       return `<form><div class="field"><input name="name" maxlength="60" autocomplete="off" placeholder="A name for what is on the table" value="${esc(state.name)}"><button class="btn main"${state.mol.atoms.length ? '' : ' disabled'}>Save</button></div></form>
-        ${list.length ? `<div class="list">${item('sdf', 'down', 'Save them all as an SDF file', 'opens on another device with Open a file')}</div><p id="sdf-status" role="status"></p>` : ''}
+        ${list.length ? `<div class="list">${item('sdf', 'down', 'Save them all as an SDF file', 'opens on another device with Open a file')}</div>` : ''}<p id="sdf-status" role="status"></p>
         <div class="list" id="saved">${list.length ? list.map((s, i) => `<div class="item"><button class="item" style="padding:0" data-act="load" data-i="${i}">${icon('atom')}<span>${esc(s.name)}<small>${esc(s.formula)}</small></span></button><button class="x" data-act="drop" data-i="${i}" aria-label="Delete ${esc(s.name)}">${icon('bin')}</button></div>`).join('') : '<p>Nothing saved yet. Saved molecules stay in this browser on this device.</p>'}</div>`;
     };
     openSheet('My molecules', body(), (act, b) => {
-      const list = store.get('saved', []);
+      const list = store.get('saved', []), at = b.dataset.i ? list.findIndex((s) => s.name === shown[+b.dataset.i].name) : -1;
       if (act === 'submit') {
         if (!state.mol.atoms.length) return;
         keep(b.elements.name.value.trim());
@@ -1237,15 +1267,23 @@ const sheets = {
         $('#sdf-status').textContent = left.length ? `Too large or damaged, so not in the file: ${left.join(', ')}` : '';
         return;
       } else if (act === 'drop') {
-        list.splice(+b.dataset.i, 1);
+        if (at >= 0) list.splice(at, 1);
         store.set('saved', list);
       } else if (act === 'load') {
+        const { name, data } = list[at] || shown[+b.dataset.i];
         closeSheet();
-        try { open(unpack(list[+b.dataset.i].data), list[+b.dataset.i].name); } catch (e) { toast(e.message); }
+        try { open(unpack(data), name); } catch (e) { toast(e.message); }
         return;
       }
       redrawSheet(body());
     });
+    savedSheet = (said) => {
+      const typed = $('#sheet-body input').value;
+      if ($('#saved').contains(document.activeElement)) $('#sheet-body').focus({ preventScroll: true });      // the rows move: Enter must not delete another
+      redrawSheet(body());
+      $('#sheet-body input').value = typed;
+      $('#sdf-status').textContent = said;
+    };
   },
 
   about() {
