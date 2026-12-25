@@ -1,11 +1,12 @@
 """Uses the panels with the keyboard: where the focus goes, the search field over the examples, and the
-choice between the molecules of a file. On a wide screen with
+choice between the molecules of a file, also of the one that My molecules saves. On a wide screen with
 a mouse, and on a phone.
 
     python tools/e2e_panels.py [folder for screenshots]
 """
 import json
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -240,6 +241,50 @@ def run(shots, size, touch):
         on('#sheet input')
         p.key('Enter')
         check('Enter does not choose while there are more than the rows show', [closed(), p.js('document.activeElement.dataset.i')], [False, '99'])
+        p.key('Escape')
+
+        # My molecules as one file, opened where nothing is saved
+        def panel():
+            on('#menu')
+            p.key('Enter')
+            on('#sheet [data-act=saved]')
+            p.key('Enter')
+
+        p.js('localStorage.removeItem("vesper.saved")')
+        panel()
+        check('with nothing saved there is no file to save', p.js('!document.querySelector("#sheet [data-act=sdf]")'))
+        p.key('Escape')
+        for name in ('Methane', 'Water'):
+            choose(name + '.mol', mol_of(name))
+            p.wait(f'vesper.state.name === "{name}" && vesper.idle()')
+            panel()
+            on('#sheet input')
+            p.key('Enter')
+            p.key('Escape')
+        panel()
+        shot('saved')
+        with tempfile.TemporaryDirectory() as folder:
+            p.call('Browser.setDownloadBehavior', behavior='allow', downloadPath=folder)
+            press('#sheet [data-act=sdf]')
+            file, end = Path(folder) / 'My molecules.sdf', time.time() + 10
+            while not (file.exists() and file.read_bytes().endswith(b'$$$$\n')) and time.time() < end:
+                time.sleep(0.1)
+            sdf = file.read_bytes().decode()
+        check('the panel stays open', closed(), False)
+        p.js('localStorage.clear()')
+        p.goto('index.html')
+        p.wait('window.vesper && vesper.ready && vesper.idle()')
+        for i, found in enumerate(([True, 'H₂O', 3, 'Water'], [True, 'CH₄', 5, 'Methane'])):
+            choose('My molecules.sdf', sdf)
+            p.wait('!document.querySelector("#sheet").hidden')
+            check('both are in the file', rows(), [['Water', '1 · H₂O', False], ['Methane', '2 · CH₄', False]])
+            press(f'#sheet [data-i="{i}"]')
+            p.wait('vesper.idle()')
+            check(f'{found[3]} opens from it', [closed(), *table()], found)
+        p.js('localStorage.setItem("vesper.saved", JSON.stringify([{ name: "Broken", formula: "C", data: "AQ" }]))')
+        panel()
+        press('#sheet [data-act=sdf]')
+        check('one that cannot be read is named', p.js('document.querySelector("#toast").textContent'), 'Too large or damaged, so not in the file: Broken')
         p.key('Escape')
 
         errors = [e for e in p.errors() if 'goatcounter' not in e]

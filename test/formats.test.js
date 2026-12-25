@@ -4,7 +4,7 @@ import { Molecule, neighbours } from '../src/molecule.js';
 import { perceive, formulaText, missingHydrogens } from '../src/chem.js';
 import { ForceField, KJ } from '../src/forcefield.js';
 import { place, grow, cycleBond, attach, fromCentre, fromDrawing, settle } from '../src/builder.js';
-import { parseMol, records, writeMol, writeXyz, pack, unpack, toSmiles } from '../src/formats.js';
+import { parseMol, records, writeMol, writeSdf, writeXyz, pack, unpack, toSmiles } from '../src/formats.js';
 import { stereoLabels } from '../src/stereo.js';
 import { GROUPS, EXAMPLES } from '../src/library.js';
 import { Z } from '../src/periodic.js';
@@ -57,6 +57,26 @@ await test('an SDF gives each of its molecules, and a MOL file its one', () => {
   try { parseMol(list[1].text, list[1].before); } catch (e) { said = e.message; }
   ok(said.startsWith(`Line ${line} `), said);
   equal(formulaText(parseMol(list[2].text).mol), 'H₂O');
+});
+
+await test('the saved molecules go in one SDF, each as it was', () => {
+  const methyl = new Molecule(), c = methyl.addAtom(6, [0, 0, 0]);         // a radical, flat in the plane of a drawing
+  for (const k of [0, 1, 2]) methyl.addBond(c, methyl.addAtom(1, [1.08 * Math.cos(k * 2.0944), 1.08 * Math.sin(k * 2.0944), 0]));
+  const big = new Molecule();
+  for (let i = 0; i < 1000; i++) big.addAtom(2, [i % 10, Math.floor(i / 10) % 10, Math.floor(i / 100)]);
+  const mols = [['Methane', example('Methane')], ['Water', example('Water')], ['methyl', methyl], ['$$$$', example('Benzene')], ['two\nlines', example('L-Alanine')]];
+  const saved = mols.map(([name, m]) => ({ name, data: pack(m) }));
+  const { text, left } = writeSdf([...saved.slice(0, 2), { name: 'big', data: pack(big) }, { name: 'broken', data: 'AQ' }, ...saved.slice(2)]);
+  equal(left, ['big', 'broken'], 'what does not go in a file is told, and leaves the others alone');
+  const list = records(text);
+  equal(list.map((r) => r.name), ['Methane', 'Water', 'methyl', '$$$$', 'two lines']);
+  list.forEach((r, i) => {
+    const { mol, flat } = parseMol(r.text, r.before), was = unpack(saved[i].data);
+    equal(flat, false, `${r.name} is not taken for a drawing`);
+    equal([formulaText(mol), bondList(mol)], [formulaText(was), bondList(was)], r.name);
+    near(farthest(mol, was), 0, 0.0002, 'positions of ' + r.name);
+  });
+  equal(writeSdf([]), { text: '', left: [] });
 });
 
 await test('charges survive a MOL file, and a file without depth or hydrogens says so', () => {

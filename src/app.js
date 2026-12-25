@@ -7,7 +7,7 @@ import { EL, tableCell } from './periodic.js';
 import { Renderer } from './renderer.js';
 import { Camera, Scene, pick, drawOverlay } from './view.js';
 import { stereoLabels } from './stereo.js';
-import { parseMol, records, writeMol, writeXyz, pack, unpack, toSmiles } from './formats.js';
+import { parseMol, records, writeMol, writeSdf, writeXyz, pack, unpack, toSmiles } from './formats.js';
 import * as V from './vec.js';
 
 const ICON = {
@@ -1147,7 +1147,8 @@ const sheets = {
     const body = () => {
       const list = store.get('saved', []);
       return `<form><div class="field"><input name="name" maxlength="60" autocomplete="off" placeholder="A name for what is on the table" value="${esc(state.name)}"><button class="btn main"${state.mol.atoms.length ? '' : ' disabled'}>Save</button></div></form>
-        <div class="list">${list.length ? list.map((s, i) => `<div class="item"><button class="item" style="padding:0" data-act="load" data-i="${i}">${icon('atom')}<span>${esc(s.name)}<small>${esc(s.formula)}</small></span></button><button class="x" data-act="drop" data-i="${i}" aria-label="Delete ${esc(s.name)}">${icon('bin')}</button></div>`).join('') : '<p>Nothing saved yet. Saved molecules stay in this browser on this device.</p>'}</div>`;
+        ${list.length ? `<div class="list">${item('sdf', 'down', 'Save them all as an SDF file', 'opens on another device with Open a file')}</div>` : ''}
+        <div class="list" id="saved">${list.length ? list.map((s, i) => `<div class="item"><button class="item" style="padding:0" data-act="load" data-i="${i}">${icon('atom')}<span>${esc(s.name)}<small>${esc(s.formula)}</small></span></button><button class="x" data-act="drop" data-i="${i}" aria-label="Delete ${esc(s.name)}">${icon('bin')}</button></div>`).join('') : '<p>Nothing saved yet. Saved molecules stay in this browser on this device.</p>'}</div>`;
     };
     openSheet('My molecules', body(), (act, b) => {
       const list = store.get('saved', []);
@@ -1156,6 +1157,11 @@ const sheets = {
         keep(b.elements.name.value.trim());
         document.activeElement.blur();                 // so that a phone puts its keyboard away
         toast('Saved');
+      } else if (act === 'sdf') {
+        const { text, left } = writeSdf(list);
+        if (text) download('My molecules.sdf', text, 'chemical/x-mdl-sdfile');
+        if (left.length) toast(`Too large or damaged, so not in the file: ${left.join(', ')}`, 6000);
+        return;
       } else if (act === 'drop') {
         list.splice(+b.dataset.i, 1);
         store.set('saved', list);

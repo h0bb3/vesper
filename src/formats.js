@@ -13,6 +13,7 @@ const countsAt = (lines, version) => {
   return at < 0 ? lines.findIndex((l) => new RegExp(version).test(l)) : at;
 };
 const nameAt = (lines, at) => (lines[at - 3] || '').trim();
+const PROGRAM = '  Vesper  ';                          // two places for initials and eight for the program
 
 /** The molecules of an SDF, or the one of a MOL file, unread: [{ text, name, before }], `before` being the number of
  *  lines of the file above the text. */
@@ -28,7 +29,8 @@ export function records(text) {
 }
 
 /** Reads one record. `before`: the lines of the file above it, for the line numbers in what is said about a fault.
- *  { mol, name, flat, wedges }: flat when every atom lies in one plane, as in a file from a drawing program;
+ *  { mol, name, flat, wedges }: flat when every atom lies in one plane, as in a file from a drawing program. Vesper's
+ *  own files are never flat: benzene and a methyl radical may lie in that plane too, and lack no hydrogens;
  *  wedges: [from, to, up] for each wedge or hash of the drawing, `from` its narrow end. */
 export function parseMol(text, before = 0) {
   const lines = unixLines(text).split('\n');
@@ -72,8 +74,8 @@ export function parseMol(text, before = 0) {
   }
   if (aromatic.length) kekulize(mol, aromatic);
   mol.touch();
-  const zs = mol.atoms.map((a) => a.p[2]);
-  return { mol, name: nameAt(lines, at), flat: Math.max(...zs) - Math.min(...zs) < 0.01, wedges };
+  const zs = mol.atoms.map((a) => a.p[2]), ours = (lines[at - 2] || '').padEnd(10).startsWith(PROGRAM);
+  return { mol, name: nameAt(lines, at), flat: !ours && Math.max(...zs) - Math.min(...zs) < 0.01, wedges };
 }
 
 /** Turns bonds marked aromatic into alternating single and double bonds. */
@@ -109,7 +111,8 @@ const fixed = (n, width, places) => n.toFixed(places).padStart(width);
 
 export function writeMol(mol, title = '') {
   if (mol.atoms.length > 999 || mol.bonds.length > 999) throw new Error('Too large for a MOL file');
-  const out = [title, '  Vesper', ''];
+  // the title is one line, and $$$$ first on a line would end the record
+  const out = [title.replace(/\s+/g, ' ').replace(/^\$\$\$\$/, ' $&'), PROGRAM + ' '.repeat(10) + '3D', ''];
   out.push(`${String(mol.atoms.length).padStart(3)}${String(mol.bonds.length).padStart(3)}  0  0  0  0  0  0  0  0999 V2000`);
   for (const a of mol.atoms) out.push(`${fixed(a.p[0], 10, 4)}${fixed(a.p[1], 10, 4)}${fixed(a.p[2], 10, 4)} ${EL[a.el].sym.padEnd(3)} 0  0  0  0  0  0  0  0  0  0  0  0`);
   for (const b of mol.bonds) out.push(`${String(b.a.i + 1).padStart(3)}${String(b.b.i + 1).padStart(3)}${String(b.order).padStart(3)}  0  0  0  0`);
@@ -120,6 +123,16 @@ export function writeMol(mol, title = '') {
   }
   out.push('M  END', '');
   return out.join('\n');
+}
+
+/** The molecules of the list My molecules as one SDF: { text, left }, `left` the names of those that do not go in a file. */
+export function writeSdf(list) {
+  let text = '';
+  const left = [];
+  for (const { name, data } of list) {
+    try { text += writeMol(unpack(data), name) + '$$$$\n'; } catch (e) { left.push(name); }
+  }
+  return { text, left };
 }
 
 export function writeXyz(mol, title = '') {

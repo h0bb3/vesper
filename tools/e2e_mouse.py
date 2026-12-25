@@ -95,7 +95,7 @@ def main():
         p.type('my ethanol')
         p.key('Enter')
         time.sleep(0.2)
-        check('a saved molecule is listed', 'my ethanol' in p.js('document.querySelector("#sheet-body .list").textContent'))
+        check('a saved molecule is listed', 'my ethanol' in p.js('document.querySelector("#saved").textContent'))
         p.click('#sheet-close')
         p.click('#menu')
         p.click('[data-act=new]')
