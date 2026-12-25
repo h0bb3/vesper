@@ -178,7 +178,9 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 .item { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 10px; border-radius: 12px; text-align: left; width: 100%; }
 .item:hover { background: var(--raised); }
 .item svg.i { color: var(--accent); flex: none; }
-.item span { flex: 1; }
+.item span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.item:disabled { color: var(--soft); background: none; cursor: default; }
+.item:disabled svg.i { color: inherit; opacity: .5; }
 .item small { display: block; color: var(--soft); font-size: 12.5px; }
 .item .x { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--soft); }
 .switch { width: 44px; height: 26px; border-radius: 13px; background: var(--line); position: relative; flex: none; transition: background .15s; }
@@ -209,7 +211,7 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
    bottom edge of a phone it would otherwise take the field down behind the keyboard. */
 #sheet:has(.filter) { height: min(86dvh, 760px); }
 .filter { position: sticky; top: 0; z-index: 1; margin: 0 -4px; padding: 4px 4px 8px; background: var(--panel-solid); }
-.filter ~ section .tile { scroll-margin: 64px 0 8px; }
+.filter ~ section .tile, .filter ~ .list .item { scroll-margin: 64px 0 8px; }
 #filter-status:empty { margin: 0; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 6px 4px; }
 .facts dt { color: var(--soft); }

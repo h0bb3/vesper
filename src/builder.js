@@ -341,6 +341,14 @@ function invert(centre) {
   return true;
 }
 
+/** Puts in the hydrogens that a drawing leaves out, whatever the setting says. */
+export function fillHydrogens(mol) {
+  const was = settings.autoH;
+  settings.autoH = true;
+  for (const a of [...mol.atoms]) if (a.el !== 1) adjustHydrogens(mol, a);
+  settings.autoH = was;
+}
+
 /** Makes a flat drawing three-dimensional. Its wedges ([from, to, up]) decide the hand of the stereocentres, and the
  *  force field finds the shape. `fill`: put in the hydrogens that a drawing leaves out. Returns the atoms whose hand
  *  could not be had. */
@@ -351,12 +359,7 @@ export function fromDrawing(mol, wedges, fill = false) {
     to.p[2] = up ? 1 : -1;
     for (const h of hydrogens(from)) if (!drawn.has(h)) h.p[2] = up ? -1 : 1;
   }
-  if (fill) {
-    const was = settings.autoH;
-    settings.autoH = true;
-    for (const a of [...mol.atoms]) if (a.el !== 1) adjustHydrogens(mol, a);
-    settings.autoH = was;
-  }
+  if (fill) fillHydrogens(mol);
   const wrong = () => want.filter((w) => Math.sign(volume(w)) !== w.sign);
   for (let k = 0; k < 8 && want.length; k++) {
     settle(mol);

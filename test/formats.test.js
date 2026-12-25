@@ -4,7 +4,7 @@ import { Molecule, neighbours } from '../src/molecule.js';
 import { perceive, formulaText } from '../src/chem.js';
 import { ForceField, KJ } from '../src/forcefield.js';
 import { place, grow, cycleBond, attach, fromCentre, fromDrawing, settle } from '../src/builder.js';
-import { parseMol, writeMol, writeXyz, pack, unpack, toSmiles } from '../src/formats.js';
+import { parseMol, records, writeMol, writeXyz, pack, unpack, toSmiles } from '../src/formats.js';
 import { stereoLabels } from '../src/stereo.js';
 import { GROUPS, EXAMPLES } from '../src/library.js';
 import { Z } from '../src/periodic.js';
@@ -35,6 +35,25 @@ await test('a MOL file comes back as the molecule that was written', () => {
     equal(bondList(back.mol), bondList(m), 'bonds of ' + name);
     near(farthest(m, back.mol), 0, 0.0006, 'positions of ' + name);
   }
+});
+
+await test('an SDF gives each of its molecules, and a MOL file its one', () => {
+  const [caffeine, water] = ['Caffeine', 'Water'].map((n) => writeMol(example(n), n));
+  for (const end of ['\n', '\r\n']) {
+    const list = records([caffeine + '> <ID>\n1\n\n', water, '\n'].join('$$$$\n').replace(/\n/g, end));
+    equal(list.map((r) => r.name), ['Caffeine', 'Water']);
+    equal(list.map((r) => formulaText(parseMol(r.text, r.before).mol)), ['C₈H₁₀N₄O₂', 'H₂O']);
+  }
+  equal(records(water).length, 1, 'without $$$$');
+  equal(records(water + '$$$$\n').length, 1, 'with one at the end');
+  equal(records('\n').length, 0, 'nothing');
+  // a record that cannot be read leaves the others alone, and the line is the line of the file
+  const text = [caffeine, water.replace(/ O  /, ' Qq '), water].join('$$$$\n'), list = records(text);
+  const line = text.split('\n').findIndex((l) => / Qq /.test(l)) + 1;
+  let said = '';
+  try { parseMol(list[1].text, list[1].before); } catch (e) { said = e.message; }
+  ok(said.startsWith(`Line ${line} `), said);
+  equal(formulaText(parseMol(list[2].text).mol), 'H₂O');
 });
 
 await test('charges survive a MOL file, and a file without depth or hydrogens says so', () => {

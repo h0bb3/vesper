@@ -2,7 +2,7 @@
   {
     "name": "load_molecule",
     "title": "Open a molecule",
-    "description": "Puts a molecule on the table in Vesper, where the user sees it in 3D, and returns it as get_molecule does. Give one of: name, smiles, formula, cid, mol, link or saved. Names are looked up among Vesper's examples and then in PubChem. SMILES work for any molecule, also salts and ones PubChem does not have. A formula opens its best-known molecule and lists others that share it. drawn_from_2d in the answer means that PubChem had a drawing only and Vesper's force field made the shape. stereo_not_as_asked then lists atoms whose R or S came out wrong, if any. Undo brings back what was there before.",
+    "description": "Puts a molecule on the table in Vesper, where the user sees it in 3D, and returns it as get_molecule does. Give one of: name, smiles, formula, cid, mol, link or saved. Names are looked up among Vesper's examples and then in PubChem. SMILES work for any molecule, also salts and ones PubChem does not have. A formula opens its best-known molecule and lists others that share it. drawn_from_2d in the answer means that PubChem had a drawing only and Vesper's force field made the shape. stereo_not_as_asked then lists atoms whose R or S came out wrong, if any. When an SDF file holds several molecules, records_in_file says how many and record_names lists the first hundred: ask for another with record. Undo brings back what was there before.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -11,6 +11,7 @@
         "formula": { "type": "string", "description": "A molecular formula, with any charge last: C2H6O, NH4+, SO4 2-" },
         "cid": { "type": "integer", "description": "A PubChem compound number: 2519" },
         "mol": { "type": "string", "description": "The text of a MOL or SDF file (V2000)" },
+        "record": { "type": "integer", "minimum": 1, "description": "Which molecule of an SDF file that holds several, counted from 1. Left out: the first" },
         "link": { "type": "string", "description": "A Vesper link (…#m=…)" },
         "saved": { "type": "string", "description": "The name of a molecule in the user's list My molecules" }
       }

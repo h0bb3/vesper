@@ -27,7 +27,7 @@ Vesper keeps the chemistry straight while you do: hydrogens fill the open valenc
 - Show lone pairs, R/S labels at stereocentres and E/Z at double bonds.
 - Tap the formula for the molar mass, the SMILES and the name of the compound (asked from PubChem).
 
-**Start from something.** 85 examples to search by name (VSEPR shapes, ions, functional groups, stereochemistry, biomolecules, medicines), any molecule PubChem has a 3D structure for, or a MOL or SDF file. A flat drawing becomes 3D, with the R and S its wedges say.
+**Start from something.** 85 examples to search by name (VSEPR shapes, ions, functional groups, stereochemistry, biomolecules, medicines), any molecule PubChem has a 3D structure for, or a MOL or SDF file. When an SDF file holds several molecules, you choose from a list. A flat drawing becomes 3D, with the R and S its wedges say.
 
 **Keep and share.** A link that holds the whole molecule, a picture, a MOL or XYZ file, or a list kept in the browser. Once opened, Vesper also works without a connection and can be installed as an app.
 
@@ -52,7 +52,7 @@ What an agent can do:
 
 | Tool | What it does |
 | --- | --- |
-| `load_molecule` | opens a molecule by name, SMILES, formula, PubChem number, the text of a MOL or SDF file, Vesper link, or from *My molecules* |
+| `load_molecule` | opens a molecule by name, SMILES, formula, PubChem number, the text of a MOL or SDF file (`record` picks one of several), Vesper link, or from *My molecules* |
 | `get_molecule` | reads out formula, molar mass, SMILES, rings, strain energy, and each atom's position, shape, hybridisation, lone pairs, charge and R/S |
 | `edit_molecule` | adds, changes, joins and removes atoms, bonds, groups and charges |
 | `measure`, `twist_bond` | distances, angles and dihedrals; conformers and the energy of a full turn |

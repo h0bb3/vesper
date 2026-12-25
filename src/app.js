@@ -7,7 +7,7 @@ import { EL, tableCell } from './periodic.js';
 import { Renderer } from './renderer.js';
 import { Camera, Scene, pick, drawOverlay } from './view.js';
 import { stereoLabels } from './stereo.js';
-import { parseMol, writeMol, writeXyz, pack, unpack, toSmiles } from './formats.js';
+import { parseMol, records, writeMol, writeXyz, pack, unpack, toSmiles } from './formats.js';
 import * as V from './vec.js';
 
 const ICON = {
@@ -953,9 +953,11 @@ function startAgain() {
 
 const openExample = (m) => open(m.build ? build.fromCentre(m.build[0], m.build[1]) : Molecule.fromJSON(m.data), m.name, { relax: true });
 
-/** Opens what a MOL or SDF file holds. Returns the atoms whose R or S may not be what the file says. */
-function openText(text, title = '') {
-  const { mol, name, flat, wedges } = parseMol(text);
+const bare = (file) => file.replace(/\.\w+$/, '');
+
+/** Opens one record of a MOL or SDF file (see records). Returns the atoms whose R or S may not be what the file says. */
+function openRecord({ text, before }, title = '') {
+  const { mol, name, flat, wedges } = parseMol(text, before);
   const unsure = flat ? build.fromDrawing(mol, wedges, true) : [];
   open(mol, name || title, { relax: flat });
   if (unsure.length) toast('Not every R and S of the drawing could be kept: check them', 5000);
@@ -1075,6 +1077,48 @@ const sheets = {
       body.scrollTop = 0;
     });
     // with a mouse one can type at once; on a phone the keyboard would cover the list
+    if (!matchMedia('(pointer: coarse)').matches) field.focus({ preventScroll: true });
+  },
+
+  /** The molecules of a file that holds several. `file`: its name. */
+  records(list, file) {
+    const title = bare(file);
+    const MOST = 100;                                   // a file may hold thousands: each one shown has to be read
+    const called = (r, i) => r.name || `Molecule ${i + 1}`;
+    const row = (i) => {
+      const r = list[i];
+      let note, bad = false;
+      try {
+        const { mol, flat } = parseMol(r.text, r.before);
+        if (flat) build.fillHydrogens(mol);             // as opening it will do
+        note = formulaText(mol);
+      } catch (e) { note = e.message; bad = true; }
+      return `<button class="item" data-act="open" data-i="${i}"${bad ? ' disabled' : ''}>${icon('atom')}<span>${esc(called(r, i))}<small>${i + 1} · ${esc(note)}</small></span></button>`;
+    };
+    const many = list.length > 10;
+    openSheet('Choose a molecule', `${many ? '<form class="field filter"><input type="search" name="q" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Find by name or number" aria-label="Find a molecule by name or number" enterkeyhint="search"></form>' : ''}
+      <p id="filter-status" role="status"></p><div class="list"></div>`, (act, b) => {
+      if (act === 'submit') {                           // as in Examples: Enter opens the only one left
+        const left = [...rows.querySelectorAll('button:not(:disabled)')];
+        if (left.length !== 1) return left[0]?.focus();
+        b = left[0];
+      }
+      const i = +b.dataset.i;
+      closeSheet();
+      try { openRecord(list[i], `${title} ${i + 1}`); } catch (e) { toast(e.message, 4000); }
+    });
+    const body = $('#sheet-body'), field = $('input', body), rows = $('.list', body);
+    const show = () => {
+      const words = field ? field.value.toLowerCase().split(/\s+/).filter(Boolean) : [];
+      const found = [...list.keys()].filter((i) => { const name = called(list[i], i).toLowerCase(); return words.every((w) => name.includes(w) || w === String(i + 1)); });
+      rows.innerHTML = found.slice(0, MOST).map(row).join('');
+      $('#filter-status').textContent = (!words.length ? `${file} holds ${list.length} molecules.` : found.length ? `${found.length} of ${list.length} molecules.` : 'No molecule in the file has that name or number.')
+        + (found.length > MOST ? ` The first ${MOST} are shown: search for the others.` : '');
+      body.scrollTop = 0;
+    };
+    show();
+    if (!field) return;
+    field.addEventListener('input', show);
     if (!matchMedia('(pointer: coarse)').matches) field.focus({ preventScroll: true });
   },
 
@@ -1258,7 +1302,7 @@ let agent = null, bridgeComing = null;
 async function loadAgent() {
   const [{ createAgent, listen }, tools] = await Promise.all([import('./agent.js'), fetch(new URL('./agent-tools.json', import.meta.url)).then((r) => r.json())]);
   agent = agent || createAgent({
-    state, settings, camera, store, commit, travel, open, openExample, openText, keep, closeSheet, saveSetting, setTool, refresh, redraw,
+    state, settings, camera, store, commit, travel, open, openExample, openRecord, keep, closeSheet, saveSetting, setTool, refresh, redraw,
     remember, chooseTwist, twistTo, settleHeld, goToLowest, lookAlong, flyTo, bestView, fitDistance, bounds, frame, picture, linkTo, loadLibrary, toast,
     arranging: () => layoutTimer !== 0,
   }, tools);
@@ -1293,7 +1337,9 @@ $('#file').addEventListener('change', async (e) => {
   e.target.value = '';
   if (!file) return;
   try {
-    openText(await file.text(), file.name.replace(/\.\w+$/, ''));
+    const text = await file.text(), list = records(text);
+    if (list.length > 1) sheets.records(list, file.name);
+    else openRecord(list[0] || { text }, bare(file.name));
   } catch (err) {
     toast(err.message, 4000);
   }

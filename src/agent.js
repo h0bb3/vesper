@@ -7,7 +7,7 @@ import { ForceField, KJ } from './forcefield.js';
 import * as build from './builder.js';
 import { EL } from './periodic.js';
 import { stereoLabels } from './stereo.js';
-import { writeMol, writeXyz, toSmiles, unpack } from './formats.js';
+import { records, writeMol, writeXyz, toSmiles, unpack } from './formats.js';
 import * as V from './vec.js';
 
 const DEG = 180 / Math.PI;
@@ -110,16 +110,29 @@ export function createAgent(app, tools) {
     throw new Error(`There is no action "${e.action}"`);
   }
 
+  /** Opens one molecule of a file, the first if none is asked for, and tells what else the file holds. */
+  function openFile(text, record) {
+    const list = records(text), n = record ?? 1, several = list.length > 1;
+    if (record != null && !list[n - 1]) throw new Error(`There is no record ${n}: the file holds ${list.length}`);
+    const file = several ? { record: n, records_in_file: list.length, record_names: list.slice(0, 100).map((r, i) => `${i + 1}: ${r.name || 'no name'}`) } : {};
+    try {
+      return { ...file, stereo_not_as_asked: unsure(app.openRecord(list[n - 1] || { text })) };
+    } catch (e) {
+      throw new Error(several ? `Record ${n} of ${list.length} could not be opened: ${e.message}. Give record to open another.` : e.message);
+    }
+  }
+
   const commands = {
     async load_molecule(a) {
       const ways = ['name', 'smiles', 'formula', 'cid', 'mol', 'link', 'saved'].filter((k) => a[k] != null && a[k] !== '');
       if (ways.length !== 1) throw new Error('Give one of name, smiles, formula, cid, mol, link or saved');
+      if (a.record != null && a.mol == null) throw new Error('record goes with the text of a file');
       const [way] = ways, what = String(a[way]).trim();
       const more = {};
       const called = (list) => list.find((x) => x.name === what) || list.find((x) => x.name.toLowerCase() === what.toLowerCase());
       const example = way === 'name' && called((await app.loadLibrary()).EXAMPLES.flatMap((s) => s.items));
       if (example) app.openExample(example);
-      else if (way === 'mol') more.stereo_not_as_asked = unsure(app.openText(a.mol));
+      else if (way === 'mol') Object.assign(more, openFile(a.mol, a.record));
       else if (way === 'link' || way === 'saved') {
         const kept = way === 'saved' && called(store.get('saved', []));
         if (way === 'saved' && !kept) throw new Error(`Nothing is saved as "${what}"`);

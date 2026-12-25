@@ -43,4 +43,5 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 
 - Vesper writes SMILES but does not read them: PubChem does, also for molecules it does not have. For those (and for salts) it sends a flat drawing, and `fromDrawing` in `src/builder.js` makes it 3D.
 - Lifting the wedges is not enough: the force field still turned some centres the wrong way. `fromDrawing` therefore reads the hand of each centre from the drawing, checks it after settling, and turns the wrong ones. Checked against PubChem's own 3D shapes for 96 chiral molecules: every centre that the drawing defines came out right.
+- `records` splits an SDF at `$$$$` without reading the molecules, since a file may hold thousands. The panel reads only the rows it shows (100 at most), and a record that cannot be read is listed with the reason instead of stopping the others. The user chooses; an agent gets the first and is told what else is there (`record`).
 - PubChem reads "SO4-2" as another formula, but "O4S-2" as sulfate: `fromFormula` sends Hill order.

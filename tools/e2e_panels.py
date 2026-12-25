@@ -1,8 +1,10 @@
-"""Uses the panels with the keyboard: where the focus goes, and the search field over the examples. On a wide screen with
+"""Uses the panels with the keyboard: where the focus goes, the search field over the examples, and the
+choice between the molecules of a file. On a wide screen with
 a mouse, and on a phone.
 
     python tools/e2e_panels.py [folder for screenshots]
 """
+import json
 import sys
 import time
 from pathlib import Path
@@ -175,6 +177,56 @@ def run(shots, size, touch):
         check('and in the panel after the last', inside())
         p.key('Escape')
         check('My molecules gives it back to Menu', focus(), 'menu')
+
+        # a file with several molecules
+        def choose(name, text):
+            p.js('''((name, text) => { const d = new DataTransfer(), f = document.querySelector('#file');
+                d.items.add(new File([text], name)); f.files = d.files; f.dispatchEvent(new Event('change')); })(%s, %s)''' % (json.dumps(name), json.dumps(text)))
+
+        def mol_of(name):
+            return p.js('''Promise.all(['library', 'molecule', 'formats'].map((f) => import(`./src/${f}.js`))).then(([l, m, f]) => {
+                const x = l.EXAMPLES.flatMap((s) => s.items).find((i) => i.name === %s);
+                return f.writeMol(x.build ? vesper.build.fromCentre(...x.build) : m.Molecule.fromJSON(x.data), x.name); })''' % json.dumps(name))
+
+        rows = lambda: p.js('[...document.querySelectorAll("#sheet .item")].map((r) => r.querySelector("span").innerText.split("\\n").concat(r.disabled))')
+        status = lambda: p.js('document.querySelector("#filter-status").textContent')
+        table = lambda: [p.js('vesper.formulaText(vesper.state.mol)'), p.js('vesper.state.mol.atoms.length'), p.js('document.querySelector("#formula-text").textContent')]
+        caffeine, water = mol_of('Caffeine'), mol_of('Water')
+        before = table()
+        on('#menu')
+        choose('two.sdf', caffeine + '$$$$\n' + water + '$$$$\n')
+        p.wait('!document.querySelector("#sheet").hidden')
+        check('a file with two lists both', [rows(), status()], [[['Caffeine', '1 · C₈H₁₀N₄O₂', False], ['Water', '2 · H₂O', False]], 'two.sdf holds 2 molecules.'])
+        check('and opens neither yet', table(), before)
+        shot('file-two')
+        round_trip('Choose a molecule')
+        press('#sheet [data-i="1"]')
+        p.wait('vesper.idle()')
+        check('Water gives water', [closed(), *table(), focus()], [True, 'H₂O', 3, 'Water', 'menu'])
+        choose('one.mol', caffeine)
+        p.wait('vesper.state.mol.atoms.length === 24 && vesper.idle()')
+        check('a file with one opens at once', [closed(), *table()], [True, 'C₈H₁₀N₄O₂', 24, 'Caffeine'])
+        drawn = '\n\n\n  2  1  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0\n    1.3000    0.7500    0.0000 O   0  0\n  1  2  1  0\nM  END\n'
+        long = 'N-' + 'methylethylpropyl' * 6
+        choose('mixed.sdf', '$$$$\n'.join([drawn, water.replace('V2000', 'V3000').replace('Water', '<b>V3'), water.replace('Water', long)]))
+        p.wait('!document.querySelector("#sheet").hidden')
+        check('a drawing is listed with its hydrogens, and one that cannot be read with the reason', rows(),
+              [['Molecule 1', '1 · CH₄O', False], ['<b>V3', '2 · This is a V3000 file: save it as V2000, the usual MOL format', True], [long, '3 · H₂O', False]])
+        check('a long name stays inside', p.js('(() => { const s = document.querySelector("#sheet-body"); return s.scrollWidth <= s.clientWidth; })()'))
+        shot('file-mixed')
+        press('#sheet [data-i="0"]')
+        p.wait('vesper.idle()')
+        check('one without a name is called after the file', table(), ['CH₄O', 6, 'mixed 1'])
+        choose('many.sdf', '$$$$\n'.join(water.replace('Water', f'Water {n}') for n in range(1001, 3001)))
+        p.wait('!document.querySelector("#sheet").hidden')
+        check('of two thousand the first hundred are shown', [len(rows()), status()], [100, 'many.sdf holds 2000 molecules. The first 100 are shown: search for the others.'])
+        shot('file-many')
+        on('#sheet input')
+        p.type('2990')
+        check('and the others are found', [rows(), status()], [[['Water 2990', '1990 · H₂O', False]], '1 of 2000 molecules.'])
+        p.key('Enter')
+        p.wait('vesper.idle()')
+        check('Enter opens the only one left', [closed(), *table()], [True, 'H₂O', 3, 'Water 2990'])
 
         errors = [e for e in p.errors() if 'goatcounter' not in e]
         check('no errors in the console', errors, [])

@@ -154,7 +154,14 @@ def main():
         mol = Path(folder) / 'benzene.mol'
         use('export_molecule', format='mol', path=str(mol))
         use('load_molecule', name='Water')
-        check('a MOL file saved by one command is opened by another', use('load_molecule', file=str(mol))['formula'], 'C₆H₆')
+        check('a MOL file saved by one command is opened by another', use('load_molecule', file=str(mol)), lambda g: g['formula'] == 'C₆H₆' and 'records_in_file' not in g)
+        use('load_molecule', name='Water')
+        sdf = Path(folder) / 'two.sdf'
+        sdf.write_text('$$$$\n'.join([mol.read_text(encoding='utf-8'), use('export_molecule', format='mol'), '']), encoding='utf-8')
+        got = use('load_molecule', file=str(sdf))
+        check('an SDF with two opens the first and tells of both', [got['formula'], got['record'], got['records_in_file'], got['record_names'][1]], ['C₆H₆', 1, 2, '2: Water'])
+        check('and the second when asked', [use('load_molecule', file=str(sdf), record=2)['formula'], *on_screen()], ['H₂O', 'H₂O', 'Water'])
+        check('a record that is not there', use('load_molecule', file=str(sdf), record=3), 'There is no record 3: the file holds 2')
         use('load_molecule', name='Water')
         check('a link opens', use('load_molecule', link=link)['formula'], 'C₆H₆')
         check('saving in My molecules', use('saved_molecules', action='save', name='Ring')['saved'], [{'name': 'Ring', 'formula': 'C₆H₆'}])

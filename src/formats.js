@@ -1,4 +1,4 @@
-// Reading and writing molecules: MOL files (V2000, the first record of an SDF), XYZ, SMILES, and the
+// Reading and writing molecules: MOL files (V2000) and the records of an SDF, XYZ, SMILES, and the
 // short text that carries a molecule in a link.
 import { Molecule, other, neighbours } from './molecule.js';
 import { EL, Z } from './periodic.js';
@@ -6,9 +6,26 @@ import { allowedValences } from './chem.js';
 import { stereoParts } from './stereo.js';
 import * as V from './vec.js';
 
-/** { mol, name, flat, wedges }: flat when every atom lies in one plane, as in a file from a drawing program;
+const COUNTS = /V[23]000/;
+const nameAt = (lines, at) => (lines[at - 3] || '').trim();
+
+/** The molecules of an SDF, or the one of a MOL file, unread: [{ text, name, before }], `before` being the number of
+ *  lines of the file above the text. */
+export function records(text) {
+  const out = [];
+  let before = 0;
+  for (const part of text.split(/^\$\$\$\$.*$/m)) {
+    const lines = part.split('\n');
+    if (part.trim()) out.push({ text: part, name: nameAt(lines, lines.findIndex((l) => COUNTS.test(l))), before });
+    before += lines.length - 1;
+  }
+  return out;
+}
+
+/** Reads one record. `before`: the lines of the file above it, for the line numbers in what is said about a fault.
+ *  { mol, name, flat, wedges }: flat when every atom lies in one plane, as in a file from a drawing program;
  *  wedges: [from, to, up] for each wedge or hash of the drawing, `from` its narrow end. */
-export function parseMol(text) {
+export function parseMol(text, before = 0) {
   const lines = text.replace(/\r/g, '').split('\n');
   const at = lines.findIndex((l) => /V2000/.test(l));
   if (at < 0) {
@@ -26,7 +43,7 @@ export function parseMol(text) {
       [x, y, z] = f.slice(0, 3).map(parseFloat); sym = f[3] || ''; code = parseInt(f[5], 10) || 0;
     }
     if (sym === 'D' || sym === 'T') sym = 'H';
-    if (!Z[sym] || [x, y, z].some(Number.isNaN)) throw new Error(`Line ${at + 2 + i} of the file is not an atom this app knows`);
+    if (!Z[sym] || [x, y, z].some(Number.isNaN)) throw new Error(`Line ${before + at + 2 + i} of the file is not an atom this app knows`);
     mol.addAtom(Z[sym], [x, y, z], [0, 3, 2, 1, 0, -1, -2, -3][code] || 0);
   }
   for (let i = 0; i < nb; i++) {
@@ -34,7 +51,7 @@ export function parseMol(text) {
     let a = parseInt(l.slice(0, 3), 10), b = parseInt(l.slice(3, 6), 10), t = parseInt(l.slice(6, 9), 10);
     if (!(a > 0 && b > 0 && a <= na && b <= na && t > 0)) {
       [a, b, t] = l.trim().split(/\s+/).map((s) => parseInt(s, 10));
-      if (!(a > 0 && b > 0 && a <= na && b <= na)) throw new Error(`Line ${at + 2 + na + i} of the file is not a bond`);
+      if (!(a > 0 && b > 0 && a <= na && b <= na)) throw new Error(`Line ${before + at + 2 + na + i} of the file is not a bond`);
     }
     const bond = mol.addBond(mol.atoms[a - 1], mol.atoms[b - 1], t >= 1 && t <= 3 ? t : 1);
     if (t === 4) aromatic.push(bond);
@@ -51,7 +68,7 @@ export function parseMol(text) {
   if (aromatic.length) kekulize(mol, aromatic);
   mol.touch();
   const zs = mol.atoms.map((a) => a.p[2]);
-  return { mol, name: (lines[at - 3] || '').trim(), flat: Math.max(...zs) - Math.min(...zs) < 0.01, wedges };
+  return { mol, name: nameAt(lines, at), flat: Math.max(...zs) - Math.min(...zs) < 0.01, wedges };
 }
 
 /** Turns bonds marked aromatic into alternating single and double bonds. */
