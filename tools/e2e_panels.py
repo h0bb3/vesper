@@ -189,7 +189,7 @@ def run(shots, size, touch):
                 const x = l.EXAMPLES.flatMap((s) => s.items).find((i) => i.name === %s);
                 return f.writeMol(x.build ? vesper.build.fromCentre(...x.build) : m.Molecule.fromJSON(x.data), x.name); })''' % json.dumps(name))
 
-        rows = lambda: p.js('[...document.querySelectorAll("#sheet .item")].map((r) => r.querySelector("span").innerText.split("\\n").concat(r.disabled))')
+        rows = lambda: p.js('[...document.querySelectorAll("#records .item")].map((r) => r.querySelector("span").innerText.split("\\n").concat(r.disabled))')
         status = lambda: p.js('document.querySelector("#filter-status").textContent')
         table = lambda: [p.js('vesper.formulaText(vesper.state.mol)'), p.js('vesper.state.mol.atoms.length'), p.js('document.querySelector("#formula-text").textContent')]
         caffeine, water = mol_of('Caffeine'), mol_of('Water')
@@ -281,6 +281,68 @@ def run(shots, size, touch):
             press(f'#sheet [data-i="{i}"]')
             p.wait('vesper.idle()')
             check(f'{found[3]} opens from it', [closed(), *table()], found)
+
+        # the whole file at once
+        said = lambda: p.js('document.querySelector("#keep-status").textContent')
+        saved = lambda: p.js('JSON.parse(localStorage.getItem("vesper.saved") || "[]").map((s) => [s.name, s.formula])')
+
+        def save_all(name, text):
+            choose(name, text)
+            p.wait('!document.querySelector("#sheet").hidden')
+            press('#sheet [data-act=keep]')
+            p.wait('/saved/i.test(document.querySelector("#keep-status").textContent)', timeout=60)
+
+        before = table()
+        p.js('localStorage.removeItem("vesper.saved")')
+        save_all('My molecules.sdf', sdf)
+        check('Save all puts both in My molecules', [said(), saved()], ['Saved 2 molecules to My molecules.', [['Water', 'H₂O'], ['Methane', 'CH₄']]])
+        check('and leaves the panel open and the table as it was', [closed(), table()], [False, before])
+        shot('keep')
+        p.key('Escape')
+        for i, found in enumerate(([True, 'H₂O', 3, 'Water'], [True, 'CH₄', 5, 'Methane'])):
+            panel()
+            press(f'#sheet [data-act=load][data-i="{i}"]')
+            p.wait('vesper.idle()')
+            check(f'{found[3]} opens from My molecules', [closed(), *table()], found)
+        angle = lambda: p.js("""(() => { const m = vesper.state.mol, c = m.atoms.find((a) => a.el === 6), [u, v] = c.bonds.slice(0, 2).map((b) => {
+            const n = b.a === c ? b.b : b.a; return n.p.map((x, k) => x - c.p[k]); });
+            return Math.acos(u.reduce((s, x, k) => s + x * v[k], 0) / Math.hypot(...u) / Math.hypot(...v)) * 180 / Math.PI; })()""")
+        check('with its shape', angle(), lambda a: abs(a - 109.5) < 1)
+        save_all('My molecules.sdf', sdf)
+        check('the same file again changes nothing', [said(), len(saved())], ['Saved 2 molecules to My molecules.', 2])
+        p.key('Escape')
+        # an own "mixed 1", a "Water" that is something else, and a file with a drawing, a V3000 record and a name twice
+        p.js("""(() => { const l = JSON.parse(localStorage.getItem('vesper.saved')), [w, m] = l;
+            localStorage.setItem('vesper.saved', JSON.stringify([{ ...m, name: 'Water' }, m, { ...w, name: 'mixed 1' }])); })()""")
+        save_all('mixed.sdf', '$$$$\n'.join([drawn, water.replace('V2000', 'V3000'), water, water]))
+        check('what is saved, replaced and not read is told', said(), 'Saved 3 molecules to My molecules. 1 replaced another with the same name. 1 could not be read.')
+        check('a name of its own making replaces nothing', saved(), [['mixed 1 (2)', 'CH₄O'], ['Water', 'H₂O'], ['Water (2)', 'H₂O'], ['Methane', 'CH₄'], ['mixed 1', 'H₂O']])
+        shot('keep-mixed')
+        p.key('Escape')
+        panel()
+        press('#sheet [data-act=load][data-i="0"]')
+        p.wait('vesper.idle()')
+        check('the drawing has its hydrogens and has settled', [table(), angle()], lambda g: g[0] == ['CH₄O', 6, 'mixed 1 (2)'] and 105 < g[1] < 114)
+        p.js("""(() => { const m = JSON.parse(localStorage.getItem('vesper.saved')).find((s) => s.name === 'Methane');
+            localStorage.setItem('vesper.saved', JSON.stringify([...Array(198).keys()].map((i) => ({ ...m, name: 'mine ' + i })))); })()""")
+        save_all('many.sdf', '$$$$\n'.join(water.replace('Water', f'Water {n}') for n in range(1, 2001)))
+        check('a full list loses nothing', [said(), saved()[:3], len(saved()), saved()[-1]],
+              ['Saved 2 molecules to My molecules. 1998 did not fit: My molecules holds 200.', [['Water 1', 'H₂O'], ['Water 2', 'H₂O'], ['mine 0', 'CH₄']], 200, ['mine 197', 'CH₄']])
+        shot('keep-full')
+        p.key('Escape')
+        p.js("""(() => { window.setItem = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error('full'); }; })()""")
+        save_all('My molecules.sdf', sdf.replace('Water', 'mine 0').replace('Methane', 'mine 1'))
+        check('a browser without room is told', said(), 'Nothing was saved: this browser has no room for it.')
+        p.js('Storage.prototype.setItem = window.setItem')
+        p.key('Escape')
+        # closed while it works: it goes on, and a toast tells
+        p.js('localStorage.removeItem("vesper.saved")')
+        choose('drawings.sdf', '$$$$\n'.join([drawn] * 60))
+        p.wait('!document.querySelector("#sheet").hidden')
+        p.js('document.querySelector("#sheet [data-act=keep]").click(); document.querySelector("#sheet-close").click()')
+        p.wait('/^Saved/.test(document.querySelector("#toast").textContent)', timeout=60)
+        check('it goes on when the panel is closed', [closed(), p.js('document.querySelector("#toast").textContent'), len(saved())], [True, 'Saved 60 molecules to My molecules.', 60])
+
         p.js('localStorage.setItem("vesper.saved", JSON.stringify([{ name: "Broken", formula: "C", data: "AQ" }]))')
         panel()
         press('#sheet [data-act=sdf]')

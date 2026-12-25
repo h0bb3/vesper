@@ -47,7 +47,7 @@ const store = {
     try { const v = localStorage.getItem('vesper.' + key); return v == null ? fallback : JSON.parse(v); } catch (e) { return fallback; }
   },
   set(key, value) {
-    try { localStorage.setItem('vesper.' + key, JSON.stringify(value)); } catch (e) { /* private mode: nothing is kept */ }
+    try { localStorage.setItem('vesper.' + key, JSON.stringify(value)); return true; } catch (e) { return false; }      // full, or private mode
   },
 };
 
@@ -955,20 +955,82 @@ const openExample = (m) => open(m.build ? build.fromCentre(m.build[0], m.build[1
 
 const bare = (file) => file.replace(/\.\w+$/, '');
 
-/** Opens one record of a MOL or SDF file (see records). Returns the atoms whose R or S may not be what the file says. */
-function openRecord({ text, before }, title = '') {
+/** Reads one record of a MOL or SDF file (see records). A flat drawing is lifted, but has still to settle. `unsure`: the
+ *  atoms whose R or S may not be what the file says. */
+function readRecord({ text, before }) {
   const { mol, name, flat, wedges } = parseMol(text, before);
-  const unsure = flat ? build.fromDrawing(mol, wedges, true) : [];
+  return { mol, name, flat, unsure: flat ? build.fromDrawing(mol, wedges, true) : [] };
+}
+
+/** Opens one record. Returns its unsure atoms. */
+function openRecord(record, title = '') {
+  const { mol, name, flat, unsure } = readRecord(record);
   open(mol, name || title, { relax: flat });
   if (unsure.length) toast('Not every R and S of the drawing could be kept: check them', 5000);
   return unsure;
 }
 
+const SAVED_MOST = 200;                               // My molecules holds no more
+
 /** Keeps what is on the table in the list of this browser. */
 function keep(as) {
   const name = as || formulaText(state.mol);
-  store.set('saved', [{ name, formula: formulaText(state.mol), data: pack(state.mol) }, ...store.get('saved', []).filter((s) => s.name !== name)].slice(0, 200));
+  store.set('saved', [{ name, formula: formulaText(state.mol), data: pack(state.mol) }, ...store.get('saved', []).filter((s) => s.name !== name)].slice(0, SAVED_MOST));
   state.name = name; remember(); refresh();
+}
+
+/** Puts the molecules of a file in My molecules, in the order of the file, without opening them. As with Save, one with the
+ *  same name is replaced; no other is pushed out, so what does not fit is left. `title`: for those without a name.
+ *  `progress` is called with the number of records done, between pauses that let the page draw. Returns what to tell the user. */
+async function keepRecords(list, title, progress) {
+  let since = performance.now();
+  const pause = async (done) => {
+    if (performance.now() - since < 30) return;
+    progress(done);
+    await new Promise((go) => { setTimeout(go); });
+    since = performance.now();
+  };
+  const names = new Set(store.get('saved', []).map((s) => s.name)), read = [];
+  let room = SAVED_MOST - names.size, bad = 0, full = 0;
+  for (const [i, record] of list.entries()) {
+    const known = names.has(record.name);
+    if (!known && room <= 0) { full++; continue; }       // the file may hold thousands
+    await pause(i);
+    try {
+      const { mol, name, flat, unsure } = readRecord(record);
+      if (flat) {                                        // as startRelax does on the table
+        const ff = new ForceField(mol);
+        for (let steps = 0; steps < 8000 && !ff.settled; steps += 5) { ff.step(5); await pause(i); }
+        ff.sync();
+      }
+      read.push({ name, other: `${title} ${i + 1}`, unsure: unsure.length > 0, formula: formulaText(mol), data: pack(mol) });
+      if (!known) room--;
+    } catch (e) { bad++; }
+  }
+  // from here on without a pause: the list may have changed while the file was read
+  const before = new Map(store.get('saved', []).map((s) => [s.name, s])), saved = new Map(), check = [];
+  let replaced = 0;
+  room = SAVED_MOST - before.size;
+  for (const { name: own, other, unsure, formula, data } of read) {
+    // a name that the file does not give must not replace another molecule
+    const free = (n) => !saved.has(n) && (n === own || !before.has(n) || before.get(n).data === data);
+    const first = own || other;
+    let name = first;
+    for (let n = 2; !free(name); n++) name = `${first} (${n})`;
+    const old = before.get(name);
+    if (!old && room <= 0) { full++; continue; }
+    if (!old) room--; else if (old.data !== data) replaced++;
+    saved.set(name, { name, formula, data });
+    if (unsure) check.push(name);
+  }
+  if (saved.size && !store.set('saved', [...saved.values(), ...[...before.values()].filter((s) => !saved.has(s.name))])) return 'Nothing was saved: this browser has no room for it.';
+  return [
+    saved.size ? `Saved ${saved.size} molecule${saved.size > 1 ? 's' : ''} to My molecules.` : 'Nothing was saved.',
+    replaced && `${replaced} replaced ${replaced > 1 ? 'others' : 'another'} with the same name.`,
+    bad && `${bad} could not be read.`,
+    full && `${full} did not fit: My molecules holds ${SAVED_MOST}.`,
+    check.length && `Not every R and S of the drawing could be kept, so check: ${check.join(', ')}.`,
+  ].filter(Boolean).join(' ');
 }
 
 const sheets = {
@@ -1098,7 +1160,18 @@ const sheets = {
     };
     const many = list.length > 10;
     openSheet('Choose a molecule', `${many ? '<form class="field filter"><input type="search" name="q" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Find by name or number" aria-label="Find a molecule by name or number" enterkeyhint="search"></form>' : ''}
-      <p id="filter-status" role="status"></p><div class="list"></div>`, (act, b) => {
+      <div class="list">${item('keep', 'save', 'Save all to My molecules', 'kept on this device')}</div><p id="keep-status" role="status"></p>
+      <p id="filter-status" role="status"></p><div class="list" id="records"></div>`, async (act, b) => {
+      if (act === 'keep') {
+        if (keeping) return;
+        keeping = true;
+        const status = $('#keep-status'), here = () => status.isConnected && !$('#sheet').hidden;
+        const said = await keepRecords(list, title, (n) => { status.textContent = `Saving: ${n} of ${list.length}…`; });
+        keeping = false;
+        status.textContent = said;
+        if (!here()) toast(said, 5000);                  // the panel was closed meanwhile
+        return;
+      }
       if (act === 'submit') {                           // as in Examples: Enter opens the only one left
         b = $('button:not(:disabled)', rows);
         if (found.length !== 1 || !b) return b?.focus();
@@ -1107,8 +1180,8 @@ const sheets = {
       closeSheet();
       try { openRecord(list[i], `${title} ${i + 1}`); } catch (e) { toast(e.message, 4000); }
     });
-    const body = $('#sheet-body'), field = $('input', body), rows = $('.list', body);
-    let found = [];
+    const body = $('#sheet-body'), field = $('input', body), rows = $('#records', body);
+    let found = [], keeping = false;
     const show = () => {
       const words = field ? field.value.toLowerCase().split(/\s+/).filter(Boolean) : [];
       found = [...list.keys()].filter((i) => { const name = called(list[i], i).toLowerCase(); return words.every((w) => name.includes(w) || w === String(i + 1)); });
