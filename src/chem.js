@@ -1,7 +1,7 @@
 // What the bonds say about each atom: how many bonds it wants, its lone pairs, its steric number,
 // hybridisation and shape (VSEPR), the rings it is in and whether they are aromatic.
 import { EL, group, period, valenceElectrons, isMetal, hillOrder } from './periodic.js';
-import { neighbours, other } from './molecule.js';
+import { neighbours, other, hydrogens } from './molecule.js';
 
 export const bondOrderSum = (atom) => atom.bonds.reduce((s, b) => s + b.order, 0);
 
@@ -171,14 +171,18 @@ function isAromatic(mol, ring, atomInfo, bondInfo) {
   return pi % 4 === 2;
 }
 
-/** { parts: [[symbol, count]…] in Hill order, charge } */
-export function formula(mol) {
-  const counts = {};
+/** How many hydrogens a drawing leaves out: what fromDrawing would put in, counted without finding room for them. */
+export const missingHydrogens = (mol) => mol.atoms.reduce((s, a) => s + (a.el === 1 ? 0 : wantedHydrogens(a) - hydrogens(a).filter((h) => h.bonds.length === 1).length), 0);
+
+/** { parts: [[symbol, count]…] in Hill order, charge }. `more`: hydrogens to count besides those that are there. */
+export function formula(mol, more = 0) {
+  const counts = more ? { H: more } : {};
   let charge = 0;
   for (const a of mol.atoms) {
     counts[EL[a.el].sym] = (counts[EL[a.el].sym] || 0) + 1;
     charge += a.q;
   }
+  if (!counts.H) delete counts.H;
   return { parts: hillOrder(counts).map((s) => [s, counts[s]]), charge };
 }
 
@@ -190,8 +194,8 @@ export function chargeText(q) {
   return (n + (q > 0 ? '+' : '-')).split('').map((c) => SUPS[c]).join('');
 }
 
-export function formulaText(mol) {
-  const f = formula(mol);
+export function formulaText(mol, more = 0) {
+  const f = formula(mol, more);
   return f.parts.map(([s, n]) => s + (n > 1 ? subscript(n) : '')).join('') + chargeText(f.charge);
 }
 

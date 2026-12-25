@@ -6,7 +6,12 @@ import { allowedValences } from './chem.js';
 import { stereoParts } from './stereo.js';
 import * as V from './vec.js';
 
-const COUNTS = /V[23]000/;
+const unixLines = (text) => text.replace(/\r*\n|\r/g, '\n');
+/** The line with the counts, which ends the header. A title may have V2000 in it too, so digits alone go before it. */
+const countsAt = (lines, version) => {
+  const at = lines.findIndex((l) => new RegExp(`^[\\s\\d]+${version}`).test(l));
+  return at < 0 ? lines.findIndex((l) => new RegExp(version).test(l)) : at;
+};
 const nameAt = (lines, at) => (lines[at - 3] || '').trim();
 
 /** The molecules of an SDF, or the one of a MOL file, unread: [{ text, name, before }], `before` being the number of
@@ -14,9 +19,9 @@ const nameAt = (lines, at) => (lines[at - 3] || '').trim();
 export function records(text) {
   const out = [];
   let before = 0;
-  for (const part of text.split(/^\$\$\$\$.*$/m)) {
+  for (const part of unixLines(text).split(/^\$\$\$\$[ \t]*$/m)) {
     const lines = part.split('\n');
-    if (part.trim()) out.push({ text: part, name: nameAt(lines, lines.findIndex((l) => COUNTS.test(l))), before });
+    if (part.trim()) out.push({ text: part, name: nameAt(lines, countsAt(lines, 'V[23]000')), before });
     before += lines.length - 1;
   }
   return out;
@@ -26,8 +31,8 @@ export function records(text) {
  *  { mol, name, flat, wedges }: flat when every atom lies in one plane, as in a file from a drawing program;
  *  wedges: [from, to, up] for each wedge or hash of the drawing, `from` its narrow end. */
 export function parseMol(text, before = 0) {
-  const lines = text.replace(/\r/g, '').split('\n');
-  const at = lines.findIndex((l) => /V2000/.test(l));
+  const lines = unixLines(text).split('\n');
+  const at = countsAt(lines, 'V2000');
   if (at < 0) {
     if (/V3000/.test(text)) throw new Error('This is a V3000 file: save it as V2000, the usual MOL format');
     throw new Error('This does not look like a MOL or SDF file');

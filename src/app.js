@@ -1,6 +1,6 @@
 // The page: what a tap or a drag does with each tool, the panels, undo, saving, and the loop that draws.
 import { Molecule, neighbours, other } from './molecule.js';
-import { perceive, formula, formulaText, molarMass } from './chem.js';
+import { perceive, formula, formulaText, missingHydrogens, molarMass } from './chem.js';
 import { ForceField, KJ } from './forcefield.js';
 import * as build from './builder.js';
 import { EL, tableCell } from './periodic.js';
@@ -1085,13 +1085,14 @@ const sheets = {
     const title = bare(file);
     const MOST = 100;                                   // a file may hold thousands: each one shown has to be read
     const called = (r, i) => r.name || `Molecule ${i + 1}`;
-    const row = (i) => {
+    const drawn = [];                                   // the rows read so far: a search shows many of them again
+    const row = (i) => drawn[i] || (drawn[i] = read(i));
+    const read = (i) => {
       const r = list[i];
       let note, bad = false;
       try {
         const { mol, flat } = parseMol(r.text, r.before);
-        if (flat) build.fillHydrogens(mol);             // as opening it will do
-        note = formulaText(mol);
+        note = formulaText(mol, flat ? missingHydrogens(mol) : 0);      // opening a drawing puts them in
       } catch (e) { note = e.message; bad = true; }
       return `<button class="item" data-act="open" data-i="${i}"${bad ? ' disabled' : ''}>${icon('atom')}<span>${esc(called(r, i))}<small>${i + 1} · ${esc(note)}</small></span></button>`;
     };
@@ -1099,18 +1100,20 @@ const sheets = {
     openSheet('Choose a molecule', `${many ? '<form class="field filter"><input type="search" name="q" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Find by name or number" aria-label="Find a molecule by name or number" enterkeyhint="search"></form>' : ''}
       <p id="filter-status" role="status"></p><div class="list"></div>`, (act, b) => {
       if (act === 'submit') {                           // as in Examples: Enter opens the only one left
-        const left = [...rows.querySelectorAll('button:not(:disabled)')];
-        if (left.length !== 1) return left[0]?.focus();
-        b = left[0];
+        b = $('button:not(:disabled)', rows);
+        if (found.length !== 1 || !b) return b?.focus();
       }
       const i = +b.dataset.i;
       closeSheet();
       try { openRecord(list[i], `${title} ${i + 1}`); } catch (e) { toast(e.message, 4000); }
     });
     const body = $('#sheet-body'), field = $('input', body), rows = $('.list', body);
+    let found = [];
     const show = () => {
       const words = field ? field.value.toLowerCase().split(/\s+/).filter(Boolean) : [];
-      const found = [...list.keys()].filter((i) => { const name = called(list[i], i).toLowerCase(); return words.every((w) => name.includes(w) || w === String(i + 1)); });
+      found = [...list.keys()].filter((i) => { const name = called(list[i], i).toLowerCase(); return words.every((w) => name.includes(w) || w === String(i + 1)); });
+      const exact = found.indexOf(+words[0] - 1);        // the number itself goes first, before names that contain it
+      if (words.length === 1 && exact > 0) found.unshift(...found.splice(exact, 1));
       rows.innerHTML = found.slice(0, MOST).map(row).join('');
       $('#filter-status').textContent = (!words.length ? `${file} holds ${list.length} molecules.` : found.length ? `${found.length} of ${list.length} molecules.` : 'No molecule in the file has that name or number.')
         + (found.length > MOST ? ` The first ${MOST} are shown: search for the others.` : '');

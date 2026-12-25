@@ -1,7 +1,7 @@
 // Files, links and SMILES; R/S and E/Z; and the library of examples and groups, each one through the force field.
 import { test, ok, equal, near, note } from './harness.js';
 import { Molecule, neighbours } from '../src/molecule.js';
-import { perceive, formulaText } from '../src/chem.js';
+import { perceive, formulaText, missingHydrogens } from '../src/chem.js';
 import { ForceField, KJ } from '../src/forcefield.js';
 import { place, grow, cycleBond, attach, fromCentre, fromDrawing, settle } from '../src/builder.js';
 import { parseMol, records, writeMol, writeXyz, pack, unpack, toSmiles } from '../src/formats.js';
@@ -39,7 +39,7 @@ await test('a MOL file comes back as the molecule that was written', () => {
 
 await test('an SDF gives each of its molecules, and a MOL file its one', () => {
   const [caffeine, water] = ['Caffeine', 'Water'].map((n) => writeMol(example(n), n));
-  for (const end of ['\n', '\r\n']) {
+  for (const end of ['\n', '\r\n', '\r']) {
     const list = records([caffeine + '> <ID>\n1\n\n', water, '\n'].join('$$$$\n').replace(/\n/g, end));
     equal(list.map((r) => r.name), ['Caffeine', 'Water']);
     equal(list.map((r) => formulaText(parseMol(r.text, r.before).mol)), ['C₈H₁₀N₄O₂', 'H₂O']);
@@ -47,6 +47,9 @@ await test('an SDF gives each of its molecules, and a MOL file its one', () => {
   equal(records(water).length, 1, 'without $$$$');
   equal(records(water + '$$$$\n').length, 1, 'with one at the end');
   equal(records('\n').length, 0, 'nothing');
+  const odd = water.replace('Water', 'Test V3000').replace('\n\n', '\n$$$$ made by hand\n');
+  equal(records(odd).map((r) => r.name), ['Test V3000'], 'a header that looks like something else');
+  equal(formulaText(parseMol(odd.replace('V3000', 'V2000')).mol), 'H₂O', 'V2000 in the title');
   // a record that cannot be read leaves the others alone, and the line is the line of the file
   const text = [caffeine, water.replace(/ O  /, ' Qq '), water].join('$$$$\n'), list = records(text);
   const line = text.split('\n').findIndex((l) => / Qq /.test(l)) + 1;
@@ -69,6 +72,9 @@ await test('charges survive a MOL file, and a file without depth or hydrogens sa
   const flat = parseMol(drawn);
   equal(flat.flat, true, 'a drawing is flat');
   equal(flat.mol.atoms.length, 3);
+  equal(formulaText(flat.mol, missingHydrogens(flat.mol)), 'C₂H₆O', 'the hydrogens it leaves out can be counted');
+  fromDrawing(flat.mol, flat.wedges, true);
+  equal([formulaText(flat.mol), missingHydrogens(flat.mol)], ['C₂H₆O', 0], 'and are those that are put in');
 });
 
 await test('aromatic bonds in a file (type 4) are given single and double in turn', () => {

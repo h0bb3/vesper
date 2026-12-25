@@ -228,6 +228,20 @@ def run(shots, size, touch):
         p.wait('vesper.idle()')
         check('Enter opens the only one left', [closed(), *table()], [True, 'H₂O', 3, 'Water 2990'])
 
+        choose('batch.sdf', '$$$$\n'.join([water.replace('Water', 'Batch 150')] * 150))
+        p.wait('!document.querySelector("#sheet").hidden')
+        on('#sheet input')
+        p.type('150')
+        check('a number comes before the names that contain it', rows()[0], ['Batch 150', '150 · H₂O', False])
+        p.key('Escape')
+        choose('a' * 95 + '.sdf', '$$$$\n'.join([water.replace('V2000', 'V3000')] * 99 + [water, caffeine]))
+        p.wait('!document.querySelector("#sheet").hidden')
+        check('a long file name stays inside', p.js('(() => { const s = document.querySelector("#sheet-body"); return s.scrollWidth <= s.clientWidth; })()'))
+        on('#sheet input')
+        p.key('Enter')
+        check('Enter does not choose while there are more than the rows show', [closed(), p.js('document.activeElement.dataset.i')], [False, '99'])
+        p.key('Escape')
+
         errors = [e for e in p.errors() if 'goatcounter' not in e]
         check('no errors in the console', errors, [])
 
