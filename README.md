@@ -120,7 +120,7 @@ python -m http.server 8000
 python tools/run_tests.py
 ```
 
-This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless browser, then the scripts that use the page with a finger (`tools/e2e_build.py`), with a mouse (`tools/e2e_mouse.py`), with the keyboard in the panels (`tools/e2e_panels.py`) and as an AI agent through the MCP server (`tools/e2e_agent.py`).
+This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless browser, then the scripts that use the page with a finger (`tools/e2e_build.py`), with a mouse (`tools/e2e_mouse.py`), with the keyboard in the panels (`tools/e2e_panels.py`), at five screen sizes to see that nothing covers anything else (`tools/e2e_layout.py`) and as an AI agent through the MCP server (`tools/e2e_agent.py`).
 
 `python tools/check_pubchem.py` needs the network: it asks PubChem to name each of the 85 examples from the SMILES Vesper writes, which checks the SMILES and the stereochemistry in it against a database that knows. It also opens molecules by SMILES and by formula.
 

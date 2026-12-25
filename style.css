@@ -99,8 +99,10 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 6px;
   padding: 0 calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
   pointer-events: none;
+  max-height: calc(100dvh - 56px - env(safe-area-inset-top));      /* never up into the top bar: the card gives way, and scrolls */
 }
-#dock > * { pointer-events: auto; width: 100%; max-width: 560px; }
+#dock > * { flex: none; pointer-events: auto; width: 100%; max-width: 560px; }
+#dock > #card { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 #hint { margin: 0; text-align: center; font-size: 13px; color: var(--soft); pointer-events: none; text-wrap: balance; min-height: 18px; text-shadow: 0 0 6px var(--bg-bottom), 0 0 2px var(--bg-bottom); }
 
 #strip {
@@ -155,6 +157,35 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 .btn { height: 38px; padding: 0 14px; border-radius: 10px; background: var(--raised); font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
 .btn.main { background: var(--accent); color: var(--accent-ink); }
 .btn:disabled { opacity: .45; }
+
+/* ---- a low screen, such as a phone on its side: everything a little tighter, and no hint while a card is up */
+@media (max-height: 500px) {
+  #dock { gap: 4px; padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
+  #strip { padding: 4px; }
+  #tools { padding: 3px; }
+  #tools button { height: 46px; gap: 0; font-size: 11px; }
+  #card { padding: 10px 12px; font-size: 13px; line-height: 1.35; }
+  #card .big { font-size: 20px; }
+  #card canvas { height: 76px; margin-top: 6px; }
+  #card:not([hidden]) + #hint { display: none; }
+}
+/* With the width for it, what to build with and the tools share one row, and the card stands to the left of the
+   molecule instead of over it. freeRoom in src/app.js sees that from the card's position: fixed. */
+@media (max-height: 500px) and (min-width: 560px) {
+  #side { top: calc(58px + env(safe-area-inset-top)); }
+  #side .icon { height: 40px; }
+  #dock { display: grid; grid-template-columns: minmax(0, 1fr) clamp(232px, 40vw, 340px); align-items: center; }
+  #dock > * { max-width: none; }
+  #toast, #hint { grid-column: 1 / -1; justify-self: center; }
+  #strip { grid-column: 1; }
+  #tools { grid-column: 2; }
+  #dock:has(#strip:empty) #hint { grid-column: 1; grid-row: 2; }      /* the place of the strip, when a tool has none */
+  #dock:has(#strip:empty) #tools { grid-row: 2; }
+  #dock > #card {
+    position: fixed; left: calc(8px + env(safe-area-inset-left)); top: calc(56px + env(safe-area-inset-top)); width: min(350px, 46vw);
+    max-height: calc(100dvh - 56px - 68px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+}
 
 /* ---- sheets */
 #shade { position: fixed; inset: 0; z-index: 8; background: rgba(10, 10, 30, .38); }

@@ -100,16 +100,22 @@ function layout() {
   camera.w = w; camera.h = h;
   state.room = 0;
   state.insetTo = null;
-  camera.inset = { top: $('#top').offsetHeight + 6, bottom: freeBottom(), left: 0, right: 0 };
+  camera.inset = { top: $('#top').offsetHeight + 6, ...freeRoom() };
   redraw();
 }
 
-/** How much of the bottom of the screen the bars and the card take. While a tool stays the same this only grows,
-    so that the molecule does not shift under the finger from one tap to the next. */
-function freeBottom() {
-  const card = $('#card'), top = (card.hidden ? $('#hint') : card).getBoundingClientRect().top;
-  state.room = Math.max(state.room, window.innerHeight - top + 6);
-  return Math.min(state.room, window.innerHeight * 0.72);
+/** How much of the screen the bars and the card take, below and at the sides. While a tool stays the same the part
+    below only grows, so that the molecule does not shift under the finger from one tap to the next. */
+function freeRoom() {
+  const card = $('#card'), w = window.innerWidth, h = window.innerHeight;
+  const beside = !card.hidden && getComputedStyle(card).position === 'fixed';      // on a low, wide screen (style.css)
+  const tops = [...(beside ? [] : [card]), $('#hint'), $('#strip'), $('#tools')].map((e) => e.getBoundingClientRect()).filter((r) => r.height).map((r) => r.top);
+  state.room = Math.max(state.room, h - Math.min(...tops) + 6);
+  return {
+    bottom: Math.min(state.room, h * 0.72),
+    left: beside ? card.getBoundingClientRect().right + 6 : 0,
+    right: beside ? w - $('#side').getBoundingClientRect().left + 6 : 0,
+  };
 }
 
 // ---- the loop
@@ -126,8 +132,15 @@ function frame(now) {
   if (state.twist && state.twist.scan && !state.twist.scan.done) more = scanStep() || more;
   if (state.fly) more = flyStep(now) || more;
   if (state.insetTo != null) {
-    const d = state.insetTo - camera.inset.bottom;
-    if (Math.abs(d) < 0.5 || matchMedia('(prefers-reduced-motion: reduce)').matches) { camera.inset.bottom = state.insetTo; state.insetTo = null; keepInView(); } else { camera.inset.bottom += d * 0.3; more = true; }
+    const to = state.insetTo, at = camera.inset, sides = Object.keys(to);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || sides.every((k) => Math.abs(to[k] - at[k]) < 0.5)) {
+      Object.assign(at, to);
+      state.insetTo = null;
+      keepInView();
+    } else {
+      for (const k of sides) at[k] += (to[k] - at[k]) * 0.3;
+      more = true;
+    }
   }
   draw();
   if (more) redraw();
@@ -352,8 +365,8 @@ function layoutSoon() {
   clearTimeout(layoutTimer);
   layoutTimer = setTimeout(() => {
     layoutTimer = 0;
-    const bottom = freeBottom();
-    if (Math.abs(bottom - camera.inset.bottom) > 2) { state.insetTo = bottom; redraw(); }
+    const room = freeRoom();
+    if (Object.keys(room).some((k) => Math.abs(room[k] - camera.inset[k]) > 2)) { state.insetTo = room; redraw(); }
   }, 30);
 }
 

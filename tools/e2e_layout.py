@@ -1,0 +1,163 @@
+"""Nothing covers anything else: the top bar, the card, the buttons at the side, the tools and the molecule, on phones
+held both ways and on a desktop. From the first visit's welcome through Build, Measure and Twist.
+tools/check_live.py walks the same way through the published page.
+
+    python tools/e2e_layout.py [folder]     with a folder: keeps pictures of the stages there
+"""
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'tools'))
+from browser import Browser  # noqa: E402
+
+# (size, touch, how much of the height is left free for the molecule at least)
+SIZES = [((390, 844), True, 240), ((844, 390), True, 200), ((667, 375), True, 190), ((568, 320), True, 140), ((1440, 900), False, 400)]
+
+# What overlaps what, and what of the molecule is not in the free part of the screen. [] when all is well.
+WRONG = '''(() => {
+  const wrong = [], box = (s) => { const e = document.querySelector(s), r = e.getBoundingClientRect(); return e.checkVisibility() && r.width && r.height ? r : null; };
+  const names = ['#formula', '#top .agent', '#menu', '#side', '#card', '#strip', '#tools', '#hint'];
+  const boxes = names.map((n) => [n, box(n)]).filter(([, r]) => r);
+  const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+  boxes.forEach(([n, a], i) => {
+    if (a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight) wrong.push(n + ' leaves the screen');
+    for (const [m, b] of boxes.slice(i + 1)) if (meet(a, b)) wrong.push(n + ' meets ' + m);
+  });
+  const card = box('#card');
+  if (card && card.top < box('#top').bottom - 0.5) wrong.push('#card reaches up into #top');
+  for (const a of vesper.state.mol.atoms) {
+    const s = vesper.camera.project(a.p);
+    for (const [n, b] of boxes) if (s.x > b.left && s.x < b.right && s.y > b.top && s.y < b.bottom) wrong.push('an atom under ' + n);
+    if (s.y < box('#top').bottom || s.y > innerHeight || s.x < 0 || s.x > innerWidth) wrong.push('an atom out of sight');
+  }
+  return wrong;
+})()'''
+FREE = '(() => { const i = vesper.camera.inset; return Math.round(innerHeight - i.top - i.bottom); })()'
+# Every line of the card and every button in it can be brought into view, and is then on top.
+READABLE = '''(() => {
+  const card = document.querySelector('#card'), c = card.getBoundingClientRect();
+  if (card.scrollWidth > card.clientWidth) return 'wider than the card';
+  for (const e of card.querySelectorAll('h3, p, button, canvas, .big')) {
+    e.scrollIntoView({ block: 'nearest' });
+    const r = e.getBoundingClientRect();
+    if (r.top < c.top - 1 || r.bottom > c.bottom + 1) return 'cut off: ' + e.textContent;
+    if (!card.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))) return 'covered: ' + e.textContent;
+  }
+  card.scrollTop = 0;
+  return '';
+})()'''
+
+
+def walk(p, check, touch, least, shot=lambda name: None):
+    """From a first visit (the welcome is up) through the tools. check(what, got, want), as the scripts have it."""
+    press = p.tap if touch else p.click
+
+    def settle():
+        time.sleep(0.1)
+        p.wait('vesper.idle()', timeout=30)
+
+    def look(name, card):
+        settle()
+        shot(name)
+        check(f'{name}: nothing covers anything else', p.js(WRONG), [])
+        check(f'{name}: there is room for the molecule', p.js(FREE), lambda v: v >= least)
+        if card:
+            check(f'{name}: the whole card can be read', p.js(READABLE), '')
+
+    def atom(expr):
+        press(*p.js(f'(() => {{ const m = vesper.state.mol, s = vesper.camera.project(({expr}).p); return [s.x, s.y]; }})()'))
+        settle()
+
+    check('Connect is there', p.js('[...document.querySelectorAll(".agent")].filter((b) => b.offsetWidth).length'), 1)
+    look('welcome', True)
+    press('[data-act=welcome-done]')
+    settle()
+    check('the welcome closes', p.js('document.querySelector("#card").hidden'))
+    look('build', False)
+    # butane, with its long side across the free part
+    p.js('''(() => { const m = vesper.state.mol, B = vesper.build; let c = m.atoms[0]; for (let i = 0; i < 3; i++) c = B.grow(m, c, 6).atom; B.settle(m); vesper.open(m.clone(), ''); })()''')
+    look('build, butane', False)
+    press('#tools [data-tool=inspect]')
+    look('measure', False)
+    carbons = 'm.atoms.filter((a) => a.el === 6)'
+    front = f'{carbons}.find((a) => {{ const v = vesper, s = v.camera.project(a.p), hit = v.pick(v.camera, v.scene, s.x, s.y, 2); return hit && hit.atom === a; }})'
+    atom(front)
+    check('an atom is chosen', p.js('vesper.state.selected.length'), 1)
+    look('measure, an atom', True)
+    press('#tools [data-tool=twist]')
+    settle()
+    look('twist', False)
+    middle = p.js('''(() => { const m = vesper.state.mol, v = vesper, C = (a) => a.el === 6;
+        for (const b of m.bonds.filter((b) => C(b.a) && C(b.b))) for (const t of [0.5, 0.4, 0.6]) {
+          const s = v.camera.project(b.a.p.map((x, i) => x + (b.b.p[i] - x) * t)), hit = v.pick(v.camera, v.scene, s.x, s.y, 2);
+          if (hit && hit.bond === b) return [s.x, s.y];
+        } })()''')
+    press(*middle)
+    p.wait('vesper.state.twist && vesper.state.twist.scan.done', timeout=60)
+    look('twist, a bond', True)
+    press('#tools [data-tool=build]')
+    look('build again', False)
+
+
+def first_visit(p):
+    p.goto('index.html')
+    p.js('localStorage.clear()')
+    p.goto('index.html?bridge=ws://localhost:1/Vesper/ws')      # a relay is named, so Connect is there as on the site
+    p.wait('window.vesper && vesper.ready')
+
+
+def run(size, touch, least, shots=None, visit=first_visit):
+    """One size from start to end: (its lines, what failed)."""
+    lines, bad, (w, h) = [f'--- {size[0]} x {size[1]}'], [], size
+
+    def check(what, got, want=True):
+        good = got == want if not callable(want) else want(got)
+        lines.append(('ok    ' if good else 'FAIL  ') + what + ('' if good else f'   got {got!r}'))
+        if not good:
+            bad.append(f'{w} x {h}, {what}')
+
+    try:
+        with Browser(root=ROOT, size=size, touch=touch) as b:
+            p = b.page
+            visit(p)
+            walk(p, check, touch, least, lambda name: shots and p.screenshot(shots / f'{w}x{h}-{name.replace(", ", "-").replace(" ", "-")}.png'))
+            if size == (844, 390):      # the phone is turned with a card up, and back
+                p.tap('#tools [data-tool=inspect]')
+                p.tap(*p.js('(() => { const s = vesper.camera.project(vesper.state.mol.atoms.find((a) => a.el === 1).p); return [s.x, s.y]; })()'))
+                for x, y in ((390, 844), (844, 390)):
+                    p.call('Emulation.setDeviceMetricsOverride', width=x, height=y, deviceScaleFactor=1, mobile=True)
+                    time.sleep(0.3)
+                    p.wait('vesper.idle()')
+                    check(f'turned to {x} x {y}: the card is still up', p.js('!document.querySelector("#card").hidden'))
+                    p.tap('#fit')
+                    time.sleep(0.1)
+                    p.wait('vesper.idle()')
+                    check(f'turned to {x} x {y}: nothing covers anything else', p.js(WRONG), [])
+            check('no errors in the console', [e for e in p.errors() if 'goatcounter' not in e and not (e.startswith('network:') and '(Script)' in e)], [])
+    except Exception as e:      # the other sizes are still told of
+        check('it runs to the end', f'{type(e).__name__}: {e}', '')
+    return lines, bad
+
+
+def run_all(sizes, **more):
+    """Several sizes at the same time; prints them in order and returns what failed."""
+    failed = []
+    with ThreadPoolExecutor(3) as pool:      # each has a Chrome of its own; more at once and they wait for each other
+        for lines, bad in pool.map(lambda s: run(*s, **more), sizes):
+            print('\n'.join(lines), flush=True)
+            failed += bad
+    return failed
+
+
+def main():
+    failed = run_all(SIZES, shots=Path(sys.argv[1]) if len(sys.argv) > 1 else None)
+    print(f'{len(failed)} failed' if failed else 'all passed')
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == '__main__':
+    sys.stdout.reconfigure(encoding='utf-8')
+    main()
