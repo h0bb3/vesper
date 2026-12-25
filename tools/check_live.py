@@ -36,11 +36,22 @@ def ask(address, method, **params):
     return json.loads(next(line[5:] for line in text.splitlines() if line.startswith('data:')) if 'data:' in text[:200] else text)['result']
 
 
+def first_visit(p):
+    """Opens the page with nothing kept from an earlier run of this script, which may have loaded another version."""
+    p.call('Network.enable')
+    p.call('Network.setBlockedURLs', urls=['*gc.zgo.at*', '*goatcounter.com*'])
+    p.call('Network.clearBrowserCache')
+    p.call('Storage.clearDataForOrigin', origin='/'.join(URL.split('/')[:3]), storageTypes='all')
+    p.goto(URL)
+    p.wait('window.vesper && vesper.ready', timeout=40)
+
+
 def find(p, press):
     """Menu, Find a molecule, in each of its three ways."""
     for way, text, want in (('name', 'sodium chloride', ['Sodium Chloride', 'ClNa']), ('smiles', 'CC(=O)Oc1ccccc1C(=O)O', ['Aspirin', 'C₉H₈O₄']),
                             ('formula', 'SO4 2-', ['Sulfate Ion', 'O₄S²⁻'])):
         press('#menu')
+        p.wait('!!document.querySelector("#sheet [data-act=find]")')
         press('#sheet [data-act=find]')
         p.wait('document.activeElement.name === "q"')
         press(f'#sheet [data-value={way}]')
@@ -57,10 +68,8 @@ def find(p, press):
 def wide():
     with Browser(root=ROOT, size=(1440, 900)) as b:
         p = b.page
-        p.call('Network.enable')
-        p.call('Network.setBlockedURLs', urls=['*gc.zgo.at*', '*goatcounter.com*'])
-        p.goto(URL)
-        p.wait('window.vesper && vesper.ready && vesper.idle()', timeout=40)
+        first_visit(p)
+        p.wait('vesper.idle()', timeout=30)
         find(p, p.click)
 
 
@@ -70,13 +79,7 @@ def main():
     print('--- 390 x 844, touch')
     with Browser(root=ROOT, size=(390, 844), scale=2, touch=True) as b:
         p = b.page
-        p.call('Network.enable')
-        p.call('Network.setBlockedURLs', urls=['*gc.zgo.at*', '*goatcounter.com*'])
-        # as on a first visit: nothing kept from an earlier run of this script
-        origin = '/'.join(URL.split('/')[:3])
-        p.call('Storage.clearDataForOrigin', origin=origin, storageTypes='all')
-        p.goto(URL)
-        p.wait('window.vesper && vesper.ready', timeout=40)
+        first_visit(p)
         p.wait('vesper.idle()', timeout=30)
         formula = lambda: p.js('vesper.formulaText(vesper.state.mol)')
         check('the page loads with methane', formula(), 'CH₄')
