@@ -64,12 +64,13 @@ await test('the saved molecules go in one SDF, each as it was', () => {
   for (const k of [0, 1, 2]) methyl.addBond(c, methyl.addAtom(1, [1.08 * Math.cos(k * 2.0944), 1.08 * Math.sin(k * 2.0944), 0]));
   const big = new Molecule();
   for (let i = 0; i < 1000; i++) big.addAtom(2, [i % 10, Math.floor(i / 10) % 10, Math.floor(i / 100)]);
-  const mols = [['Methane', example('Methane')], ['Water', example('Water')], ['methyl', methyl], ['$$$$', example('Benzene')], ['two\nlines', example('L-Alanine')]];
+  const mols = [['Methane', example('Methane')], ['Water', example('Water')], ['methyl', methyl], ['$$$$', example('Benzene')], ['two\nlines', example('L-Alanine')],
+    ['1 V2000', example('Water')], ['2 V3000', example('Water')], ['A  B', example('Water')], ['A B', example('Methane')]];
   const saved = mols.map(([name, m]) => ({ name, data: pack(m) }));
   const { text, left } = writeSdf([...saved.slice(0, 2), { name: 'big', data: pack(big) }, { name: 'broken', data: 'AQ' }, ...saved.slice(2)]);
   equal(left, ['big', 'broken'], 'what does not go in a file is told, and leaves the others alone');
   const list = records(text);
-  equal(list.map((r) => r.name), ['Methane', 'Water', 'methyl', '$$$$', 'two lines']);
+  equal(list.map((r) => r.name), ['Methane', 'Water', 'methyl', '$$$$', 'two lines', '1 V2000', '2 V3000', 'A  B', 'A B']);
   list.forEach((r, i) => {
     const { mol, flat } = parseMol(r.text, r.before), was = unpack(saved[i].data);
     equal(flat, false, `${r.name} is not taken for a drawing`);

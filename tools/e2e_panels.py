@@ -284,7 +284,9 @@ def run(shots, size, touch):
         p.js('localStorage.setItem("vesper.saved", JSON.stringify([{ name: "Broken", formula: "C", data: "AQ" }]))')
         panel()
         press('#sheet [data-act=sdf]')
-        check('one that cannot be read is named', p.js('document.querySelector("#toast").textContent'), 'Too large or damaged, so not in the file: Broken')
+        check('one that cannot be read is named', p.js('document.querySelector("#sdf-status").textContent'), 'Too large or damaged, so not in the file: Broken')
+        check('where it can be seen', p.js('(() => { const e = document.querySelector("#sdf-status"), r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + 5, r.top + 5)); })()'))
+        shot('saved-broken')
         p.key('Escape')
 
         errors = [e for e in p.errors() if 'goatcounter' not in e]

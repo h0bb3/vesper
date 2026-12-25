@@ -7,10 +7,12 @@ import { stereoParts } from './stereo.js';
 import * as V from './vec.js';
 
 const unixLines = (text) => text.replace(/\r*\n|\r/g, '\n');
-/** The line with the counts, which ends the header. A title may have V2000 in it too, so digits alone go before it. */
+/** The line with the counts, which ends the header. A title may have V2000 in it too, so digits alone go before it, and
+ *  of two such lines ("1 V2000" is a name too) the later one in the header is meant. */
 const countsAt = (lines, version) => {
-  const at = lines.findIndex((l) => new RegExp(`^[\\s\\d]+${version}`).test(l));
-  return at < 0 ? lines.findIndex((l) => new RegExp(version).test(l)) : at;
+  const counts = (l) => new RegExp(`^[\\s\\d]+${version}`).test(l), at = lines.findIndex(counts);
+  if (at < 0) return lines.findIndex((l) => new RegExp(version).test(l));
+  return counts(lines[at + 3] || '') ? at + 3 : at;
 };
 const nameAt = (lines, at) => (lines[at - 3] || '').trim();
 const PROGRAM = '  Vesper  ';                          // two places for initials and eight for the program
@@ -112,7 +114,7 @@ const fixed = (n, width, places) => n.toFixed(places).padStart(width);
 export function writeMol(mol, title = '') {
   if (mol.atoms.length > 999 || mol.bonds.length > 999) throw new Error('Too large for a MOL file');
   // the title is one line, and $$$$ first on a line would end the record
-  const out = [title.replace(/\s+/g, ' ').replace(/^\$\$\$\$/, ' $&'), PROGRAM + ' '.repeat(10) + '3D', ''];
+  const out = [title.replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/^\$\$\$\$/, ' $&'), PROGRAM + ' '.repeat(10) + '3D', ''];
   out.push(`${String(mol.atoms.length).padStart(3)}${String(mol.bonds.length).padStart(3)}  0  0  0  0  0  0  0  0999 V2000`);
   for (const a of mol.atoms) out.push(`${fixed(a.p[0], 10, 4)}${fixed(a.p[1], 10, 4)}${fixed(a.p[2], 10, 4)} ${EL[a.el].sym.padEnd(3)} 0  0  0  0  0  0  0  0  0  0  0  0`);
   for (const b of mol.bonds) out.push(`${String(b.a.i + 1).padStart(3)}${String(b.b.i + 1).padStart(3)}${String(b.order).padStart(3)}  0  0  0  0`);
