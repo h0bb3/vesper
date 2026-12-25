@@ -151,7 +151,7 @@ def main():
         check('the link preview points at the published address', p.js('document.querySelector(\'meta[property="og:url"]\').content'), 'https://h0bb3.github.io/vesper/')
         # the visit counter is blocked above on purpose: that one failed request is not an error of the page
         errors = [e for e in p.errors() if not (e.startswith('network:') and e.rstrip().endswith('(Script)'))
-                  and 'record_type=3d' not in e]      # nor is it that PubChem has no 3D structure of a salt
+                  and 'cid/5234/SDF?record_type=3d' not in e]      # nor is it that PubChem has no 3D structure of sodium chloride
         check('no errors in the console', errors, [])
     print(f'{len(failures)} failed' if failures else 'all passed')
     sys.exit(1 if failures else 0)

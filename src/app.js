@@ -283,6 +283,7 @@ function travel(to) {
 
 /** Puts a whole new molecule on the table (an example, a file, a link). */
 function open(mol, name, { relax = false } = {}) {
+  if (state.welcome) { state.welcome = false; state.room = 0; store.set('seen', true); }      // the welcome speaks of methane
   state.mol.assign(mol);
   state.name = name || '';
   state.selected = []; state.twist = null; state.hover = null;
@@ -1282,6 +1283,7 @@ const sheets = {
       status.textContent = '';
     };
     show();
+    field.addEventListener('input', () => { asked++; status.textContent = ''; });      // an answer to what stood there before must not close the panel
     setTimeout(() => { if (field.isConnected) field.focus(); }, 50);
   },
 
