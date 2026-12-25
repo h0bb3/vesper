@@ -51,6 +51,15 @@ READABLE = '''(() => {
 })()'''
 
 
+def press_bond(p, press, other):
+    """Presses a bond in sight from a carbon to an atom of the element `other`."""
+    press(*p.js('''(() => { const m = vesper.state.mol, v = vesper, kind = [6, OTHER];
+        for (const b of m.bonds.filter((b) => [b.a.el, b.b.el].sort((x, y) => x - y).join() === kind.sort((x, y) => x - y).join())) for (const t of [0.5, 0.4, 0.6]) {
+          const s = v.camera.project(b.a.p.map((x, i) => x + (b.b.p[i] - x) * t)), hit = v.pick(v.camera, v.scene, s.x, s.y, 2);
+          if (hit && hit.bond === b) return [s.x, s.y];
+        } })()'''.replace('OTHER', str(other))))
+
+
 def walk(p, check, touch, least, shot=lambda name: None):
     """From a first visit (the welcome is up) through the tools. check(what, got, want), as the scripts have it."""
     press = p.tap if touch else p.click
@@ -90,14 +99,18 @@ def walk(p, check, touch, least, shot=lambda name: None):
     press('#tools [data-tool=twist]')
     settle()
     look('twist', False)
-    middle = p.js('''(() => { const m = vesper.state.mol, v = vesper, C = (a) => a.el === 6;
-        for (const b of m.bonds.filter((b) => C(b.a) && C(b.b))) for (const t of [0.5, 0.4, 0.6]) {
-          const s = v.camera.project(b.a.p.map((x, i) => x + (b.b.p[i] - x) * t)), hit = v.pick(v.camera, v.scene, s.x, s.y, 2);
-          if (hit && hit.bond === b) return [s.x, s.y];
-        } })()''')
-    press(*middle)
+    press_bond(p, press, 6)
     p.wait('vesper.state.twist && vesper.state.twist.scan.done', timeout=60)
     look('twist, a bond', True)
+    press_bond(p, press, 1)
+    time.sleep(0.4)
+    shot('twist, a word')
+    check('a bond that turns nothing is answered beside the card', p.js('''(() => {
+        const t = document.querySelector('#toast'), a = t.getBoundingClientRect(), b = document.querySelector('#card').getBoundingClientRect();
+        if (!t.classList.contains('on')) return 'no word';
+        if (a.left < 0 || a.right > innerWidth) return 'out of the screen';
+        return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top ? 'behind the card' : '';
+    })()'''), '')
     press('#tools [data-tool=build]')
     look('build again', False)
 
@@ -125,17 +138,20 @@ def run(size, touch, least, shots=None, visit=first_visit):
             visit(p)
             walk(p, check, touch, least, lambda name: shots and p.screenshot(shots / f'{w}x{h}-{name.replace(", ", "-").replace(" ", "-")}.png'))
             if size == (844, 390):      # the phone is turned with a card up, and back
-                p.tap('#tools [data-tool=inspect]')
-                p.tap(*p.js('(() => { const s = vesper.camera.project(vesper.state.mol.atoms.find((a) => a.el === 1).p); return [s.x, s.y]; })()'))
+                p.tap('#tools [data-tool=twist]')
+                time.sleep(0.1)
+                p.wait('vesper.idle()')
+                press_bond(p, p.tap, 6)
+                p.wait('vesper.state.twist && vesper.state.twist.scan.done && vesper.idle()', timeout=60)
                 for x, y in ((390, 844), (844, 390)):
                     p.call('Emulation.setDeviceMetricsOverride', width=x, height=y, deviceScaleFactor=1, mobile=True)
                     time.sleep(0.3)
                     p.wait('vesper.idle()')
+                    if shots:
+                        p.screenshot(shots / f'turned-{x}x{y}.png')
                     check(f'turned to {x} x {y}: the card is still up', p.js('!document.querySelector("#card").hidden'))
-                    p.tap('#fit')
-                    time.sleep(0.1)
-                    p.wait('vesper.idle()')
                     check(f'turned to {x} x {y}: nothing covers anything else', p.js(WRONG), [])
+                    check(f'turned to {x} x {y}: the curve is drawn for its new size', p.js('(() => { const c = document.querySelector("#curve"); return [c.width - c.clientWidth, c.height - c.clientHeight]; })()'), [0, 0])
             check('no errors in the console', [e for e in p.errors() if 'goatcounter' not in e and not (e.startswith('network:') and '(Script)' in e)], [])
     except Exception as e:      # the other sizes are still told of
         check('it runs to the end', f'{type(e).__name__}: {e}', '')

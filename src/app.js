@@ -101,6 +101,7 @@ function layout() {
   state.room = 0;
   state.insetTo = null;
   camera.inset = { top: $('#top').offsetHeight + 6, ...freeRoom() };
+  drawCurve();
   redraw();
 }
 
@@ -519,7 +520,7 @@ function drawCurve() {
   const cv = $('#curve'), tw = state.twist;
   if (!cv || !tw) return;
   const w = cv.clientWidth, h = cv.clientHeight;
-  if (cv.width !== Math.round(w * ratio)) { cv.width = Math.round(w * ratio); cv.height = Math.round(h * ratio); }
+  if (cv.width !== Math.round(w * ratio) || cv.height !== Math.round(h * ratio)) { cv.width = Math.round(w * ratio); cv.height = Math.round(h * ratio); }
   const c = cv.getContext('2d');
   c.setTransform(ratio, 0, 0, ratio, 0, 0);
   c.clearRect(0, 0, w, h);
@@ -1562,7 +1563,15 @@ function start() {
   });
 }
 
-window.addEventListener('resize', layout);
+/** The window has another size, or the phone was turned: what filled the free part of the screen fills it still. */
+function resized() {
+  const before = fitDistance();
+  layout();
+  const k = fitDistance() / before;
+  camera.dist *= k;
+  if (state.fly) { state.fly.from.dist *= k; state.fly.to.dist *= k; }
+}
+window.addEventListener('resize', resized);
 darkDevice.addEventListener('change', () => { applyTheme(); redraw(); });
 new ResizeObserver(layoutSoon).observe($('#dock'));
 start();

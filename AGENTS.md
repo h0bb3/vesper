@@ -36,6 +36,7 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 ## Layout on low screens
 
 - With a height of 500 px or less and a width of 560 px or more (a phone on its side) the card stands to the left of the molecule, not over the tools: stacked, the welcome alone filled the screen. The tools then share a row with what to build with. `style.css` decides; `freeRoom` in `src/app.js` notices `position: fixed` on the card and moves the molecule to the free part between the card and the side buttons.
+- When the window changes size, `resized` keeps the zoom relative to what fits, so a turned phone shows what it showed before.
 - While a card is up on a low screen the hint is hidden. Elsewhere it stays.
 - `tools/e2e_layout.py` checks that nothing covers anything else, atoms included, at five sizes. It names a relay with `?bridge=`, since Connect is hidden on localhost. `check_live.py` walks the same way through the published page: a change to `walk` changes both.
 
