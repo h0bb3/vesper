@@ -103,6 +103,7 @@ def run(shots, size, touch):
         on('#sheet [data-act=examples]')
         examples()
         check('all 85 are there', [len(shown()), heads()], [85, 6])
+        p.wait('document.querySelector("#sheet").getAnimations().every((a) => a.playState === "finished")')      # it slides in
         height = p.rect('#sheet')
         on('#sheet input')
         p.type('CAFF')
