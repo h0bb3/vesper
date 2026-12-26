@@ -166,6 +166,15 @@ def main():
         check('a picture comes back and is saved', [got[0]['mimeType'], base64.b64decode(got[0]['data'])[:4], png.read_bytes() == base64.b64decode(got[0]['data'])], ['image/png', b'\x89PNG', True])
         check('SMILES', use('export_molecule', format='smiles'), lambda t: t.count('C') == 6)
         check('a 2D formula as SVG: benzene has nine strokes', use('export_molecule', format='svg'), lambda t: t.startswith('<svg xmlns=') and t.count('<path') == 9)
+        use('set_view', style='fill', hydrogens=False)
+        stl = Path(folder) / 'benzene.stl'
+        use('export_molecule', format='stl', path=str(stl))
+        got = [use('export_molecule', format='stl'), stl.read_text(encoding='utf-8')]
+        few = got[0].count('endfacet')
+        check('an STL model as text, and the same in a file', [got[0] == got[1], got[0].startswith('solid Vesper Benzene\nfacet normal '), got[0].endswith('endfacet\nendsolid Vesper Benzene\n'), got[0].count('vertex ') == 3 * few > 0], [True] * 4)
+        use('set_view', style='ball', hydrogens=True)
+        got = use('export_molecule', format='stl')
+        check('it follows the style and the hydrogens shown', [got != stl.read_text(encoding='utf-8'), min(float(line.split()[3]) for line in got.splitlines() if line.startswith('vertex'))], [True, 0])
         check('a link leads to the published page', use('export_molecule', format='link'), lambda t: t.startswith('https://h0bb3.github.io/vesper/#m='))
         link = use('export_molecule', format='link')
         mol = Path(folder) / 'benzene.mol'

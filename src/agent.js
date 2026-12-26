@@ -9,6 +9,7 @@ import { EL } from './periodic.js';
 import { stereoLabels } from './stereo.js';
 import { records, writeMol, writeXyz, toSmiles, unpack } from './formats.js';
 import { skeletalSvg } from './skeletal.js';
+import { textStl } from './stl.js';
 import * as V from './vec.js';
 
 const DEG = 180 / Math.PI;
@@ -243,8 +244,8 @@ export function createAgent(app, tools) {
     export_molecule({ format }) {
       filled();
       const title = state.name || formulaText(state.mol);
-      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), link: () => app.linkTo(state.mol) }[format];
-      if (!write) throw new Error('format is mol, xyz, smiles, svg or link');
+      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
+      if (!write) throw new Error('format is mol, xyz, smiles, svg, stl or link');
       return { text: write() };
     },
 

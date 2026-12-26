@@ -31,11 +31,12 @@ Vesper keeps the chemistry straight while you do: hydrogens fill the open valenc
 - **Make mirror image** in the menu turns a molecule into its enantiomer: R and S swap. It says when the two are the same molecule, as for *meso*-tartaric acid.
 - **Functional groups**: tap the formula to see which ones a molecule has, then tap one to light up its atoms and bonds in 3D: the acid, the ester and the ring of aspirin.
 - **2D skeletal formula**: the same panel draws the molecule as in a textbook, with wedges and hashes at the stereocentres of the shape you built. **Save 2D SVG** keeps the drawing, on white and sharp at any size.
+- **3D printing**: **Save 3D STL** in the menu makes a solid model for Bambu Studio, PrusaSlicer or Cura, in the style you see (ball and stick, space-filling or sticks) and without the hydrogens on carbon if they are hidden. It is in millimetres, 12 to an ångström, so aspirin is about as long as a hand, and lies on its flattest side.
 - Tap the formula also for the molar mass, whether the molecule is polar and why, the SMILES and the name of the compound (asked from PubChem).
 
 **Start from something.** 90 examples to search by name (VSEPR shapes, ions, functional groups, stereochemistry, hydrogen bonds, biomolecules, medicines), any molecule in PubChem by name, SMILES or formula, also salts, or a MOL or SDF file, chosen in the menu or dropped on the page. When an SDF file holds several molecules, you choose one from a list, or save them all to *My molecules*. A flat drawing becomes 3D, with the R and S its wedges say.
 
-**Keep and share.** A link that holds the whole molecule, a picture, a 2D formula as SVG, a MOL or XYZ file, or a list kept in the browser, which can be searched by name or formula, saved as one SDF file and opened on another device. Once opened, Vesper also works without a connection and can be installed as an app.
+**Keep and share.** A link that holds the whole molecule, a picture, a 2D formula as SVG, a MOL or XYZ file, an STL file for a 3D printer, or a list kept in the browser, which can be searched by name or formula, saved as one SDF file and opened on another device. Once opened, Vesper also works without a connection and can be installed as an app.
 
 **Light or dark.** Vesper is dark where your device asks for dark. Under *How it is drawn* (the eye at the side) you can choose one yourself.
 
@@ -63,7 +64,7 @@ What an agent can do:
 | `edit_molecule` | adds, changes, joins and removes atoms, bonds, groups and charges |
 | `measure`, `twist_bond` | distances, angles and dihedrals; conformers and the energy of a full turn |
 | `set_view`, `take_picture` | style, labels, lone pairs, polarity, the electrostatic surface, hydrogen bonds, light or dark, turning and zooming; a PNG |
-| `export_molecule` | MOL, XYZ, SMILES, the 2D formula as SVG, or a link |
+| `export_molecule` | MOL, XYZ, SMILES, the 2D formula as SVG, an STL model for a 3D printer (as text, up to 4 MB for most molecules), or a link |
 | `identify_molecule`, `list_examples`, `saved_molecules`, `undo`, `redo` | the name from PubChem, the examples and groups, *My molecules*, and back and forth |
 
 ### On your own computer only
@@ -115,6 +116,7 @@ What it leaves out:
 - R and S use the first CIP rule (atomic numbers, explored outwards). That decides nearly every textbook case; where it does not, no label is shown.
 - Functional groups are those of a first course: carboxylic acids and their derivatives, aldehydes, ketones, alcohols, phenols, enols, thiols, amines, ethers, thioethers, nitriles, nitro, sulfonyl and sulfonic groups, sulfates, phosphates, halides, C=C, C≡C and aromatic rings. Others, such as imines, sulfoxides and azides, are not named.
 - The 2D formula shows stereocentres, E and Z, but not the hand of allenes, of biaryls that cannot turn, or of helicenes, nor which groups are next to each other around an octahedral metal. Bridged rings are drawn a little askew. Above 400 atoms (hydrogens on carbon not counted) there is none.
+- The STL model is balls and rods that reach into each other, which slicers join by themselves. Round atoms touch the plate at small points, so print with supports and a brim. Several molecules, or the ions of a salt, come loose from each other, except where space-filling atoms overlap: the page says how many pieces there are. The rods of double and triple bonds are thicker and farther apart than on the screen, to be strong enough. A large molecule may have to be made smaller in the slicer to fit the plate.
 - Metals are placed as bare atoms without valence rules.
 
 ## Running it yourself
@@ -131,7 +133,7 @@ python -m http.server 8000
 python tools/run_tests.py
 ```
 
-This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless browser, then the scripts that use the page with a finger (`tools/e2e_build.py`), with a mouse (`tools/e2e_mouse.py`), with the keyboard in the panels (`tools/e2e_panels.py`), at five screen sizes to see that nothing covers anything else (`tools/e2e_layout.py`), with files dropped on the page (`tools/e2e_drop.py`), with mirror images (`tools/e2e_mirror.py`), with dipoles shown (`tools/e2e_polarity.py`), with the electrostatic surface (`tools/e2e_surface.py`), with hydrogen bonds (`tools/e2e_hbonds.py`), with functional groups lit (`tools/e2e_groups.py`), with 2D formulas drawn and saved (`tools/e2e_skeletal.py`) and as an AI agent through the MCP server (`tools/e2e_agent.py`).
+This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless browser, then the scripts that use the page with a finger (`tools/e2e_build.py`), with a mouse (`tools/e2e_mouse.py`), with the keyboard in the panels (`tools/e2e_panels.py`), at five screen sizes to see that nothing covers anything else (`tools/e2e_layout.py`), with files dropped on the page (`tools/e2e_drop.py`), with mirror images (`tools/e2e_mirror.py`), with dipoles shown (`tools/e2e_polarity.py`), with the electrostatic surface (`tools/e2e_surface.py`), with hydrogen bonds (`tools/e2e_hbonds.py`), with functional groups lit (`tools/e2e_groups.py`), with 2D formulas drawn and saved (`tools/e2e_skeletal.py`), with models for a 3D printer saved (`tools/e2e_stl.py`) and as an AI agent through the MCP server (`tools/e2e_agent.py`).
 
 `python tools/check_pubchem.py` needs the network: it asks PubChem to name each of the 90 examples from the SMILES Vesper writes, which checks the SMILES and the stereochemistry in it against a database that knows. It also opens molecules by SMILES and by formula.
 
@@ -147,6 +149,7 @@ This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless 
 | `src/stereo.js` | R/S and E/Z, and whether a molecule is its own mirror image |
 | `src/skeletal.js` | the 2D skeletal formula: its layout, its wedges and its SVG |
 | `src/surface.js` | the electrostatic surface: its shape, its colours, and when it is made anew |
+| `src/stl.js` | the solid model for a 3D printer, as binary and text STL |
 | `src/formats.js` | MOL, XYZ, SMILES and the link format |
 | `src/pubchem.js` | the requests to PubChem |
 | `tools/mcp_server.py`, `src/agent.js`, `src/agent-tools.json` | the MCP server, its end in the page, and what each tool takes |

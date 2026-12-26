@@ -23,6 +23,29 @@ export function perpendicular(a) {
   return norm(cross(u, other));
 }
 
+/** The direction in which points spread the most, and the one across it in which they then do: [long, second], unit vectors. */
+export function spreadAxes(points) {
+  const c = scale(points.reduce(add, [0, 0, 0]), 1 / points.length), m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const p of points) {
+    const d = sub(p, c);
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) m[i][j] += d[i] * d[j];
+  }
+  // by repeated multiplication; `not`: directions already taken
+  const spread = (not) => {
+    let v = [0.61, 0.53, 0.59];
+    for (let k = 0; k < 80; k++) {
+      for (const n of not) v = addScaled(v, n, -dot(v, n));
+      const w = m.map((row) => dot(row, v)), l = len(w);
+      if (l < 1e-9) break;
+      v = scale(w, 1 / l);
+    }
+    for (const n of not) v = addScaled(v, n, -dot(v, n));
+    return len(v) > 1e-6 ? norm(v) : perpendicular(not[0]);
+  };
+  const long = spread([]);
+  return [long, spread([long])];
+}
+
 /** v turned by angle (radians) about the unit axis k (right-handed). */
 export function rotate(v, k, angle) {
   const c = Math.cos(angle), s = Math.sin(angle), d = dot(k, v) * (1 - c);

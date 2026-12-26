@@ -107,3 +107,11 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 - `test/skeletal.test.js` reads every example's drawing back with `fromDrawing` and compares the hands. Do the same with names from PubChem after a change to the layout: the examples have no bridged rings.
 - The panel's drawing uses the page's variables (`--atom-n` …), so it follows light and dark by itself. The file has colours of its own on a white ground, since black on nothing disappears in a dark viewer. Letters are measured with a table of widths for Arial, not in the browser.
 - The work grows by the square of the size. `work` in `layRings` and `left` in `untangle` cap it, so that the largest molecules take about a second: the page stands still meanwhile.
+
+## 3D printing (STL)
+
+- `src/stl.js` gives each ball and each rod a closed skin of its own, overlapping, and leaves the joining to the slicer. A rod ends a little *past* the middle of its atom: ending at the middle, two rods in line (CO₂) would share an end face, corners and all, and edges with four triangles are what slicers call broken. In Sticks the balls are 4 % wider than the rods for the same reason, and to hide the rod's end.
+- `RODS` differs from `SIZES` in `src/view.js` on purpose: at 12 mm to an ångström the screen's rods for double and triple bonds would be 1.4 to 1.8 mm thick, with gaps that melt together. In Sticks a crossbar at each end holds them, since they lie outside the atom's ball.
+- The model is turned to lie on its flattest side (`spreadAxes` in `src/vec.js`, shared with `bestView`). It must be a turn, never a reflection: the test checks the hand.
+- Circles get as many sides as 0.05 mm asks for, and fewer when the model would pass `MOST` triangles. The text for agents has the lower limit because the relay refuses over 8 MB (`LARGEST` in `src/bridge.js`): at the coarsest, about 500 atoms fit.
+- Lone pairs, the arrow, the surface and the dashes of hydrogen bonds are not in the model.

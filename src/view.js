@@ -115,6 +115,16 @@ export function atomRadius(atom, style) {
   return Math.max(0.29, 0.25 * EL[atom.el].vdw);
 }
 
+/** Whether this is one of the hydrogens that the setting "Hydrogens on carbon" hides. */
+export const hiddenHydrogen = (a) => a.el === 1 && a.bonds.length === 1 && other(a.bonds[0], a).el === 6;
+
+/** Which way the rods of a double or triple bond lie side by side: in the plane of the atoms around the bond, as in a drawn structure. */
+export function bondSide({ a, b }) {
+  const n = V.norm(V.sub(b.p, a.p)), ref = neighbours(a).find((x) => x !== b) || neighbours(b).find((x) => x !== a);
+  const v = ref ? V.sub(ref.p, a.p) : V.perpendicular(n), flat = V.addScaled(v, n, -V.dot(v, n));
+  return V.len(flat) > 1e-3 ? V.norm(flat) : V.perpendicular(n);
+}
+
 /** Where the arrow of the dipole goes: { from, to, dir, marks } of a molecule, from and to null when it has none.
  *  It runs through the middle of the molecule and out on both sides, so that its head and tail are clear of the atoms on its way.
  *  Its length says nothing of how strong the dipole is. */
@@ -225,7 +235,7 @@ export class Scene {
     this.dipole = opts.polarity && mol.atoms.length ? dipoleArrow(mol, opts.style) : null;
     this.hbonds = opts.hbonds ? hydrogenBonds(mol) : []; this.dashed = [];
     const { style, theme } = opts, sizes = SIZES[style === 'stick' ? 'stick' : 'ball'];
-    const hidden = (a) => !opts.hydrogens && a.el === 1 && a.bonds.length === 1 && other(a.bonds[0], a).el === 6;
+    const hidden = (a) => !opts.hydrogens && hiddenHydrogen(a);
     const outline = (thing) => (opts.selected?.has(thing) || opts.marked?.has(thing) || this.lit.has(thing) ? [theme.accent, 3.2] : opts.hover === thing ? [theme.accent, 2.2] : [theme.edge, 1.1]);
 
     for (const a of mol.atoms) {
@@ -246,14 +256,7 @@ export class Scene {
         let lines = [[0, sizes.rod]];
         if (bond.order === 2) lines = [[-sizes.double[1], sizes.double[0]], [sizes.double[1], sizes.double[0]]];
         if (bond.order === 3) lines = [[-sizes.triple[1], sizes.triple[0]], [0, sizes.triple[0]], [sizes.triple[1], sizes.triple[0]]];
-        let side = [0, 0, 0];
-        if (bond.order > 1) {
-          // side by side in the plane of the atoms around the bond, as in a drawn structure
-          const ref = neighbours(a).find((x) => x !== b) || neighbours(b).find((x) => x !== a);
-          const v = ref ? V.sub(ref.p, a.p) : V.perpendicular(n);
-          const flat = V.addScaled(v, n, -V.dot(v, n));
-          side = V.len(flat) > 1e-3 ? V.norm(flat) : V.perpendicular(n);
-        }
+        const side = bond.order > 1 ? bondSide(bond) : [0, 0, 0];
         for (const [off, r] of lines) {
           const s = V.scale(side, off);
           this.rod(V.add(a.p, s), V.add(mid, s), r, EL[a.el].color, edge, width);

@@ -9,6 +9,7 @@ import { Camera, Scene, pick, pickDashes, drawOverlay, dipoleArrow } from './vie
 import { stereoLabels, isOwnMirror } from './stereo.js';
 import { parseMol, records, writeMol, writeSdf, writeXyz, pack, unpack, toSmiles } from './formats.js';
 import { skeletalSvg } from './skeletal.js';
+import { binaryStl, MM } from './stl.js';
 import { Skin, surfaceRadius } from './surface.js';
 import * as V from './vec.js';
 
@@ -32,6 +33,7 @@ const ICON = {
   save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   down: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/>',
+  cube: '<path d="M12 3.5 19.4 7.75v8.5L12 20.5l-7.4-4.25v-8.5z"/><path d="M4.6 7.75 12 12l7.4-4.25M12 12v8.5"/>',
   hexagon: '<path d="M12 3.5 19.4 7.75v8.5L12 20.5l-7.4-4.25v-8.5z"/><path d="M12 6.8 16.5 9.4M16.5 14.6 12 17.2M7.4 9.4v5.2"/>',
   image: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 5-4.5 3.5 3 2.5-2 3.5 3.5"/>',
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.2"/>',
@@ -214,24 +216,7 @@ function flyStep(now) {
 function bestView() {
   const atoms = state.mol.atoms;
   if (atoms.length < 3) return showArrow(camera.q);
-  const c = state.mol.centroid(), m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  for (const a of atoms) {
-    const d = V.sub(a.p, c);
-    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) m[i][j] += d[i] * d[j];
-  }
-  // the direction the atoms spread most along, by repeated multiplication; `not`: directions already taken
-  const spread = (not) => {
-    let v = [0.61, 0.53, 0.59];
-    for (let k = 0; k < 80; k++) {
-      for (const n of not) v = V.addScaled(v, n, -V.dot(v, n));
-      const w = m.map((row) => V.dot(row, v)), l = V.len(w);
-      if (l < 1e-9) break;
-      v = V.scale(w, 1 / l);
-    }
-    for (const n of not) v = V.addScaled(v, n, -V.dot(v, n));
-    return V.len(v) > 1e-6 ? V.norm(v) : V.perpendicular(not[0]);
-  };
-  const long = spread([]), second = spread([long]);
+  const [long, second] = V.spreadAxes(atoms.map((a) => a.p));
   const wide = camera.w - camera.inset.left - camera.inset.right > camera.h - camera.inset.top - camera.inset.bottom;
   const right = wide ? long : second, up = wide ? second : V.scale(long, -1);
   const q = V.qFromBasis(right, up, V.cross(right, up));
@@ -1056,6 +1041,15 @@ function saveFormula() {
   try { download(fileName() + '.svg', skeletalSvg(state.mol, { title: state.name || formulaText(state.mol) }), 'image/svg+xml'); } catch (e) { toast(e.message, 4000); }
 }
 
+const STYLES = [['ball', 'Ball and stick'], ['fill', 'Space-filling'], ['stick', 'Sticks']];
+
+/** The molecule for a 3D printer, as it is drawn now: its style, and whether the hydrogens on carbon are there. */
+function saveSolid() {
+  const { data, size, pieces } = binaryStl(state.mol, state.name || formulaText(state.mol), settings);
+  download(fileName() + '.stl', data, 'model/stl');
+  toast(`The model is ${size.map((v) => Math.round(v)).join(' × ')} mm${pieces > 1 ? `, in ${pieces} loose pieces` : ''}`, 5000);
+}
+
 /** A link that opens this molecule. From a copy on this computer it leads to the published page, which others can open. */
 function linkTo(mol) {
   const here = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? $('link[rel=canonical]').href : location.origin + location.pathname;
@@ -1245,6 +1239,7 @@ const sheets = {
       ${item('mirror', 'mirror', 'Make mirror image', 'reflects it in 3D: R and S centres swap')}
       ${item('png', 'image', 'Save a picture')}
       ${item('svg', 'hexagon', 'Save 2D SVG', 'the skeletal formula, sharp at any size')}
+      ${item('stl', 'cube', 'Save 3D STL', `for a 3D printer, drawn as now (${STYLES.find(([v]) => v === settings.style)[1].toLowerCase()}), ${MM} mm to an ångström`)}
       ${item('mol', 'down', 'Save as a MOL file', 'opens in Avogadro, ChemDraw, PyMOL and others')}
       ${item('xyz', 'down', 'Save as an XYZ file', 'coordinates for a calculation')}`}
       </div><h3>Building</h3><div class="list">
@@ -1265,6 +1260,7 @@ const sheets = {
       else if (act === 'mirror') { closeSheet(); mirror(); }
       else if (act === 'png') { closeSheet(); savePicture(); }
       else if (act === 'svg') { closeSheet(); saveFormula(); }
+      else if (act === 'stl') { closeSheet(); saveSolid(); }
       else if (act === 'link') {
         const url = linkTo(state.mol);
         closeSheet();
@@ -1274,7 +1270,7 @@ const sheets = {
   },
 
   look() {
-    const body = () => `<h3>Style</h3>${seg('style', [['ball', 'Ball and stick'], ['fill', 'Space-filling'], ['stick', 'Sticks']], settings.style)}
+    const body = () => `<h3>Style</h3>${seg('style', STYLES, settings.style)}
       <h3>Element symbols</h3>${seg('labels', [['none', 'None'], ['hetero', 'Not C or H'], ['all', 'All']], settings.labels)}
       <h3>Show</h3><div class="list">
       ${toggle('pairs', 'Lone pairs', settings.pairs, 'the electron pairs that are not in bonds')}
