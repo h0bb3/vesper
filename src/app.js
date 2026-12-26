@@ -976,15 +976,16 @@ function startAgain() {
 
 /** Turns the molecule into its mirror image, left for right as it is seen now, so that it keeps its place on the screen. */
 function mirror() {
-  const mol = state.mol, before = stereoLabels(mol), same = isOwnMirror(mol), moving = !!state.relax;
-  if (moving) remember();                             // undo brings back what was seen, not what it was settling from
+  const mol = state.mol, before = stereoLabels(mol), same = isOwnMirror(mol), moving = !!state.relax, held = moving && state.ff.twist;
+  remember();                                         // undo brings back what was seen, also in the middle of settling or of a turn
   gesture = null;                                     // a finger still holding an atom would pull it back to where it was
-  state.twist = null; state.hover = null;
+  state.twist = null; state.hover = null; state.ghost = null;
   const { right } = camera.axes(), c = mol.centroid();
   for (const a of mol.atoms) a.p = V.addScaled(a.p, right, -2 * V.dot(V.sub(a.p, c), right));
   const after = stereoLabels(mol), n = mol.atoms.filter((a) => before.get(a) !== after.get(a)).length;
-  if (same === false || (same == null && n)) state.name = '';      // L-alanine is D-alanine now
+  if (!same) state.name = '';                         // L-alanine is D-alanine now
   commit({ relax: moving });
+  if (held) state.ff.twist = { ...held, phi: -held.phi };
   const swapped = n ? `${n} stereocentre${n > 1 ? 's' : ''} swapped R ↔ S` : '';
   if (same) toast(swapped ? `${swapped}, yet it is the same molecule: achiral` : 'Achiral: the mirror image is the same molecule', 5000);
   else toast(`Mirror image: ${swapped || 'no centre here is labelled R or S'}`, 4000);
@@ -1406,7 +1407,8 @@ const sheets = {
     const f = formula(mol), d = perceive(mol), ff = new ForceField(mol), total = ff.energy() * KJ, parts = ff.parts;
     const share = Object.entries({ Bonds: [parts.bonds, '#5a48d6'], Angles: [parts.angles, '#e0a030'], Rotations: [parts.torsions, '#2f9e7a'], Contacts: [Math.max(0, parts.contacts), '#c9503c'] });
     const sum = share.reduce((s, [, [v]]) => s + Math.max(0, v), 0) || 1;
-    const smiles = toSmiles(mol), marks = [...stereoLabels(mol).values()], centres = marks.some((m) => m === 'R' || m === 'S');
+    const smiles = toSmiles(mol), marks = [...stereoLabels(mol).values()], at = state.at;
+    const hands = marks.some((m) => m === 'R' || m === 'S') || isOwnMirror(mol) === false;
     const html = `<dl class="facts">
       <dt>Formula</dt><dd>${f.parts.map(([s, n]) => s + (n > 1 ? `<sub>${n}</sub>` : '')).join('')}${f.charge ? `<sup>${Math.abs(f.charge) > 1 ? Math.abs(f.charge) : ''}${f.charge > 0 ? '+' : '−'}</sup>` : ''}</dd>
       <dt>Molar mass</dt><dd>${molarMass(mol).toFixed(3)} g/mol</dd>
@@ -1415,7 +1417,7 @@ const sheets = {
       <dt>Stereo</dt><dd>${marks.length ? marks.join(', ') : 'no labelled centres or double bonds'}</dd>
       <dt>SMILES</dt><dd><span id="smiles">${esc(smiles)}</span></dd>
       </dl>
-      <div class="row" style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 4px"><button class="btn main" data-act="name">Name it with PubChem</button><button class="btn" data-act="copy">Copy SMILES</button>${centres ? '<button class="btn" data-act="mirror">Make mirror image</button>' : ''}</div>
+      <div class="row" style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 4px"><button class="btn main" data-act="name">Name it with PubChem</button><button class="btn" data-act="copy">Copy SMILES</button>${hands ? '<button class="btn" data-act="mirror">Make mirror image</button>' : ''}</div>
       <p id="name-status" role="status"></p>
       <h3>Strain in the model</h3>
       <dl class="facts"><dt>Energy</dt><dd>${total.toFixed(1)} kJ/mol</dd></dl>
@@ -1423,7 +1425,10 @@ const sheets = {
       <div class="legend">${share.map(([k, [v, c]]) => `<span><i style="background:${c}"></i>${k} ${(v * KJ).toFixed(1)}</span>`).join('')}</div>
       <p class="note">From Vesper's own small force field (springs for bonds and angles, a term for each rotation, contacts between atoms; no charges). Good for comparing shapes of the same molecule, such as conformers. Not a quantum calculation.</p>`;
     openSheet(state.name || 'This molecule', html, async (act) => {
-      if (act === 'mirror') { closeSheet(); mirror(); }
+      if (act === 'mirror') {
+        if (at !== state.at) return sheets.about();        // Ctrl+Z has brought up another one behind the panel
+        closeSheet(); mirror();
+      }
       if (act === 'copy') { try { await navigator.clipboard.writeText(smiles); toast('SMILES copied'); } catch (e) { toast('Select the SMILES above and copy it'); } }
       if (act === 'name') {
         const status = $('#name-status');

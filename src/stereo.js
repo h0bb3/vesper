@@ -114,14 +114,22 @@ const heavy = (a) => neighbours(a).filter((x) => !plainH(x));
 const volume = ([a, b, c, d]) => V.dot(V.cross(V.sub(b.p, a.p), V.sub(c.p, a.p)), V.sub(d.p, a.p));
 
 /** Every four atoms whose arrangement has a hand that does not turn over by itself: around a centre, labelled or not,
- *  at the ends of an allene, and beside the bond between two aromatic rings that cannot pass each other. */
+ *  at the ends of an allene or a longer row of double bonds, and beside the bond between two aromatic rings that cannot pass each other. */
 function hands(mol) {
   const d = perceive(mol), out = [];
   for (const a of mol.atoms) {
     const info = d.atom[a.i], nb = neighbours(a);
     if (info.sigma === 4 && info.sn === 4) out.push(nb);
     else if (info.sigma === 3 && info.sn === 4 && info.lpShape === 1 && (a.el === 16 || a.el === 15)) out.push([a, ...nb]);
-    else if (info.sigma === 2 && a.bonds.every((b) => b.order === 2)) out.push(nb.flatMap((x) => neighbours(x).filter((y) => y !== a)));
+  }
+  const inRow = (a) => a.bonds.length === 2 && a.bonds.every((b) => b.order === 2);
+  for (const start of mol.atoms) {
+    const first = !inRow(start) && start.bonds.find((b) => b.order === 2);
+    if (!first) continue;
+    let bond = first, end = other(first, start), doubles = 1;
+    while (inRow(end)) { bond = end.bonds.find((b) => b !== bond); end = other(bond, end); doubles++; }
+    // an odd number of them is flat, as one double bond is
+    if (doubles % 2 === 0 && start.i < end.i) out.push([[start, first], [end, bond]].flatMap(([x, row]) => x.bonds.filter((b) => b !== row).map((b) => other(b, x))));
   }
   for (const b of mol.bonds) {
     if (b.order !== 1 || d.bond.get(b).ring || !d.atom[b.a.i].aromatic || !d.atom[b.b.i].aromatic) continue;
@@ -134,13 +142,13 @@ function hands(mol) {
 }
 
 /** Whether the mirror image is the same molecule, as for butane and meso-tartaric acid: then the atoms can trade places
- *  so that every bond is kept and every hand is turned round. Null when there are too many ways to try them all.
+ *  so that every bond is kept, with its E or Z, and every hand is turned round. Null when there are too many ways to try them all.
  *  The twist of a helicene is not seen. */
 export function isOwnMirror(mol) {
   const four = hands(mol);
   if (!four.length) return true;
-  const d = perceive(mol), atoms = mol.atoms.filter((a) => !plainH(a));
-  const kind = (b) => (d.bond.get(b).aromatic ? 'a' : b.order);
+  const d = perceive(mol), marks = stereoLabels(mol), atoms = mol.atoms.filter((a) => !plainH(a));
+  const kind = (b) => (d.bond.get(b).aromatic ? 'a' : `${b.order}${marks.get(b) || ''}`);
 
   // atoms that differ in themselves or in what is around them get different numbers
   let colour = new Map(), count = 0;

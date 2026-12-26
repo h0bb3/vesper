@@ -3,7 +3,7 @@ import { test, ok, equal, near, note } from './harness.js';
 import { Molecule, neighbours } from '../src/molecule.js';
 import { perceive, formulaText, missingHydrogens } from '../src/chem.js';
 import { ForceField, KJ } from '../src/forcefield.js';
-import { place, grow, cycleBond, attach, fromCentre, fromDrawing, settle } from '../src/builder.js';
+import { place, grow, cycleBond, transmute, attach, fromCentre, fromDrawing, settle } from '../src/builder.js';
 import { parseMol, records, writeMol, writeSdf, writeXyz, pack, unpack, toSmiles } from '../src/formats.js';
 import { stereoLabels, isOwnMirror } from '../src/stereo.js';
 import { GROUPS, EXAMPLES } from '../src/library.js';
@@ -217,6 +217,26 @@ await test('which molecules are their own mirror image', () => {
   };
   equal([inositol('uuuuuu'), inositol('uuuuud'), inositol('ududud'), inositol('uudddu'), inositol('uudduu'), inositol('uududd')].map(isOwnMirror),
     [true, true, true, true, true, false], 'cis, myo and others, and chiro');
+  // rows of double bonds: an even number has two hands, an odd number is flat
+  const row = (n, flat) => {
+    const atoms = [], bonds = [];
+    for (let k = 0; k <= n; k++) { atoms.push([6, 0, 0, 1.3 * k]); if (k) bonds.push([k - 1, k, 2]); }
+    const far = flat ? [[1, 0], [-1, 0]] : [[0, 1], [0, -1]];
+    atoms.push([9, 1, 0, -0.6], [1, -1, 0, -0.6], [9, ...far[0], 1.3 * n + 0.6], [1, ...far[1], 1.3 * n + 0.6]);
+    bonds.push([0, n + 1, 1], [0, n + 2, 1], [n, n + 3, 1], [n, n + 4, 1]);
+    return table(atoms, bonds);
+  };
+  equal([row(2), row(3, true), row(4)].map(isOwnMirror), [false, true, false], 'rows of double bonds');
+  // one arm E and the other Z: no label at the carbon between them, and still two hands
+  const arms = chain(['Cl', 'C', 'C', 'C', 'C', 'C', 'Cl']), carbons = arms.atoms.filter((a) => a.el === 6);
+  cycleBond(arms, arms.bondBetween(carbons[0], carbons[1]));
+  cycleBond(arms, arms.bondBetween(carbons[3], carbons[4]));
+  transmute(arms, neighbours(carbons[2]).find((x) => x.el === 1), 9);
+  settle(arms);
+  equal([labels(arms), isOwnMirror(arms)], ['EE', true], 'two arms alike');
+  const [cl, h] = [17, 1].map((z) => neighbours(carbons[4]).find((x) => x.el === z));
+  [cl.p, h.p] = [h.p, cl.p];
+  equal([labels(arms), isOwnMirror(arms)], ['EZ', false], 'one E and one Z');
 });
 
 await test('E and Z of a double bond that was built by hand', () => {

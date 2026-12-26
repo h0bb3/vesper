@@ -99,7 +99,45 @@ def use(p, press, check, shot):
     check('without stereocentres the panel does not offer it', p.js('!!document.querySelector("#sheet [data-act=mirror]")'), False)
     press('#sheet-close')
 
+    # Ctrl+Z behind the panel: the panel must not turn over a molecule it does not show
+    example('L-Alanine')
+    press('#formula')
+    p.wait(PANEL_UP)
+    p.key('z', modifiers=2)
+    press('#sheet [data-act=mirror]')
+    check('a panel that shows another molecule than the table does not mirror it', [name(), p.js('document.querySelector("#sheet-title").textContent'), p.js('document.querySelector("#redo").disabled')], ['Caffeine', 'Caffeine', False])
+    press('#sheet-close')
+
+    # a chosen angle: in the middle of a turn, and while the rest settles around it
+    twist = lambda: p.js('(() => { const m = vesper.state.mol, c = m.atoms.filter((a) => a.el === 6 && a.bonds.length === 4), v = vesper; v.setTool("twist"); const b = m.bonds.find((b) => b.a.el === 6 && b.b.el === 6 && [b.a, b.b].every((a) => a.bonds.filter((x) => x.a.el === 6 && x.b.el === 6).length === 2)), s = [b.a, b.b].map((a) => v.camera.project(a.p)); return [(s[0].x + s[1].x) / 2, (s[0].y + s[1].y) / 2]; })()')
+    angle = lambda: p.js('(() => { const m = vesper.state.mol, c = window.chain.map((i) => m.atoms[i].p), s = (a, b) => a.map((x, k) => x - b[k]), x = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], d = (a, b) => a.reduce((t, v, k) => t + v * b[k], 0); const [p, q, r] = [s(c[1], c[0]), s(c[2], c[1]), s(c[3], c[2])], n = x(p, q), o = x(q, r); return Math.atan2(d(x(n, o), q) / Math.hypot(...q), d(n, o)) * 57.29578; })()')
+    example('Butane')
+    press(*twist())
+    p.wait('vesper.state.twist && vesper.state.twist.scan.done && vesper.idle()')
+    p.js('{ const t = vesper.state.twist; window.chain = [t.i, t.j, t.k, t.l].map((a) => a.i); } 0')
+    r = p.rect('#curve')
+    x, y = r[0] + r[2] * 0.62, r[1] + 40
+    p.js(f'''(() => {{ const c = document.querySelector('#curve'); c.setPointerCapture = () => {{}}; c.dispatchEvent(new PointerEvent('pointerdown', {{ bubbles: true, clientX: {x}, clientY: {y}, pointerId: 7 }})); }})()''')
+    held, turned = angle(), shape()
+    p.js('document.querySelector("#menu").click(); document.querySelector("#sheet [data-act=mirror]").click()')
+    p.js('document.querySelector("#card").dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 7 })); 0')
+    p.wait('vesper.idle()')
+    check('a molecule in the middle of a turn is mirrored as it stands', [abs(held) > 20, abs(angle() + held) < 1], [True, True])
+    undo()
+    check('and undo brings that angle back', shape(), turned)
+    p.js('vesper.setTool("twist")')
+    press(*twist())
+    p.wait('vesper.state.twist && vesper.state.twist.scan.done && vesper.idle()')
+    r = p.rect('#curve')
+    p.js(f'''(() => {{ const c = document.querySelector('#curve'), at = {{ bubbles: true, clientX: {x}, clientY: {y}, pointerId: 7 }}; c.setPointerCapture = () => {{}};
+        c.dispatchEvent(new PointerEvent('pointerdown', at)); c.dispatchEvent(new PointerEvent('pointerup', at));
+        document.querySelector('#menu').click(); document.querySelector('#sheet [data-act=mirror]').click(); }})()''')
+    p.wait('vesper.idle()')
+    check('an angle that is held stays held while the rest settles', abs(angle() + held) < 3)
+    p.js('vesper.setTool("build")')
+
     # while it still settles
+    example('Caffeine')
     p.js('vesper.state.mol.atoms[0].p[0] += 0.4; document.querySelector("#tidy").click(); 0')
     p.js('document.querySelector("#menu").click(); document.querySelector("#sheet [data-act=mirror]").click()')
     check('a molecule that still settles goes on settling', p.js('!!vesper.state.relax'))
