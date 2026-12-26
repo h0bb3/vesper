@@ -1,7 +1,7 @@
 // Draws spheres and cylinders with WebGL2: many copies of two meshes, each copy with its own
 // matrix and colours. A second pass draws the back faces a little larger, which gives every atom and
 // bond a fine outline, and coloured, thicker outlines for what is selected. Last comes the see-through surface
-// around the molecule (surface.js), when it is shown.
+// around the molecule (surface.js), when it is shown. Mirror planes are flat colour, seen from both sides (uPass 2).
 
 import { CORNER } from './surface.js';
 
@@ -26,7 +26,7 @@ void main() {
   vec3 n = normalize(cross(c1, c2) * aNor.x + cross(c2, c0) * aNor.y + cross(c0, c1) * aNor.z);
   vec4 view = uView * vec4(world, 1.0);
   vec3 nv = mat3(uView) * n;
-  if (uPass > 0.5) {
+  if (uPass == 1.0) {
     view.xy += normalize(nv.xy + vec2(1e-5)) * (iEdge.a * uPixel * -view.z);
     vColor = vec4(iEdge.rgb, 1.0);
   } else {
@@ -164,6 +164,9 @@ function cone(segments) {
   return { data: new Float32Array(data), index: new Uint16Array(index) };
 }
 
+/** A square from -1 to 1 along x and z. */
+const sheet = () => ({ data: new Float32Array([-1, 0, -1, 0, 1, 0, 1, 0, -1, 0, 1, 0, 1, 0, 1, 0, 1, 0, -1, 0, 1, 0, 1, 0]), index: new Uint16Array([0, 1, 2, 0, 2, 3]) });
+
 /** Along +y from 0 to 1, radius 1, closed at both ends. */
 function cylinder(segments) {
   const data = [], index = [];
@@ -198,7 +201,7 @@ export class Renderer {
     this.canvas = canvas;
     this.program = this.link(VERT, FRAG);
     this.back = this.link(BACK_VERT, BACK_FRAG);
-    this.meshes = { ball: this.mesh(icosphere(3)), fine: this.mesh(icosphere(4)), rod: this.mesh(cylinder(24)), cone: this.mesh(cone(32)) };
+    this.meshes = { ball: this.mesh(icosphere(3)), fine: this.mesh(icosphere(4)), rod: this.mesh(cylinder(24)), cone: this.mesh(cone(32)), sheet: this.mesh(sheet()) };
     this.uniforms = {};
     for (const name of ['uView', 'uProj', 'uPass', 'uPixel', 'uFog', 'uDepth']) this.uniforms[name] = gl.getUniformLocation(this.program, name);
     this.uTop = gl.getUniformLocation(this.back, 'uTop');
@@ -290,7 +293,7 @@ export class Renderer {
 
   /** scene: { view, proj, pixel (what one CSS pixel spans at distance 1), depth: [near, far], top, bottom, fog,
    *           balls, ballCount, rods, rodCount, cones, coneCount (solid),
-   *           veilRods, veilRodCount, veilCones, veilConeCount (seen only where something solid is in front), glassBalls, glassBallCount, glassRods, glassRodCount,
+   *           veilBalls, veilBallCount, veilRods, veilRodCount, veilCones, veilConeCount (seen only where something solid is in front), glassBalls, glassBallCount, glassRods, glassRodCount, sheets, sheetCount,
    *           skin (what surface.js makes, or null), skinDense (how opaque it is where it faces the eye) } */
   draw(scene) {
     const gl = this.gl, u = this.uniforms;
@@ -336,9 +339,16 @@ export class Renderer {
     gl.depthFunc(gl.GREATER);
     this.batch(this.meshes.rod, scene.veilRods, scene.veilRodCount);
     this.batch(this.meshes.cone, scene.veilCones, scene.veilConeCount);
+    this.batch(this.meshes.ball, scene.veilBalls, scene.veilBallCount);
     gl.depthFunc(gl.LEQUAL);
     this.batch(this.meshes.rod, scene.glassRods, scene.glassRodCount);
     this.batch(this.meshes.ball, scene.glassBalls, scene.glassBallCount);
+    if (scene.sheetCount) {
+      gl.uniform1f(u.uPass, 2);
+      gl.disable(gl.CULL_FACE);
+      this.batch(this.meshes.sheet, scene.sheets, scene.sheetCount);
+      gl.enable(gl.CULL_FACE);
+    }
     if (scene.skin) this.drawSkin(scene.skin, scene);
     gl.depthMask(true);
     gl.disable(gl.BLEND);

@@ -86,6 +86,17 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 - PubChem's 3D shapes are chosen without hydrogen bonds: none of the other examples has any, glucose and salicylic acid included. Hence the examples under "Hydrogen bonds", put together by `tools/make_library.py` (`beside`, `salicylic`), and the words "This shape has none" at the switch. The bases are the methylated ones, since PubChem's plain guanine and adenine have the H on N7, not on N9 as in DNA.
 - Space-filling atoms overlap where the bond is. There the dashes run from middle to middle through the `veil…` pass, with a dark rim, as they would otherwise be hidden inside the atoms. A tap there meets the atom in front, often another one, so Measure looks for the dashes first (`pickDashes`).
 
+## Symmetry
+
+- `symmetry` in `src/symmetry.js` finds the operations themselves, not the axes: two atoms and where they go settle one, and it counts when every atom then lands on one of the same element (`TOLERANCE`, 0.06 Å). Near the limit some operations of a group may pass and others not, so the worst are dropped until the rest make up a group. The point group is then read from the operations, and never a mixture.
+- The elements are taken from the shape made exact (the mean over the group), so they stand at exact angles although the atoms do not.
+- Bonds and charges do not count, only elements and places. But the force field makes the drawn double bond of nitrate shorter: `equalEnds` in `src/chem.js`, shared with `polarity`, gives such ends their mean length, or nitrate would be C2v.
+- σv and σd: with an even main axis σv are the planes with more atoms in them (XeF₄, benzene). The three planes of D2h are just σ, since books disagree on their names.
+- An improper axis lies along a Cn, so the switch does not draw it twice: it has a chip only. A line has infinitely many planes and C2: `count` is Infinity, `items` holds two to draw.
+- The card is the one of functional groups (`state.groups`, with `symmetry: true`), so everything that puts that out puts this out too. It keeps the symbol, not the elements: these are asked for anew at each frame, since a drag or settling changes them without a new `version`. What the shape has lost is not drawn, and is back when the shape is.
+- The planes are drawn after all else that is see-through but before the surface, without sorting: they have one colour, so the order hardly shows. A plane seen from its edge shows only its frame, so `seeElement` turns the view a little when a single one is chosen.
+- `test/symmetry.test.js` makes a shape for each point group from the group's own operations. Its atoms must not come within 0.4 Å of each other, which `operations` takes for the same place.
+
 ## Functional groups
 
 - `functionalGroups` in `src/chem.js` goes from the most to the least particular: C=O with all that hangs on it, then nitro, S and P, then single O, S, N and halogens, then C=C, C≡C and rings. What an earlier step has taken (`used`) is not told again.

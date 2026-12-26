@@ -140,6 +140,34 @@ export function dipoleArrow(mol, style) {
   }
   return { from: V.addScaled(c, dir, lo - 0.55), to: V.addScaled(c, dir, hi + HEAD.long + 0.3), dir, marks };
 }
+
+/** Where the elements of symmetry go: { axes: [{ kind, from, to, wide }…], planes: [{ kind, u, v }…], centre: { kind } or null, middle, points }.
+ *  `list`: the { kind, item } to show. `reach(atom)`: how far an atom is drawn from its middle. The elements stand out of the molecule, a plane
+ *  as a rectangle that is as long and wide as the molecule asks for (u and v run from the middle to its sides). `points`: the outermost ones. */
+export function symmetryShapes(mol, { middle, kinds }, list, reach) {
+  const main = kinds.find((k) => k.what === 'axis')?.items[0].dir;
+  const far = (dir, more, least = 1.3) => Math.max(least, ...mol.atoms.map((a) => Math.abs(V.dot(V.sub(a.p, middle), dir)) + reach(a))) + more;
+  const axes = [], planes = [], points = [];
+  let centre = null;
+  for (const { kind, item: { dir } } of list) {
+    if (kind.what === 'centre') centre = { kind };
+    else if (kind.what === 'plane') {
+      const flat = mol.atoms.map((a) => { const d = V.sub(a.p, middle); return V.addScaled(d, dir, -V.dot(d, dir)); }).filter((p) => V.len(p) > 0.1);
+      let u = main && Math.abs(V.dot(main, dir)) < 0.1 ? main : flat.length ? V.spreadAxes([...flat, ...flat.map((p) => V.scale(p, -1))])[0] : V.perpendicular(dir);
+      u = V.norm(V.addScaled(u, dir, -V.dot(u, dir)));
+      const w = V.cross(dir, u), plane = { kind, dir, u: V.scale(u, far(u, 0.2)), v: V.scale(w, far(w, 0.2)) };
+      planes.push(plane);
+      for (const s of [1, -1]) for (const t of [1, -1]) points.push(V.addScaled(V.addScaled(middle, plane.u, s), plane.v, t));
+    } else {
+      const long = far(dir, dir === main ? 0.8 : 0.5, 1.6), axis = { kind, wide: dir === main ? AXIS * 1.7 : AXIS, from: V.addScaled(middle, dir, -long), to: V.addScaled(middle, dir, long) };
+      axes.push(axis);
+      points.push(axis.from, axis.to);
+    }
+  }
+  return { axes, planes, centre, middle, points };
+}
+
+const AXIS = 0.032, FRAME = 0.018;
 const GLOW = { wide: 0.12, alpha: 0.38 };
 const DASH = { wide: 0.07, long: 0.17, gap: 0.19, veil: 0.4 };
 const HEAD = { long: 0.5, wide: 0.2 }, SHAFT = 0.065, VEIL = 0.5;
@@ -153,6 +181,10 @@ export class Scene {
     this.veilCones = new Float32Array(STRIDE * 2); this.veilConeCount = 0;
     this.glassBalls = new Float32Array(STRIDE * 64); this.glassBallCount = 0;
     this.glassRods = new Float32Array(STRIDE * 16); this.glassRodCount = 0;
+    this.veilBalls = new Float32Array(STRIDE * 2); this.veilBallCount = 0;
+    this.sheets = new Float32Array(STRIDE * 16); this.sheetCount = 0;         // mirror planes
+    this.symmetry = null; // what symmetryShapes gives, when elements of symmetry are shown
+    this.signs = [];      // { text, x, y }: their symbols that drawOverlay wrote
     this.atoms = [];      // { atom, r }: what is drawn, for picking and labels
     this.bonds = [];      // { bond, r }
     this.pairs = [];      // { at: [x, y, z] } tips of the lone pairs, for nothing but tests
@@ -227,10 +259,29 @@ export class Scene {
     }
   }
 
+  /** Axes as rods, planes as see-through rectangles in a frame, the centre as a ball. Atoms in front let axes and centre through faintly. */
+  elements({ axes, planes, centre, middle }, theme) {
+    const alpha = Math.max(0.1, 0.3 / Math.sqrt(planes.length || 1));
+    for (const { dir, u, v } of planes) {
+      this.put('sheets', u, dir, v, middle, theme.plane, alpha, theme.plane, 0);
+      const corners = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([s, t]) => V.addScaled(V.addScaled(middle, u, s), v, t));
+      corners.forEach((p, k) => this.rod(p, corners[(k + 1) % 4], FRAME, theme.plane, theme.plane, 0));
+    }
+    for (const { from, to, wide } of axes) {
+      this.rod(from, to, wide, theme.axis, theme.edge, 0.8);
+      this.rod(from, to, wide, theme.axis, theme.edge, 0, VEIL, 'veilRods');
+    }
+    if (centre) {
+      this.ball(middle, 0.13, theme.centre, theme.edge, 1.1);
+      this.put('veilBalls', [0.13, 0, 0], [0, 0.13, 0], [0, 0, 0.13], middle, theme.centre, 0.9, theme.edge, 0);
+    }
+  }
+
   /** opts: { style: 'ball' | 'fill' | 'stick', pairs, polarity, hbonds, back: towards the eye, hydrogens, selected: Set, hover, marked: Set of bonds,
-   *          lit: Set of atoms and bonds that stand in a glow of the accent colour, ghost: { from, to, el }, theme: { edge, accent, pair, dot, dipole, hbond } } */
+   *          lit: Set of atoms and bonds that stand in a glow of the accent colour, ghost: { from, to, el }, symmetry: what symmetryShapes gives,
+   *          theme: { edge, accent, pair, dot, dipole, hbond, axis, plane, centre } } */
   build(mol, opts) {
-    this.ballCount = this.rodCount = this.coneCount = this.veilRodCount = this.veilConeCount = this.glassBallCount = this.glassRodCount = 0;
+    this.ballCount = this.rodCount = this.coneCount = this.veilRodCount = this.veilConeCount = this.veilBallCount = this.sheetCount = this.glassBallCount = this.glassRodCount = 0;
     this.atoms = []; this.bonds = []; this.pairs = []; this.lit = opts.lit || new Set();
     this.dipole = opts.polarity && mol.atoms.length ? dipoleArrow(mol, opts.style) : null;
     this.hbonds = opts.hbonds ? hydrogenBonds(mol) : []; this.dashed = [];
@@ -292,6 +343,8 @@ export class Scene {
       }
     }
     for (const bond of this.hbonds) this.dashes(bond, style, theme.hbond, theme.edge);
+    this.symmetry = opts.symmetry || null;
+    if (this.symmetry) this.elements(this.symmetry, theme);
     if (this.dipole?.dir) this.arrow(this.dipole, opts.back, theme.dipole, theme.edge);
     if (opts.ghost) {
       const { from, to, el } = opts.ghost;
@@ -348,7 +401,7 @@ export function pickDashes(camera, scene, x, y, slack, style) {
 }
 
 /** The flat layer: element symbols, charges, δ+ and δ− (when the scene has a dipole), R and S, measurements.
- *  opts: { labels: 'none' | 'hetero' | 'all', stereo: Map atom or bond to text, measure: [atom…], theme, ratio } */
+ *  opts: { labels: 'none' | 'hetero' | 'all', stereo: Map atom or bond to text, measure: [atom…], group: the point group to name in the corner, theme, ratio } */
 export function drawOverlay(ctx, camera, scene, opts) {
   const { theme } = opts;
   ctx.setTransform(opts.ratio, 0, 0, opts.ratio, 0, 0);
@@ -397,8 +450,50 @@ export function drawOverlay(ctx, camera, scene, opts) {
       if (m) label(mark, m.x, m.y - 16, theme.badge, theme.badgeText);
     }
   }
+  scene.signs = [];
+  if (scene.symmetry) signs(ctx, camera, scene, badges, theme);
+  if (opts.group) {
+    const x = camera.inset.left + 16, y = camera.inset.top + 18, [letter, ...rest] = opts.group;
+    symbol(ctx, letter, rest.join(''), x + symbol(ctx, 'Symmetry ', '', x, y, 15, theme.softCss, theme.halo), y, 19, theme.inkCss, theme.halo);
+    ctx.textAlign = 'center';
+  }
   scene.marks = [];
   if (scene.dipole) deltas(ctx, camera, scene, spots.filter((t) => scene.dipole.marks.has(t.atom) && !covered(t)), spots, badges, theme);
+}
+
+/** Writes a symbol with a small figure or letter low after it, from x on; returns how wide it is. */
+function symbol(ctx, letter, sub, x, y, size, ink, halo) {
+  ctx.textAlign = 'left';
+  ctx.lineWidth = 3.5; ctx.strokeStyle = halo; ctx.fillStyle = ink;
+  let at = x;
+  for (const [text, px, down] of [[letter, size, 0], [sub, size * 0.72, size * 0.28]]) {
+    ctx.font = `650 ${px}px system-ui, sans-serif`;
+    ctx.strokeText(text, at, y + down); ctx.fillText(text, at, y + down);
+    at += ctx.measureText(text).width;
+  }
+  return at - x;
+}
+
+/** The symbols of the elements of symmetry: at an end of its axis, a corner of its plane, beside the centre. Where there is no room, none. */
+function signs(ctx, camera, scene, badges, theme) {
+  const { axes, planes, centre, middle } = scene.symmetry, { inset } = camera;
+  const alone = axes.length + planes.length + !!centre === 1;
+  const write = ({ letter, sub }, places, ink) => {
+    for (const [k, p] of [...places, ...(alone ? places : [])].entries()) {      // one by itself gets its symbol, over an atom if need be
+      const s = camera.project(p);
+      if (!s || s.x < inset.left + 14 || s.x > camera.w - inset.right - 14 || s.y < inset.top + 10 || s.y > camera.h - inset.bottom - 10) continue;
+      if ([...scene.signs, ...badges].some((m) => Math.hypot(s.x - m.x, s.y - m.y) < 24)) continue;
+      if (k < places.length && scene.atoms.some(({ atom, r }) => { const a = camera.project(atom.p); return a && Math.hypot(s.x - a.x, s.y - a.y) < r * a.scale + 6; })) continue;
+      symbol(ctx, letter, sub, s.x - 9, s.y, 15, ink, theme.halo);
+      scene.signs.push({ text: letter + sub, x: s.x, y: s.y });
+      return;
+    }
+  };
+  const out = (p, more) => { const d = V.sub(p, middle); return V.addScaled(p, V.norm(d), more); };
+  if (centre) { const { right, up } = camera.axes(), away = 26 / (camera.project(middle)?.scale || 26); write(centre.kind, [[0.8, 0.8], [-0.8, 0.8], [0.8, -0.8], [-0.8, -0.8]].map(([a, b]) => V.addScaled(V.addScaled(middle, right, a * away), up, b * away)), theme.centreCss); }
+  for (const { kind, from, to } of axes) write(kind, [out(to, 0.25), out(from, 0.25)], theme.axisCss);
+  for (const { kind, u, v } of planes) write(kind, [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([s, t]) => V.addScaled(V.addScaled(middle, u, s * 0.93), v, t * 0.93)), theme.planeCss);
+  ctx.textAlign = 'center';
 }
 
 /** δ+ and δ− beside their atoms: away from the bonds, or the nearest place around the atom that is free. */

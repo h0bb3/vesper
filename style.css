@@ -8,6 +8,7 @@
   --panel: rgba(255, 255, 255, .88); --panel-solid: #ffffff; --raised: #f1efea;
   --accent: #5a48d6; --accent-ink: #ffffff; --accent-soft: #e9e6ff;
   --edge: #252a33; --pair: #8f7cf2; --dot: #2a2060; --dipole: #0f8f86; --hbond: #1286f0;
+  --axis: #c26a00; --plane: #1b87b8; --centre: #c9286a;
   --plus: #c9372c; --minus: #2f5fd0; --badge: #1c2028; --badge-ink: #ffffff;
   --atom-n: #2447c4; --atom-o: #c4161c; --atom-hal: #1a7f2e; --atom-br: #9a3b12; --atom-i: #7a1fa2; --atom-p: #b35400; --atom-s: #7a6000;
   --shadow: 0 6px 24px rgba(30, 30, 60, .14), 0 1px 3px rgba(30, 30, 60, .10);
@@ -21,6 +22,7 @@
   --panel: rgba(27, 28, 58, .86); --panel-solid: #1c1d3c; --raised: #2a2b52;
   --accent: #a596ff; --accent-ink: #14122e; --accent-soft: #343068;
   --edge: #05060f; --pair: #b9adff; --dot: #f4f1ff; --dipole: #35cfc0; --hbond: #6fd0ff;
+  --axis: #ffb44d; --plane: #62c4f0; --centre: #ff79ac;
   --plus: #ff7a6b; --minus: #7da2ff; --badge: #eef0fb; --badge-ink: #14122e;
   --atom-n: #8fb0ff; --atom-o: #ff8a80; --atom-hal: #6fd68a; --atom-br: #f0a07a; --atom-i: #d79cf5; --atom-p: #ffb057; --atom-s: #e8cf55;
   --shadow: 0 6px 24px rgba(0, 0, 0, .45), 0 1px 3px rgba(0, 0, 0, .3);
@@ -158,9 +160,10 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 #card .row { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 #card .head { display: flex; align-items: center; justify-content: space-between; margin: -6px -8px 0 0; }
 #card .head + .row { margin: 2px 0 8px; }
+sub { font-size: .72em; line-height: 0; }
 #card .step { display: inline-flex; align-items: center; background: var(--raised); border-radius: 10px; }
-#card .step button { width: 40px; height: 36px; font-size: 18px; font-weight: 600; }
-#card .step output { min-width: 34px; text-align: center; font-weight: 650; font-variant-numeric: tabular-nums; }
+#card .step button { border-radius: 10px; width: 40px; height: 36px; font-size: 18px; font-weight: 600; }
+#card .step output { min-width: 34px; padding: 0 4px; text-align: center; font-weight: 650; font-variant-numeric: tabular-nums; }
 #card canvas { width: 100%; height: 96px; display: block; margin-top: 8px; border-radius: 10px; background: var(--raised); touch-action: none; cursor: ew-resize; }
 .btn { height: 38px; padding: 0 14px; border-radius: 10px; background: var(--raised); font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
 .btn.main { background: var(--accent); color: var(--accent-ink); }
@@ -274,6 +277,7 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 .facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .facts .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .facts .chips + small { margin-top: 4px; }
+.facts small + .chips { margin-top: 8px; }
 .facts dd small { display: block; font-size: 12.5px; font-weight: 400; color: var(--soft); }
 .bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--raised); margin: 8px 4px 4px; }
 .bar i { display: block; height: 100%; }

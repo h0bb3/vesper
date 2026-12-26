@@ -211,6 +211,21 @@ const POLAR_BOND = 0.395; // from this difference in electronegativity on a bond
 const GIVES = { 7: { ring: 0.3, beside: 0.12 }, 8: { ring: 0.15, beside: 0.06 } };
 const POLAR = 0.15;       // debye: below this a molecule is called nonpolar. What is left over in hydrocarbons is under 0.1
 
+/** The bonds to equal ends that are drawn unlike, as in a carboxylate, nitrate or sulfonate: they share the double bonds and
+ *  the charge. [{ centre, bonds }…] */
+export function equalEnds(mol) {
+  const out = [];
+  for (const centre of mol.atoms) {
+    const ends = new Map();
+    for (const b of centre.bonds) {
+      const x = other(b, centre);
+      if (x.bonds.length === 1 && x.el !== 1) ends.set(x.el, [...(ends.get(x.el) || []), b]);
+    }
+    for (const bonds of ends.values()) if (new Set(bonds.map((b) => b.order)).size > 1) out.push({ centre, bonds });
+  }
+  return out;
+}
+
 /** Which way the electrons are pulled, from Pauling's electronegativities, the formal charges and where the atoms are.
  *    kind     'polar' | 'nonpolar' | 'ion' (charged as a whole) | 'pieces' (several molecules, or ions among them) | 'salt' (ions only)
  *    dipole   from δ+ to δ−, in debye, as this simple model has it; null unless there is one neutral molecule
@@ -222,19 +237,10 @@ const POLAR = 0.15;       // debye: below this a molecule is called nonpolar. Wh
 export function polarity(mol) {
   const info = perceive(mol).bond, order = new Map(), formal = mol.atoms.map((a) => a.q);
   for (const b of mol.bonds) order.set(b, info.get(b).aromatic ? 1.5 : b.order);
-  // equal ends of a carboxylate, nitro or sulfonate group share its double bonds and its charge
-  for (const centre of mol.atoms) {
-    const ends = new Map();
-    for (const b of centre.bonds) {
-      const x = other(b, centre);
-      if (x.bonds.length === 1 && x.el !== 1) ends.set(x.el, [...(ends.get(x.el) || []), b]);
-    }
-    for (const list of ends.values()) {
-      if (new Set(list.map((b) => b.order)).size < 2) continue;
-      const mean = (f) => list.reduce((s, b) => s + f(b), 0) / list.length;
-      const o = mean((b) => b.order), q = mean((b) => other(b, centre).q);
-      for (const b of list) { order.set(b, o); formal[other(b, centre).i] = q; }
-    }
+  for (const { centre, bonds } of equalEnds(mol)) {
+    const mean = (f) => bonds.reduce((s, b) => s + f(b), 0) / bonds.length;
+    const o = mean((b) => b.order), q = mean((b) => other(b, centre).q);
+    for (const b of bonds) { order.set(b, o); formal[other(b, centre).i] = q; }
   }
   // N2O, azides, diazo compounds and nitrile oxides: X=Y+=Z- and X-–Y+≡Z are two drawings of one molecule, so take the middle of both
   for (const y of mol.atoms) {

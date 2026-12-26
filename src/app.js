@@ -5,12 +5,13 @@ import { ForceField, KJ } from './forcefield.js';
 import * as build from './builder.js';
 import { EL, tableCell } from './periodic.js';
 import { Renderer } from './renderer.js';
-import { Camera, Scene, pick, pickDashes, drawOverlay, dipoleArrow } from './view.js';
+import { Camera, Scene, pick, pickDashes, drawOverlay, dipoleArrow, symmetryShapes } from './view.js';
 import { stereoLabels, isOwnMirror } from './stereo.js';
 import { parseMol, records, writeMol, writeSdf, writeXyz, pack, unpack, toSmiles } from './formats.js';
 import { skeletalSvg } from './skeletal.js';
 import { binaryStl, MM } from './stl.js';
 import { Skin, surfaceRadius } from './surface.js';
+import { symmetry, symmetryWords, kindWords } from './symmetry.js';
 import * as V from './vec.js';
 
 const ICON = {
@@ -57,13 +58,13 @@ const store = {
   },
 };
 
-const settings = Object.assign({ style: 'ball', labels: 'hetero', pairs: false, polarity: false, surface: false, hbonds: false, hydrogens: true, stereo: true, autoH: true, theme: 'auto' }, store.get('settings', {}));
+const settings = Object.assign({ style: 'ball', labels: 'hetero', pairs: false, polarity: false, surface: false, hbonds: false, symmetry: false, hydrogens: true, stereo: true, autoH: true, theme: 'auto' }, store.get('settings', {}));
 build.settings.autoH = settings.autoH;
 
 const state = {
   mol: new Molecule(), name: '', tool: 'build', element: 6, group: null,
   selected: [], twist: null, hover: null, ghost: null,
-  groups: null,                                       // the card of functional groups: see showGroups
+  groups: null,                                       // the card of functional groups or of symmetry: see showGroups and showElement
   history: [], at: -1, ff: null, relax: null, fly: null, welcome: false,
   centre: [0, 0, 0], radius: 2, room: 0, insetTo: null,
 };
@@ -84,7 +85,8 @@ function readTheme() {
   const text = (name) => css.getPropertyValue(name).trim();
   const rgb = (name) => { const h = text(name).replace('#', ''); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255); };
   theme = {
-    top: rgb('--bg-top'), bottom: rgb('--bg-bottom'), fog: rgb('--fog'), edge: rgb('--edge'), accent: rgb('--accent'), pair: rgb('--pair'), dot: rgb('--dot'), dipole: rgb('--dipole'), hbond: rgb('--hbond'),
+    top: rgb('--bg-top'), bottom: rgb('--bg-bottom'), fog: rgb('--fog'), edge: rgb('--edge'), accent: rgb('--accent'), pair: rgb('--pair'), dot: rgb('--dot'), dipole: rgb('--dipole'), hbond: rgb('--hbond'), axis: rgb('--axis'), plane: rgb('--plane'), centre: rgb('--centre'),
+    axisCss: text('--axis'), planeCss: text('--plane'), centreCss: text('--centre'),
     accentCss: text('--accent'), softCss: text('--soft'), inkCss: text('--ink'), plus: text('--plus'), minus: text('--minus'), badge: text('--badge'), badgeText: text('--badge-ink'), halo: text('--fog'),
   };
 }
@@ -124,7 +126,7 @@ function freeRoom() {
   return {
     bottom,
     left: beside ? card.getBoundingClientRect().right + 6 : 0,
-    right: beside || (settings.surface && w - 2 * side < h - bottom - camera.inset.top) ? side : 0,      // the surface would reach in under the buttons on a narrow screen
+    right: beside || ((settings.surface || shownElements().length) && w - 2 * side < h - bottom - camera.inset.top) ? side : 0,      // the surface, or an axis or plane, would reach in under the buttons on a narrow screen
   };
 }
 
@@ -160,7 +162,7 @@ function draw() {
   const lit = litGroup();
   scene.build(state.mol, {
     style: settings.style, pairs: settings.pairs, polarity: settings.polarity, hbonds: settings.hbonds, back: camera.axes().back, hydrogens: settings.hydrogens, theme,
-    selected: new Set(state.selected), marked: new Set(state.twist ? [state.twist.bond] : []), lit: new Set(lit ? [...lit.atoms, ...lit.bonds] : []), hover: state.hover, ghost: state.ghost,
+    selected: new Set(state.selected), marked: new Set(state.twist ? [state.twist.bond] : []), lit: new Set(lit ? [...lit.atoms, ...lit.bonds] : []), hover: state.hover, ghost: state.ghost, symmetry: elementShapes(),
   });
   if (settings.surface) scene.skin = skin.of(state.mol, !!state.relax || curveHeld || gesture?.kind === 'twist');
   else { skin.clear(); scene.skin = null; }
@@ -172,10 +174,11 @@ function draw() {
     top: theme.top, bottom: theme.bottom, fog: theme.fog,
     balls: scene.balls, ballCount: scene.ballCount, rods: scene.rods, rodCount: scene.rodCount, cones: scene.cones, coneCount: scene.coneCount,
     veilRods: scene.veilRods, veilRodCount: scene.veilRodCount, veilCones: scene.veilCones, veilConeCount: scene.veilConeCount,
+    veilBalls: scene.veilBalls, veilBallCount: scene.veilBallCount, sheets: scene.sheets, sheetCount: scene.sheetCount,
     glassBalls: scene.glassBalls, glassBallCount: scene.glassBallCount, glassRods: scene.glassRods, glassRodCount: scene.glassRodCount, skin: scene.skin, skinDense: settings.style === 'fill' ? 0.6 : 0.38,      // space-filling atoms would outshine a clear one
   });
   drawOverlay(octx, camera, scene, {
-    labels: settings.labels, stereo: settings.stereo ? stereoLabels(state.mol) : null, theme, ratio,
+    labels: settings.labels, stereo: settings.stereo ? stereoLabels(state.mol) : null, theme, ratio, group: settings.symmetry && !state.welcome && state.mol.atoms.length ? symmetry(state.mol).name : null,
     measure: state.tool === 'inspect' ? state.selected : state.twist ? [state.twist.i, state.twist.j, state.twist.k, state.twist.l] : null,
   });
 }
@@ -184,16 +187,16 @@ function bounds() {
   const atoms = state.mol.atoms;
   if (!atoms.length) { state.centre = [0, 0, 0]; state.radius = 2; return; }
   state.centre = state.mol.centroid();
-  state.radius = Math.max(...atoms.map((a) => V.dist(a.p, state.centre) + drawnAround(a)), ...arrowEnds().map((p) => V.dist(p, state.centre)));
+  state.radius = Math.max(...atoms.map((a) => V.dist(a.p, state.centre) + drawnAround(a)), ...drawnEnds().map((p) => V.dist(p, state.centre)));
 }
 
 /** How far what is drawn reaches from the middle of an atom. The surface bulges a little more between atoms. */
 const drawnAround = (a) => (settings.surface ? surfaceRadius(a.el) + 0.15 : settings.style === 'fill' ? EL[a.el].vdw : 0.6);
 
-/** The two ends of the dipole's arrow, when there is one: it reaches outside the atoms and must fit on the screen too. */
-function arrowEnds() {
+/** The ends of the dipole's arrow, of axes and of mirror planes, when they are shown: they reach outside the atoms and must fit on the screen too. */
+function drawnEnds() {
   const arrow = settings.polarity && state.mol.atoms.length ? dipoleArrow(state.mol, settings.style) : null;
-  return arrow?.dir ? [arrow.from, arrow.to] : [];
+  return [...(arrow?.dir ? [arrow.from, arrow.to] : []), ...(elementShapes()?.points || [])];
 }
 
 /** From how far the whole molecule shows. A small molecule is not blown up to fill the screen. */
@@ -251,7 +254,7 @@ function keepInView(all = false) {
   bounds();
   const need = fitDistance(), edge = 14, i = camera.inset;
   const reach = (a) => (settings.surface ? surfaceRadius(a.el) : 0);        // the surface is to be seen whole, not only the atoms in it
-  const out = [...state.mol.atoms.map((a) => [a.p, reach(a)]), ...arrowEnds().map((p) => [p, 0])].some(([p, r]) => {
+  const out = [...state.mol.atoms.map((a) => [a.p, reach(a)]), ...drawnEnds().map((p) => [p, 0])].some(([p, r]) => {
     const s = camera.project(p), far = s && Math.max(edge, r * s.scale);
     return !s || s.x < i.left + far || s.x > camera.w - i.right - far || s.y < i.top + far || s.y > camera.h - i.bottom - far;
   });
@@ -271,7 +274,7 @@ function relaxStep() {
   const ff = state.ff, t0 = performance.now();
   do { ff.step(5); state.relax.steps += 5; } while (performance.now() - t0 < 7 && !(ff.settled && !ff.pins.length));
   ff.sync();
-  if (state.tool === 'inspect' || state.twist) showCard();
+  if (state.tool === 'inspect' || state.twist || state.groups) showCard();
   if ((ff.settled && !ff.pins.length) || (state.relax.steps > 8000 && !ff.pins.length)) {
     state.relax = null;
     $('#tidy').classList.remove('busy');
@@ -395,6 +398,11 @@ function refresh() {
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', on);
   }
+  for (const b of document.querySelectorAll('#symmetry [data-element]')) {
+    const on = litKind()?.key === b.dataset.element;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
+  }
   showCard();
   layoutSoon();
 }
@@ -421,6 +429,7 @@ function cardHtml() {
       <p><b>Tap a hydrogen</b> to turn it into the atom picked below.<br><b>Tap a bond</b> to make it double, then triple.<br><b>Drag from an atom</b> to another to join them, or outwards to add one.<br><b>Drag the background</b> to turn the molecule; pinch or scroll to zoom.</p>
       <div class="row"><button class="btn main" data-act="welcome-done">Start building</button><button class="btn" data-act="examples">See examples</button></div>`;
   }
+  if (openGroups()?.symmetry) return symmetryCard();
   if (openGroups()) {
     const lit = litGroup();
     return `<div class="head"><h3>Functional groups</h3><button class="icon" data-act="groups-close" aria-label="Close" title="Close">${icon('close')}</button></div>
@@ -489,9 +498,9 @@ function groupKinds(mol) {
   return [...kinds.values()];
 }
 
-/** The card of functional groups, while it is up and the bonds are still those it was made for. */
+/** The card of functional groups or of symmetry, while it is up and the bonds are still those it was made for. */
 const openGroups = () => (state.groups && state.groups.version === state.mol.version ? state.groups : null);
-const litGroup = () => openGroups()?.kinds.find((k) => k.name === state.groups.on) || null;
+const litGroup = () => openGroups()?.kinds?.find((k) => k.name === state.groups.on) || null;
 
 const groupChips = (kinds) => kinds.map((k) => {
   const on = litGroup()?.name === k.name;
@@ -516,6 +525,79 @@ function closeGroups() {
   refresh();
   redraw();
   if (held) $('#formula').focus({ preventScroll: true });
+}
+
+// ---- symmetry
+
+/** The kind of elements that is lit from the panel or the card. The shape may have lost it since, by moving. */
+const litKind = () => (openGroups()?.symmetry && symmetry(state.mol).kinds.find((k) => k.key === state.groups.on)) || null;
+/** Which one of a kind is lit, or null for all of them. */
+const litOne = (kind) => (kind.count === kind.items.length && kind.items[state.groups.one] ? state.groups.one : null);
+
+/** The axes, planes and centre that are drawn: [{ kind, item }…]. What is lit goes before the switch, which shows all but
+ *  the improper axes: they lie along others. */
+function shownElements() {
+  if (!state.mol.atoms.length || state.welcome) return [];
+  const lit = litKind(), each = (k) => k.items.map((item) => ({ kind: k, item }));
+  if (lit) return litOne(lit) == null ? each(lit) : [each(lit)[state.groups.one]];
+  return settings.symmetry ? symmetry(state.mol).kinds.filter((k) => k.what !== 'improper').flatMap(each) : [];
+}
+
+function elementShapes() {
+  const list = shownElements();
+  return list.length ? symmetryShapes(state.mol, symmetry(state.mol), list, drawnAround) : null;
+}
+
+const symbolHtml = (letter, sub) => `${letter}${sub === '' ? '' : `<sub>${sub}</sub>`}`;
+const groupHtml = (found) => symbolHtml(found.group[0], found.group.slice(1).join(''));
+const kindChips = (found) => found.kinds.map((k) => {
+  const on = litKind()?.key === k.key;
+  return `<button class="chip${on ? ' on' : ''}" data-act="element" data-element="${k.key}" aria-pressed="${on}" title="${kindWords(k, found.group).name}"><span>${symbolHtml(k.letter, k.sub)}</span>${k.count > 1 ? ` <small>×${k.count === Infinity ? '∞' : k.count}</small>` : ''}</button>`;
+}).join('');
+
+function symmetryCard() {
+  const found = symmetry(state.mol), lit = litKind(), words = lit && kindWords(lit, found.group), one = lit && litOne(lit);
+  return `<div class="head"><h3><span>Symmetry: ${groupHtml(found)}</span></h3><button class="icon" data-act="groups-close" aria-label="Close" title="Close">${icon('close')}</button></div>
+    ${found.kinds.length ? `<div class="row">${kindChips(found)}</div>` : ''}
+    <p>${lit ? `<b>${symbolHtml(lit.letter, lit.sub)} ${words.name}</b>: ${words.does}${lit.count === Infinity ? '. There are infinitely many: two are drawn' : ''}` : found.kinds.length ? 'Tap one to see it' : 'This shape has no axis, plane or centre'}</p>
+    ${lit && lit.count > 1 && lit.count < Infinity ? `<div class="row"><span class="step"><button data-act="element-back" aria-label="The one before">‹</button><output>${one == null ? `All ${lit.count}` : `${one + 1} of ${lit.count}`}</output><button data-act="element-next" aria-label="The next one">›</button></span></div>` : ''}`;
+}
+
+/** Lights up one kind of axis or plane, or the centre, alone in the molecule, or none when it is lit already. */
+function showElement(key) {
+  const on = litKind()?.key === key ? null : key;
+  if (state.welcome) { state.welcome = false; state.room = 0; store.set('seen', true); }
+  state.selected = []; state.twist = null;
+  state.groups = { version: state.mol.version, symmetry: true, on, one: null };
+  seeElement();
+  $(`#card [data-element="${key}"]`)?.focus({ preventScroll: true });
+}
+
+/** From all of a kind to its first, its second ... and to all again. */
+function stepElement(by) {
+  const kind = litKind();
+  if (!kind) return;
+  const n = kind.count + 1, at = ((litOne(kind) ?? -1) + 1 + by + n) % n;
+  state.groups.one = at ? at - 1 : null;
+  seeElement();
+  $(`#card [data-act=element-${by > 0 ? 'next' : 'back'}]`)?.focus({ preventScroll: true });
+}
+
+/** Draws what is lit, and turns the view a little when a single plane would be seen from its edge, or an axis from its end. */
+function seeElement() {
+  refresh();
+  keepInView();
+  const shown = shownElements(), dir = litKind() && shown.length === 1 && shown[0].item.dir;
+  if (dir) {
+    const q = state.fly?.to.q || camera.q, v = V.qRotate(q, dir), z = Math.abs(v[2]), to = shown[0].kind.what === 'plane' ? Math.max(z, 0.4) : Math.min(z, 0.7);
+    if (Math.abs(to - z) > 0.01) {
+      const flat = Math.hypot(v[0], v[1]), wide = Math.sqrt(1 - to * to), side = flat > 1e-3 ? [v[0] / flat, v[1] / flat] : [0, 1];
+      const goal = [side[0] * wide, side[1] * wide, (v[2] < 0 ? -1 : 1) * to];
+      const turned = V.qNorm(V.qMul(V.qFromAxis(V.norm(V.cross(v, goal)), Math.acos(Math.min(1, V.dot(v, goal)))), q));
+      if (state.fly) state.fly.to.q = turned; else flyTo({ q: turned });
+    }
+  }
+  redraw();
 }
 
 // ---- turning a bond
@@ -911,6 +993,8 @@ $('#card').addEventListener('click', (e) => {
     const a = state.selected[0];
     act(build.setCharge(state.mol, a, a.q + (what === 'charge-up' ? 1 : -1)));
   } else if (what === 'group') showGroups(b.dataset.group);
+  else if (what === 'element') showElement(b.dataset.element);
+  else if (what === 'element-next' || what === 'element-back') stepElement(what === 'element-next' ? 1 : -1);
   else if (what === 'groups-close') closeGroups();
   else if (what === 'newman') lookAlong(state.twist.j, state.twist.k);
   else if (what === 'lowest') goToLowest();
@@ -1074,6 +1158,10 @@ function saveSetting(key, value) {
   }
   if (key === 'surface') {
     state.room = 0;                                   // the scale of its colours comes or goes
+    refresh();
+    if (value) keepInView();
+  }
+  if (key === 'symmetry') {
     refresh();
     if (value) keepInView();
   }
@@ -1277,6 +1365,7 @@ const sheets = {
       ${toggle('polarity', 'Polarity and dipole', settings.polarity, 'δ+ and δ− on atoms, an arrow from the positive side to the negative')}
       ${toggle('surface', 'Electrostatic surface', settings.surface, 'a see-through skin around the molecule: red negative, blue positive')}
       ${toggle('hbonds', 'Hydrogen bonds', settings.hbonds, `dashed lines from an H on N, O or F to another N, O or F close by${settings.hbonds && state.mol.atoms.length && !hydrogenBonds(state.mol).length ? '. <b>This shape has none</b>' : ''}`)}
+      ${toggle('symmetry', 'Symmetry', settings.symmetry, `mirror planes, rotation axes and the centre of inversion${settings.symmetry && state.mol.atoms.length ? `. <b>${symmetry(state.mol).kinds.length ? `This shape is ${groupHtml(symmetry(state.mol))}` : 'This shape has none'}</b>` : ''}`)}
       ${toggle('stereo', 'R, S, E and Z', settings.stereo, 'labels at stereocentres and double bonds')}
       ${toggle('hydrogens', 'Hydrogens on carbon', settings.hydrogens)}
       </div>
@@ -1530,6 +1619,7 @@ const sheets = {
     const sum = share.reduce((s, [, [v]]) => s + Math.max(0, v), 0) || 1;
     const smiles = toSmiles(mol), marks = [...stereoLabels(mol).values()], at = state.at;
     const hands = marks.some((m) => m === 'R' || m === 'S') || isOwnMirror(mol) === false, polar = polarityWords(mol), hb = hBondCounts(mol), kinds = groupKinds(mol);
+    const sym = symmetry(mol), says = symmetryWords(sym, mol.pieces().length === 1 && !mol.atoms.reduce((s, a) => s + a.q, 0));
     let drawing;
     try { drawing = `${skeletalSvg(mol, { title: state.name || formulaText(mol), page: true })}<button class="btn" data-act="svg">${icon('down')}Save 2D SVG</button>`; } catch (e) { drawing = `<p class="note">${esc(e.message)}.</p>`; }
     const html = `<div id="skeletal">${drawing}</div>
@@ -1541,6 +1631,7 @@ const sheets = {
       <dt>Functional groups</dt><dd id="groups">${kinds.length ? `<span class="chips">${groupChips(kinds)}</span><small>Tap one to see where it is</small>` : 'none'}</dd>
       <dt>Stereo</dt><dd>${marks.length ? marks.join(', ') : 'no labelled centres or double bonds'}</dd>
       <dt>Polarity</dt><dd id="polarity">${polar.title}<small>${polar.why}</small></dd>
+      <dt>Symmetry</dt><dd id="symmetry">${groupHtml(sym)}<small>${says.is}${says.so ? ` ${says.so}` : ''}${mol.pieces().length > 1 ? ' This is for all the pieces together.' : ''}</small>${sym.kinds.length ? `<span class="chips">${kindChips(sym)}</span><small>Tap one to see it. The symmetry is that of this shape: turning a bond can change it.</small>` : ''}</dd>
       <dt>Hydrogen bonding</dt><dd id="hbonds">${plural(hb.donors, 'donor')}, ${plural(hb.acceptors, 'acceptor')}<small>${hb.bonds ? `<b>${plural(hb.bonds, 'hydrogen bond')}</b> in this shape` : 'No hydrogen bond in this shape'}. Donors are H on N, O or F; acceptors are N, O and F with a free lone pair.</small></dd>
       <dt>SMILES</dt><dd><span id="smiles">${esc(smiles)}</span></dd>
       </dl>
@@ -1552,10 +1643,11 @@ const sheets = {
       <div class="legend">${share.map(([k, [v, c]]) => `<span><i style="background:${c}"></i>${k} ${(v * KJ).toFixed(1)}</span>`).join('')}</div>
       <p class="note">From Vesper's own small force field (springs for bonds and angles, a term for each rotation, contacts between atoms; no charges). Good for comparing shapes of the same molecule, such as conformers. Not a quantum calculation.</p>`;
     openSheet(state.name || 'This molecule', html, async (act, b) => {
-      if ((act === 'mirror' || act === 'group' || act === 'svg') && at !== state.at) return sheets.about();        // Ctrl+Z has brought up another one behind the panel
+      if ((act === 'mirror' || act === 'group' || act === 'element' || act === 'svg') && at !== state.at) return sheets.about();        // Ctrl+Z has brought up another one behind the panel
       if (act === 'mirror') { closeSheet(); mirror(); }
       if (act === 'svg') saveFormula();
       if (act === 'group') { closeSheet(); showGroups(b.dataset.group); }
+      if (act === 'element') { closeSheet(); showElement(b.dataset.element); }
       if (act === 'copy') { try { await navigator.clipboard.writeText(smiles); toast('SMILES copied'); } catch (e) { toast('Select the SMILES above and copy it'); } }
       if (act === 'name') {
         const status = $('#name-status');
@@ -1620,13 +1712,13 @@ const sheets = {
       <h3>Building</h3>
       <p><b>Tap a hydrogen</b> (or any atom) to turn it into the element you picked. <b>Tap a bond</b> to step through single, double, triple. <b>Drag from an atom</b> onto another to bond them (that is how rings close), or outwards to add an atom; this is also how sulfur gets to six fluorines. <b>Groups</b> puts a whole phenyl, carboxyl or nitro group in place of a hydrogen.</p>
       <h3>Looking</h3>
-      <p>One finger on the background turns the molecule, two fingers zoom, slide and roll it. With a mouse: drag, wheel, and right-drag to slide. The eye button changes the style and shows <b>lone pairs</b>, <b>R/S, E/Z</b> labels and <b>polarity</b>: δ+ and δ− on the atoms and an arrow for the dipole, whose crossed end is the positive one. The <b>electrostatic surface</b> there is red where the molecule is negative and blue where it is positive. <b>Hydrogen bonds</b> are dashed lines, within a molecule or between two: the examples have some.</p>
+      <p>One finger on the background turns the molecule, two fingers zoom, slide and roll it. With a mouse: drag, wheel, and right-drag to slide. The eye button changes the style and shows <b>lone pairs</b>, <b>R/S, E/Z</b> labels and <b>polarity</b>: δ+ and δ− on the atoms and an arrow for the dipole, whose crossed end is the positive one. The <b>electrostatic surface</b> there is red where the molecule is negative and blue where it is positive. <b>Hydrogen bonds</b> are dashed lines, within a molecule or between two: the examples have some. <b>Symmetry</b> draws the mirror planes, the rotation axes and the centre of inversion.</p>
       <h3>Learning from it</h3>
-      <p><b>Measure</b>: tap one atom for its hybridisation, shape (AXE notation) and formal charge; two, three or four atoms for a distance, angle or dihedral. <b>Twist</b>: tap a bond to see the energy of a full turn around it, and drag to the conformer you want: staggered and eclipsed ethane, anti and gauche butane. <b>Move</b>: pull an atom and feel a ring resist. Tap the formula for the <b>2D skeletal formula</b>, the molar mass, <b>functional groups</b> (tap one to light it up in the molecule), polarity, hydrogen bond donors and acceptors, SMILES and the name from PubChem.</p>
+      <p><b>Measure</b>: tap one atom for its hybridisation, shape (AXE notation) and formal charge; two, three or four atoms for a distance, angle or dihedral. <b>Twist</b>: tap a bond to see the energy of a full turn around it, and drag to the conformer you want: staggered and eclipsed ethane, anti and gauche butane. <b>Move</b>: pull an atom and feel a ring resist. Tap the formula for the <b>2D skeletal formula</b>, the molar mass, <b>functional groups</b> (tap one to light it up in the molecule), polarity, the point group (tap an axis or a plane to see it), hydrogen bond donors and acceptors, SMILES and the name from PubChem.</p>
       <h3>With an AI agent</h3>
       <p>Claude Code, Codex, ChatGPT and other AI agents can work in Vesper: ask for a molecule and it comes up here. ${mayConnect ? 'Choose <b>Connect an AI agent</b> in the menu. ' : ''}<a href="https://github.com/h0bb3/vesper#let-an-ai-agent-drive-it" target="_blank" rel="noopener">What an agent can do</a>.</p>
       <h3>What it is not</h3>
-      <p>The shapes come from rules and a simple force field, not from quantum chemistry. Bond lengths are usually within a few hundredths of an ångström and conformer energies within a few kJ/mol for ordinary organic molecules; hydrogen bonds and charges between atoms are not in the model. The dashed lines of hydrogen bonds are read from the shape alone (H to N, O or F at most 2.6 Å, the two ends at most 3.5 Å apart, at least 120° at the H): nothing pulls the atoms together, so they come out up to half an ångström longer than real ones, and a shape held by them has to be found by hand. The dipole is added up from electronegativities, formal charges, lone pairs shared with π bonds and the shape: it shows whether and which way a molecule is polar, not how strongly, and with many polar groups the direction is rough too. The electrostatic surface is made from the same charges: read it for where a molecule is negative and positive, not for how much. Other lone pairs are not counted. R and S use the first CIP rule only, which covers nearly every textbook case; where it does not decide, no label is shown.</p>
+      <p>The shapes come from rules and a simple force field, not from quantum chemistry. Bond lengths are usually within a few hundredths of an ångström and conformer energies within a few kJ/mol for ordinary organic molecules; hydrogen bonds and charges between atoms are not in the model. The dashed lines of hydrogen bonds are read from the shape alone (H to N, O or F at most 2.6 Å, the two ends at most 3.5 Å apart, at least 120° at the H): nothing pulls the atoms together, so they come out up to half an ångström longer than real ones, and a shape held by them has to be found by hand. The dipole is added up from electronegativities, formal charges, lone pairs shared with π bonds and the shape: it shows whether and which way a molecule is polar, not how strongly, and with many polar groups the direction is rough too. The electrostatic surface is made from the same charges: read it for where a molecule is negative and positive, not for how much. Other lone pairs are not counted. R and S use the first CIP rule only, which covers nearly every textbook case; where it does not decide, no label is shown. The point group is told from where the atoms lie, with some room for shapes that are not exact: an atom may be 0.06 Å off.</p>
       <h3>Privacy and source</h3>
       <p>Your molecules stay in your browser. Only when you ask for a name or look a molecule up is that sent to <a href="https://pubchem.ncbi.nlm.nih.gov/" target="_blank" rel="noopener">PubChem</a>. An AI agent you connect sees the molecule and My molecules, may look things up in PubChem, and is reached through vibedit.app, which keeps nothing. Visits are counted without cookies (GoatCounter). Vesper is free and open source (MIT): <a href="https://github.com/h0bb3/vesper" target="_blank" rel="noopener">github.com/h0bb3/vesper</a>. Element data and example structures are from PubChem.</p>
       <p class="note">Shortcuts on a keyboard: <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo, <kbd>Esc</kbd> close or deselect. A MOL or SDF file can also be dropped on the page.</p>`, null);

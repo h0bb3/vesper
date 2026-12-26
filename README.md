@@ -28,6 +28,7 @@ Vesper keeps the chemistry straight while you do: hydrogens fill the open valenc
 - **Polarity and dipole** (the eye at the side) puts δ+ and δ− on atoms in polar bonds and an arrow through a polar molecule, from its positive side to its negative: water has one, carbon dioxide does not. Twist 1,2-dichloroethane from anti to gauche and the arrow appears.
 - **Electrostatic surface** (the eye at the side) wraps the molecule in a see-through surface, red where it is negative and blue where it is positive: red over the oxygen of water and the flat side of benzene, blue at the hydrogen of an O–H.
 - **Hydrogen bonds** (the eye at the side) are drawn as dashed lines, within a molecule and between two, and go and come as you twist and move: three hold guanine and cytosine together, two adenine and thymine, one bends salicylic acid's OH to its acid. **Measure** and a tap on the dashes give the length; tap the formula for the number of donors and acceptors.
+- **Symmetry**: tap the formula for the point group (water C₂ᵥ, methane T<sub>d</sub>, benzene D₆ₕ), what follows from it (no dipole, chiral), and each kind of rotation axis, mirror plane and centre of inversion: tap one to see it in 3D, all of its kind or one at a time. **Symmetry** under the eye at the side draws them all, and follows the shape: turn ethane from staggered to eclipsed and D₃<sub>d</sub> becomes D₃ₕ.
 - **Make mirror image** in the menu turns a molecule into its enantiomer: R and S swap. It says when the two are the same molecule, as for *meso*-tartaric acid.
 - **Functional groups**: tap the formula to see which ones a molecule has, then tap one to light up its atoms and bonds in 3D: the acid, the ester and the ring of aspirin.
 - **2D skeletal formula**: the same panel draws the molecule as in a textbook, with wedges and hashes at the stereocentres of the shape you built. **Save 2D SVG** keeps the drawing, on white and sharp at any size.
@@ -60,10 +61,10 @@ What an agent can do:
 | Tool | What it does |
 | --- | --- |
 | `load_molecule` | opens a molecule by name, SMILES, formula, PubChem number, the text of a MOL or SDF file (`record` picks one of several), Vesper link, or from *My molecules* |
-| `get_molecule` | reads out formula, molar mass, SMILES, rings, functional groups, strain energy, polarity, hydrogen bonds with donors and acceptors, and each atom's position, shape, hybridisation, lone pairs, charge and R/S |
+| `get_molecule` | reads out formula, molar mass, SMILES, rings, functional groups, strain energy, polarity, symmetry (point group, axes, planes, centre), hydrogen bonds with donors and acceptors, and each atom's position, shape, hybridisation, lone pairs, charge and R/S |
 | `edit_molecule` | adds, changes, joins and removes atoms, bonds, groups and charges |
 | `measure`, `twist_bond` | distances, angles and dihedrals; conformers and the energy of a full turn |
-| `set_view`, `take_picture` | style, labels, lone pairs, polarity, the electrostatic surface, hydrogen bonds, light or dark, turning and zooming; a PNG |
+| `set_view`, `take_picture` | style, labels, lone pairs, polarity, the electrostatic surface, hydrogen bonds, symmetry, light or dark, turning and zooming; a PNG |
 | `export_molecule` | MOL, XYZ, SMILES, the 2D formula as SVG, an STL model for a 3D printer (as text, hundreds of kB or more), or a link |
 | `identify_molecule`, `list_examples`, `saved_molecules`, `undo`, `redo` | the name from PubChem, the examples and groups, *My molecules*, and back and forth |
 
@@ -113,6 +114,7 @@ What it leaves out:
 - The distortions of molecules with five to seven electron domains (SF₄, ClF₃, BrF₅) are taken from measured shapes, not predicted.
 - The dipole is the sum of the bonds' pulls (Pauling electronegativities, along the bonds as they lie), the formal charges, and what nitrogen and oxygen give away of a lone pair shared with a π bond (which is why the arrow of aniline points to the ring). It tells polar from nonpolar and which way, not how strongly, so no number is given and the arrow's length means nothing. In a large molecule with many polar groups, such as caffeine, the direction is a rough guess too. Other lone pairs are not counted, nor charge that moves within a hydrocarbon: phosphine (PH₃) and azulene come out nonpolar though they have small dipoles.
 - The electrostatic surface shows the sum of charge over distance from those same estimated charges, one point charge at each atom, a little outside the van der Waals radii. The colours mean the same in every molecule, so two can be compared, but no number is given. What point charges at the atoms cannot show is missing, such as the positive tip of the iodine or bromine in a halogen bond.
+- The point group is that of the shape on the table, told from where the atoms lie and which elements they are. An atom may be 0.06 Å from where an axis or plane puts its twin, since settled shapes are not exact, so a shape a hair from symmetric counts as symmetric. The O atoms of nitrate, sulfate and the like count as alike, though they are drawn with single and double bonds. Several molecules on the table are taken together. Of the infinitely many planes and C₂ axes of a linear molecule two are drawn.
 - R and S use the first CIP rule (atomic numbers, explored outwards). That decides nearly every textbook case; where it does not, no label is shown.
 - Functional groups are those of a first course: carboxylic acids and their derivatives, aldehydes, ketones, alcohols, phenols, enols, thiols, amines, ethers, thioethers, nitriles, nitro, sulfonyl and sulfonic groups, sulfates, phosphates, halides, C=C, C≡C and aromatic rings. Others, such as imines, sulfoxides and azides, are not named.
 - The 2D formula shows stereocentres, E and Z, but not the hand of allenes, of biaryls that cannot turn, or of helicenes, nor which groups are next to each other around an octahedral metal. Bridged rings are drawn a little askew. Above 400 atoms (hydrogens on carbon not counted) there is none.
@@ -133,7 +135,7 @@ python -m http.server 8000
 python tools/run_tests.py
 ```
 
-This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless browser, then the scripts that use the page with a finger (`tools/e2e_build.py`), with a mouse (`tools/e2e_mouse.py`), with the keyboard in the panels (`tools/e2e_panels.py`), at five screen sizes to see that nothing covers anything else (`tools/e2e_layout.py`), with files dropped on the page (`tools/e2e_drop.py`), with mirror images (`tools/e2e_mirror.py`), with dipoles shown (`tools/e2e_polarity.py`), with the electrostatic surface (`tools/e2e_surface.py`), with hydrogen bonds (`tools/e2e_hbonds.py`), with functional groups lit (`tools/e2e_groups.py`), with 2D formulas drawn and saved (`tools/e2e_skeletal.py`), with models for a 3D printer saved (`tools/e2e_stl.py`) and as an AI agent through the MCP server (`tools/e2e_agent.py`).
+This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless browser, then the scripts that use the page with a finger (`tools/e2e_build.py`), with a mouse (`tools/e2e_mouse.py`), with the keyboard in the panels (`tools/e2e_panels.py`), at five screen sizes to see that nothing covers anything else (`tools/e2e_layout.py`), with files dropped on the page (`tools/e2e_drop.py`), with mirror images (`tools/e2e_mirror.py`), with dipoles shown (`tools/e2e_polarity.py`), with the electrostatic surface (`tools/e2e_surface.py`), with hydrogen bonds (`tools/e2e_hbonds.py`), with symmetry (`tools/e2e_symmetry.py`), with functional groups lit (`tools/e2e_groups.py`), with 2D formulas drawn and saved (`tools/e2e_skeletal.py`), with models for a 3D printer saved (`tools/e2e_stl.py`) and as an AI agent through the MCP server (`tools/e2e_agent.py`).
 
 `python tools/check_pubchem.py` needs the network: it asks PubChem to name each of the 90 examples from the SMILES Vesper writes, which checks the SMILES and the stereochemistry in it against a database that knows. It also opens molecules by SMILES and by formula.
 
@@ -147,6 +149,7 @@ This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless 
 | `src/builder.js` | the edits: place, grow, join, change a bond, attach a group, erase |
 | `src/forcefield.js` | the energy and its minimiser |
 | `src/stereo.js` | R/S and E/Z, and whether a molecule is its own mirror image |
+| `src/symmetry.js` | the point group of a shape, its axes, planes and centre, and what they mean in words |
 | `src/skeletal.js` | the 2D skeletal formula: its layout, its wedges and its SVG |
 | `src/surface.js` | the electrostatic surface: its shape, its colours, and when it is made anew |
 | `src/stl.js` | the solid model for a 3D printer, as binary and text STL |

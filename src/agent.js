@@ -10,6 +10,7 @@ import { stereoLabels } from './stereo.js';
 import { records, writeMol, writeXyz, toSmiles, unpack } from './formats.js';
 import { skeletalSvg } from './skeletal.js';
 import { textStl } from './stl.js';
+import { symmetry, symmetryWords } from './symmetry.js';
 import * as V from './vec.js';
 
 const DEG = 180 / Math.PI;
@@ -51,6 +52,7 @@ export function createAgent(app, tools) {
       functional_groups: functionalGroups(mol).map((g) => ({ name: g.name, atoms: g.atoms.map((a) => a.i) })),
       strain_energy_kj_mol: round(energy, 1),
       polarity: { is: polar.title, why: polar.why, dipole_direction: polarity(mol).dir?.map((x) => round(x, 3)) },
+      symmetry: symmetryOf(mol),
       hydrogen_bonding: {
         donors: hb.donors, acceptors: hb.acceptors,
         bonds: hydrogenBonds(mol).map((b) => ({ donor: b.d.i, hydrogen: b.h.i, acceptor: b.a.i, distance: round(b.length, 3) })),
@@ -65,6 +67,19 @@ export function createAgent(app, tools) {
           hydrogens: hs.length ? hs : undefined,
         };
       }),
+    };
+  }
+
+  /** The point group and its elements, each with its direction: that of an axis, or the normal of a plane. */
+  function symmetryOf(mol) {
+    const found = symmetry(mol), { is, so } = symmetryWords(found, mol.pieces().length === 1 && !mol.atoms.reduce((s, a) => s + a.q, 0));
+    const of = { axis: 'rotation axis', plane: 'mirror plane', centre: 'centre of inversion', improper: 'improper axis' };
+    return {
+      point_group: found.name, why: so ? `${is} ${so}` : is, middle: found.middle.map((x) => round(x, 3)),
+      elements: found.kinds.map((k) => ({
+        symbol: k.key, is: of[k.what], count: k.count === Infinity ? 'infinitely many, two of them given' : k.count,
+        [k.what === 'plane' ? 'normals' : 'directions']: k.what === 'centre' ? undefined : k.items.map(({ dir }) => dir.map((x) => round(x, 3))),
+      })),
     };
   }
 
@@ -225,9 +240,9 @@ export function createAgent(app, tools) {
     },
 
     async set_view(a) {
-      const names = { style: 'style', labels: 'labels', lone_pairs: 'pairs', polarity: 'polarity', surface: 'surface', hbonds: 'hbonds', stereo: 'stereo', hydrogens: 'hydrogens', theme: 'theme' };
+      const names = { style: 'style', labels: 'labels', lone_pairs: 'pairs', polarity: 'polarity', surface: 'surface', hbonds: 'hbonds', symmetry: 'symmetry', stereo: 'stereo', hydrogens: 'hydrogens', theme: 'theme' };
       for (const [k, key] of Object.entries(names)) if (a[k] != null) app.saveSetting(key, a[k]);
-      if (a.polarity || a.surface) await rest();          // the view may move to show the arrow or the surface: zoom and turn go on from there
+      if (a.polarity || a.surface || a.symmetry) await rest();          // the view may move to show the arrow, the surface or an axis: zoom and turn go on from there
       if (a.reset || a.turn || a.zoom) {
         app.bounds();
         const to = a.reset ? { target: state.centre.slice(), q: app.bestView(), dist: app.fitDistance() } : camera.state();

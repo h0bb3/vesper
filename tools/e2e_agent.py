@@ -158,6 +158,13 @@ def main():
         check('the electrostatic surface is shown, is in the picture, and goes', [got[0], got[2], got[4], got[1] != got[3]], [False, True, False, True])
         got = [use('load_molecule', name='water dimer')['hydrogen_bonding'], use('set_view')['hbonds'], use('set_view', hbonds=True)['hbonds'], p.wait('vesper.idle() && vesper.scene.hbonds.length')]
         check('hydrogen bonds are read out and shown', [got[0]['donors'], got[0]['acceptors'], [[b['donor'], b['hydrogen'], b['acceptor']] for b in got[0]['bonds']], got[1:]], [4, 2, [[0, 1, 3]], [False, True, 1]])
+        got = [use('load_molecule', name='water')['symmetry'], use('set_view')['symmetry'], use('set_view', symmetry=True)['symmetry'], p.js('[vesper.scene.symmetry.axes.length, vesper.scene.symmetry.planes.length]')]
+        check('symmetry is read out and shown', [got[0]['point_group'], [[e['symbol'], e['is'], e['count'], len(e.get('directions') or e['normals'])] for e in got[0]['elements']], got[1:]],
+              ['C2v', [['C2', 'rotation axis', 1, 1], ['σv', 'mirror plane', 2, 2]], [False, True, [1, 2]]])
+        got = [use('set_view', symmetry=False)['symmetry'], use('load_molecule', name='carbon dioxide')['symmetry']]
+        check('and goes, and a linear molecule is told', [got[0], got[1]['point_group'], [e['symbol'] for e in got[1]['elements']], 'cannot have a dipole' in got[1]['why']], [False, 'D∞h', ['C∞', 'C2', 'σh', 'σv', 'i'], True])
+        use('undo')
+        use('undo')
         check('and measured', [use('measure', atoms=[1, 3]).get('hydrogen_bond'), use('measure', atoms=[0, 3]).get('hydrogen_bond'), use('set_view', hbonds=False)['hbonds']], [True, None, False])
         use('undo')
         use('undo')
