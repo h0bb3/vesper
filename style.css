@@ -107,6 +107,10 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 #dock > #card { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 #hint { margin: 0; text-align: center; font-size: 13px; color: var(--soft); pointer-events: none; text-wrap: balance; min-height: 18px; text-shadow: 0 0 6px var(--bg-bottom), 0 0 2px var(--bg-bottom); }
 
+/* the colours of the electrostatic surface, while it is shown: the same three as POTENTIAL in src/renderer.js */
+#dock > #scale { width: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px; color: var(--soft); pointer-events: none; text-shadow: 0 0 6px var(--bg-bottom), 0 0 2px var(--bg-bottom); }
+#scale i { width: 96px; height: 8px; border-radius: 4px; background: linear-gradient(to right, #d9211f, #f2f2f0, #214de0); box-shadow: 0 0 0 1px var(--line); }
+
 #strip {
   display: flex; gap: 6px; padding: 6px; border-radius: var(--radius);
   background: var(--panel); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--shadow);
@@ -180,12 +184,13 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
   #side .icon { height: 40px; }
   #dock { --card: min(350px, 46vw); display: grid; grid-template-columns: minmax(0, 1fr) clamp(232px, 40vw, 340px); align-items: center; }
   #dock > * { max-width: none; }
-  #toast, #hint { grid-column: 1 / -1; justify-self: center; }
-  #dock:has(#card:not([hidden])) #toast { margin-left: calc(var(--card) + 8px); }      /* beside the card, not behind it */
+  #toast, #scale, #hint { grid-column: 1 / -1; justify-self: center; }
+  #dock:has(#card:not([hidden])) :is(#toast, #scale) { margin-left: calc(var(--card) + 8px); }      /* beside the card, not behind it */
   #strip { grid-column: 1; }
   #tools { grid-column: 2; }
   #dock:has(#strip:empty) #hint { grid-column: 1; grid-row: 2; }      /* the place of the strip, when a tool has none */
   #dock:has(#strip:empty) #tools { grid-row: 2; }
+  #dock:has(#strip:empty):has(#scale:not([hidden])) :is(#hint, #tools) { grid-row: 3; }
   #dock > #card {
     position: fixed; left: calc(8px + env(safe-area-inset-left)); top: calc(56px + env(safe-area-inset-top)); width: var(--card);
     max-height: calc(100dvh - 56px - 68px - env(safe-area-inset-top) - env(safe-area-inset-bottom));

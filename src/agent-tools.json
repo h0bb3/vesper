@@ -89,6 +89,7 @@
         "labels": { "type": "string", "enum": ["none", "hetero", "all"], "description": "Element symbols on no atoms, on all but C and H, or on all" },
         "lone_pairs": { "type": "boolean" },
         "polarity": { "type": "boolean", "description": "δ+ and δ− on atoms in polar bonds, and an arrow for the dipole of a polar molecule, from its positive side to its negative" },
+        "surface": { "type": "boolean", "description": "The electrostatic potential on a see-through surface around the molecule: red where it is negative, white near zero, blue where it is positive. Estimated from the same charges as the dipole, with one scale of colours for all molecules" },
         "stereo": { "type": "boolean", "description": "R, S, E and Z labels" },
         "hydrogens": { "type": "boolean", "description": "Show the hydrogens on carbon" },
         "theme": { "type": "string", "enum": ["auto", "light", "dark"] },

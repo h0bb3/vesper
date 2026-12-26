@@ -220,9 +220,9 @@ export function createAgent(app, tools) {
     },
 
     async set_view(a) {
-      const names = { style: 'style', labels: 'labels', lone_pairs: 'pairs', polarity: 'polarity', stereo: 'stereo', hydrogens: 'hydrogens', theme: 'theme' };
+      const names = { style: 'style', labels: 'labels', lone_pairs: 'pairs', polarity: 'polarity', surface: 'surface', stereo: 'stereo', hydrogens: 'hydrogens', theme: 'theme' };
       for (const [k, key] of Object.entries(names)) if (a[k] != null) app.saveSetting(key, a[k]);
-      if (a.polarity) await rest();                       // the view may turn to show the arrow: zoom and turn go on from there
+      if (a.polarity || a.surface) await rest();          // the view may move to show the arrow or the surface: zoom and turn go on from there
       if (a.reset || a.turn || a.zoom) {
         app.bounds();
         const to = a.reset ? { target: state.centre.slice(), q: app.bestView(), dist: app.fitDistance() } : camera.state();

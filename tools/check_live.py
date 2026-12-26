@@ -1,5 +1,5 @@
 """Opens the published site as a phone would and checks that it works there: the page loads, nothing covers anything else, a molecule can be
-built with a finger, files dropped on it open, mirror images are made, dipoles are shown, functional groups light up, 2D formulas are drawn and saved, the examples and PubChem answer, an AI agent reaches the page through the relay, and the files a
+built with a finger, files dropped on it open, mirror images are made, dipoles are shown, the electrostatic surface is drawn, functional groups light up, 2D formulas are drawn and saved, the examples and PubChem answer, an AI agent reaches the page through the relay, and the files a
 link preview or a home screen needs exist.
 Visits by this script are not counted.
 
@@ -20,6 +20,7 @@ import e2e_groups  # noqa: E402
 import e2e_mirror  # noqa: E402
 import e2e_polarity  # noqa: E402
 import e2e_skeletal  # noqa: E402
+import e2e_surface  # noqa: E402
 
 sys.stdout.reconfigure(encoding='utf-8')
 URL = sys.argv[1] if len(sys.argv) > 1 else 'https://h0bb3.github.io/vesper/'
@@ -84,6 +85,7 @@ def main():
     failures.extend(e2e_drop.run_all(visit=first_visit))
     failures.extend(e2e_mirror.run_all(visit=first_visit))
     failures.extend(e2e_polarity.run_all(visit=first_visit))
+    failures.extend(e2e_surface.run_all(visit=first_visit))
     failures.extend(e2e_groups.run_all(visit=first_visit))
     failures.extend(e2e_skeletal.run_all(visit=first_visit))
     print('--- 1440 x 900')

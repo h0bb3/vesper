@@ -69,6 +69,15 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 - The arrow is drawn twice: solid, and faint (`veil…`) where something solid is in front, or space-filling atoms hide its head.
 - `showArrow` in `src/app.js` turns the view a little when the arrow would point at the eye: the best view of ammonia is its flat side, straight along the arrow.
 
+## Electrostatic surface
+
+- `surface` in `src/surface.js` sums one Gaussian per atom (van der Waals radius + 0.2 Å) on a grid, takes the level surface ("surface nets", no table needed) and moves each corner onto the true level with Newton steps, so the grid does not show and may be coarse. The sum is at least 1 inside every atom's own radius, so the surface never cuts a space-filling atom.
+- The potential uses `charges` from `polarity`. The colour scale (`FULL`) is fixed, not fitted to each molecule: fitted, methane would look as polar as water. `tanh` lets ions run to the end of the scale instead of needing another one.
+- Hydrogens on carbon that are hidden still count: the surface belongs to the molecule, not to what is drawn of it.
+- `Skin` makes it anew when an atom has moved or `version` has changed, coarser while something moves. One that takes over 8 ms may lag behind the atoms, and `late` makes the page draw again.
+- Only the layer nearest to the eye is painted (a depth pass first), so nothing is sorted. It is drawn last: lone pairs, glow and the hidden part of the arrow lie inside it. A ghost atom dragged out in front of it gets a little of its colour.
+- The scale (`#scale`) stands in the dock above the card, so `freeRoom` keeps the molecule clear of it. Its colours are written twice: in `style.css` and as `POTENTIAL` in `src/renderer.js`.
+
 ## Functional groups
 
 - `functionalGroups` in `src/chem.js` goes from the most to the least particular: C=O with all that hangs on it, then nitro, S and P, then single O, S, N and halogens, then C=C, C≡C and rings. What an earlier step has taken (`used`) is not told again.

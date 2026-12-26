@@ -150,6 +150,8 @@ def main():
         check('polarity is read out and shown', [got[0]['is'], len(got[0]['dipole_direction']), got[1]], ['Polar', 3, True])
         check('and the arrow is not seen from its end, also when the same command zooms', p.js('(() => { const b = vesper.camera.axes().back, d = vesper.scene.dipole.dir; return Math.abs(b[0] * d[0] + b[1] * d[1] + b[2] * d[2]); })()'), lambda x: x < 0.52)
         use('set_view', polarity=False)
+        got = [use('set_view')['surface'], agent.content('take_picture'), use('set_view', surface=True)['surface'], agent.content('take_picture'), use('set_view', surface=False)['surface']]
+        check('the electrostatic surface is shown, is in the picture, and goes', [got[0], got[2], got[4], got[1] != got[3]], [False, True, False, True])
         use('undo')
         png = Path(folder) / 'benzene.png'
         got = agent.content('take_picture', path=str(png))['content']

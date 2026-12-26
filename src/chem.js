@@ -217,6 +217,7 @@ const POLAR = 0.15;       // debye: below this a molecule is called nonpolar. Wh
  *    dir      the same as a unit vector, only when the molecule is polar
  *    even     nonpolar by symmetry, although its bonds pull: they do so evenly in all directions
  *    shares   a lone pair shared with a pi bond has moved charge too
+ *    charges  what each atom has, by its number: its share of the formal charges and what its bonds pull away or give it
  *    marks    Map atom → 1 (δ+) or -1 (δ−), for atoms in clearly polar bonds that carry no formal charge */
 export function polarity(mol) {
   const info = perceive(mol).bond, order = new Map(), formal = mol.atoms.map((a) => a.q);
@@ -257,13 +258,13 @@ export function polarity(mol) {
   for (const a of mol.atoms) if (!a.q && Math.abs(clear[a.i]) > 0.05) marks.set(a, Math.sign(clear[a.i]));
 
   const pieces = mol.pieces(), net = (atoms) => atoms.reduce((s, a) => s + a.q, 0);
-  const none = (kind) => ({ kind, dipole: null, dir: null, even: false, shares, marks });
+  const none = (kind) => ({ kind, dipole: null, dir: null, even: false, shares, charges: charge, marks });
   if (pieces.length > 1) return none(pieces.every(net) ? 'salt' : 'pieces');
   if (net(mol.atoms)) return none('ion');
   const c = mol.centroid();
   const dipole = mol.atoms.reduce((s, a) => V.addScaled(s, V.sub(a.p, c), -charge[a.i] * DEBYE), [0, 0, 0]), size = V.len(dipole);
-  if (size >= POLAR) return { kind: 'polar', dipole, dir: V.scale(dipole, 1 / size), even: false, shares, marks };
-  return { kind: 'nonpolar', dipole, dir: null, even: pulls && balanced(mol, c), shares, marks };
+  if (size >= POLAR) return { kind: 'polar', dipole, dir: V.scale(dipole, 1 / size), even: false, shares, charges: charge, marks };
+  return { kind: 'nonpolar', dipole, dir: null, even: pulls && balanced(mol, c), shares, charges: charge, marks };
 }
 
 /** Moves what each N and O gives away of a shared lone pair, in `charge`. True when any did. */

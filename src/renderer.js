@@ -1,6 +1,9 @@
 // Draws spheres and cylinders with WebGL2: many copies of two meshes, each copy with its own
 // matrix and colours. A second pass draws the back faces a little larger, which gives every atom and
-// bond a fine outline, and coloured, thicker outlines for what is selected.
+// bond a fine outline, and coloured, thicker outlines for what is selected. Last comes the see-through surface
+// around the molecule (surface.js), when it is shown.
+
+import { CORNER } from './surface.js';
 
 const VERT = `#version 300 es
 precision highp float;
@@ -58,6 +61,47 @@ void main() {
   float far = clamp((-vView.z - uDepth.x) / max(uDepth.y - uDepth.x, 1e-3), 0.0, 1.0);
   col = mix(col, uFog, far * 0.38);
   outColor = vec4(col, vColor.a);
+}`;
+
+/** The colours of the surface: negative, neutral, positive. The scale in style.css (#scale) shows the same three. */
+export const POTENTIAL = [[0.85, 0.13, 0.12], [0.95, 0.95, 0.94], [0.13, 0.30, 0.88]];
+const vec3 = (c) => `vec3(${c.map((x) => x.toFixed(3)).join(', ')})`;
+
+const SKIN_VERT = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNor;
+layout(location=2) in float aValue;
+uniform mat4 uView, uProj;
+out vec3 vNormal;
+out vec3 vView;
+out float vValue;
+void main() {
+  vec4 view = uView * vec4(aPos, 1.0);
+  vNormal = mat3(uView) * aNor;
+  vView = view.xyz;
+  vValue = aValue;
+  gl_Position = uProj * view;
+}`;
+
+// clearest where it faces the eye, so that the atoms show through, and denser towards its rim, which gives it its shape
+const SKIN_FRAG = `#version 300 es
+precision highp float;
+in vec3 vNormal;
+in vec3 vView;
+in float vValue;
+uniform vec3 uFog;
+uniform vec2 uDepth;
+uniform float uDense;
+out vec4 outColor;
+void main() {
+  vec3 n = normalize(vNormal), v = normalize(-vView), l = normalize(vec3(-0.45, 0.65, 0.62));
+  vec3 col = mix(${vec3(POTENTIAL[1])}, vValue < 0.0 ? ${vec3(POTENTIAL[0])} : ${vec3(POTENTIAL[2])}, abs(vValue));
+  float rim = 1.0 - max(dot(n, v), 0.0);
+  float shine = pow(max(dot(n, normalize(l + v)), 0.0), 48.0) * 0.45;
+  col = col * (0.80 + 0.22 * dot(n, l)) * (1.0 - 0.25 * rim * rim * rim) + shine;
+  float far = clamp((-vView.z - uDepth.x) / max(uDepth.y - uDepth.x, 1e-3), 0.0, 1.0);
+  outColor = vec4(mix(col, uFog, far * 0.25), clamp(uDense + 0.22 * abs(vValue) + 0.45 * rim * rim + shine, 0.0, 1.0));
 }`;
 
 const BACK_VERT = `#version 300 es
@@ -160,6 +204,15 @@ export class Renderer {
     this.uTop = gl.getUniformLocation(this.back, 'uTop');
     this.uBottom = gl.getUniformLocation(this.back, 'uBottom');
     this.empty = gl.createVertexArray();
+    this.skinProgram = this.link(SKIN_VERT, SKIN_FRAG);
+    this.skinUniforms = {};
+    for (const name of ['uView', 'uProj', 'uFog', 'uDepth', 'uDense']) this.skinUniforms[name] = gl.getUniformLocation(this.skinProgram, name);
+    this.skin = { vao: gl.createVertexArray(), corners: gl.createBuffer(), index: gl.createBuffer(), of: null };
+    gl.bindVertexArray(this.skin.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.skin.corners);
+    [[3, 0], [3, 3], [1, 6]].forEach(([size, at], k) => { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, size, gl.FLOAT, false, CORNER * 4, at * 4); });
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.skin.index);
+    gl.bindVertexArray(null);
   }
 
   link(vs, fs) {
@@ -211,9 +264,34 @@ export class Renderer {
     gl.drawElementsInstanced(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0, count);
   }
 
+  /** The surface, see-through. Only the part nearest to the eye is painted, wherever folds of it lie behind each other: its depth
+   *  goes in first, without colour, and then only what is at that depth. So its triangles need no sorting. */
+  drawSkin(skin, scene) {
+    const gl = this.gl, u = this.skinUniforms, mine = this.skin;
+    gl.bindVertexArray(mine.vao);
+    if (mine.of !== skin) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, mine.corners);
+      gl.bufferData(gl.ARRAY_BUFFER, skin.data, gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, skin.index, gl.DYNAMIC_DRAW);
+      mine.of = skin;
+    }
+    gl.useProgram(this.skinProgram);
+    gl.uniformMatrix4fv(u.uView, false, scene.view);
+    gl.uniformMatrix4fv(u.uProj, false, scene.proj);
+    gl.uniform3fv(u.uFog, scene.fog);
+    gl.uniform2fv(u.uDepth, scene.depth);
+    gl.uniform1f(u.uDense, scene.skinDense);
+    for (const colour of [false, true]) {
+      gl.depthMask(!colour);
+      gl.colorMask(colour, colour, colour, colour);
+      gl.drawElements(gl.TRIANGLES, skin.index.length, gl.UNSIGNED_INT, 0);
+    }
+  }
+
   /** scene: { view, proj, pixel (what one CSS pixel spans at distance 1), depth: [near, far], top, bottom, fog,
    *           balls, ballCount, rods, rodCount, cones, coneCount (solid),
-   *           veilRods, veilRodCount, veilCones, veilConeCount (seen only where something solid is in front), glassBalls, glassBallCount, glassRods, glassRodCount } */
+   *           veilRods, veilRodCount, veilCones, veilConeCount (seen only where something solid is in front), glassBalls, glassBallCount, glassRods, glassRodCount,
+   *           skin (what surface.js makes, or null), skinDense (how opaque it is where it faces the eye) } */
   draw(scene) {
     const gl = this.gl, u = this.uniforms;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -261,6 +339,7 @@ export class Renderer {
     gl.depthFunc(gl.LEQUAL);
     this.batch(this.meshes.rod, scene.glassRods, scene.glassRodCount);
     this.batch(this.meshes.ball, scene.glassBalls, scene.glassBallCount);
+    if (scene.skin) this.drawSkin(scene.skin, scene);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     gl.bindVertexArray(null);

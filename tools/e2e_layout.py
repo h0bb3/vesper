@@ -19,7 +19,7 @@ SIZES = [((390, 844), True, 240), ((844, 390), True, 200), ((667, 375), True, 19
 # What overlaps what, and what of the molecule is not in the free part of the screen. [] when all is well.
 WRONG = '''(() => {
   const wrong = [], box = (s) => { const e = document.querySelector(s), r = e.getBoundingClientRect(); return e.checkVisibility() && r.width && r.height ? r : null; };
-  const names = ['#formula', '#top .agent', '#menu', '#side', '#card', '#strip', '#tools', '#hint'];
+  const names = ['#formula', '#top .agent', '#menu', '#side', '#card', '#scale', '#strip', '#tools', '#hint'];
   const boxes = names.map((n) => [n, box(n)]).filter(([, r]) => r);
   const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
   boxes.forEach(([n, a], i) => {
