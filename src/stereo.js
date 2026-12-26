@@ -106,3 +106,91 @@ export function stereoLabels(mol) {
 
 /** The atoms and double bonds that have a label, for writing SMILES. */
 export const stereoParts = analyse;
+
+// ---- whether the mirror image is the same molecule
+
+const plainH = (a) => a.el === 1 && !a.q && a.bonds.length === 1 && other(a.bonds[0], a).el !== 1;
+const heavy = (a) => neighbours(a).filter((x) => !plainH(x));
+const volume = ([a, b, c, d]) => V.dot(V.cross(V.sub(b.p, a.p), V.sub(c.p, a.p)), V.sub(d.p, a.p));
+
+/** Every four atoms whose arrangement has a hand that does not turn over by itself: around a centre, labelled or not,
+ *  at the ends of an allene, and beside the bond between two aromatic rings that cannot pass each other. */
+function hands(mol) {
+  const d = perceive(mol), out = [];
+  for (const a of mol.atoms) {
+    const info = d.atom[a.i], nb = neighbours(a);
+    if (info.sigma === 4 && info.sn === 4) out.push(nb);
+    else if (info.sigma === 3 && info.sn === 4 && info.lpShape === 1 && (a.el === 16 || a.el === 15)) out.push([a, ...nb]);
+    else if (info.sigma === 2 && a.bonds.every((b) => b.order === 2)) out.push(nb.flatMap((x) => neighbours(x).filter((y) => y !== a)));
+  }
+  for (const b of mol.bonds) {
+    if (b.order !== 1 || d.bond.get(b).ring || !d.atom[b.a.i].aromatic || !d.atom[b.b.i].aromatic) continue;
+    const beside = [b.a, b.b].flatMap((x) => neighbours(x).filter((y) => y !== b.a && y !== b.b));
+    if (beside.filter((x) => heavy(x).length > 2).length > 2) out.push(beside);
+  }
+  // two hydrogens on one atom can always trade places
+  const twins = (four) => { const on = four.filter(plainH).map((h) => other(h.bonds[0], h)); return new Set(on).size < on.length; };
+  return out.filter((four) => four.length === 4 && !twins(four) && Math.abs(volume(four)) > 0.1);
+}
+
+/** Whether the mirror image is the same molecule, as for butane and meso-tartaric acid: then the atoms can trade places
+ *  so that every bond is kept and every hand is turned round. Null when there are too many ways to try them all.
+ *  The twist of a helicene is not seen. */
+export function isOwnMirror(mol) {
+  const four = hands(mol);
+  if (!four.length) return true;
+  const d = perceive(mol), atoms = mol.atoms.filter((a) => !plainH(a));
+  const kind = (b) => (d.bond.get(b).aromatic ? 'a' : b.order);
+
+  // atoms that differ in themselves or in what is around them get different numbers
+  let colour = new Map(), count = 0;
+  const number = (key) => {
+    const numbers = new Map(), next = new Map();
+    for (const a of atoms) { const k = key(a); if (!numbers.has(k)) numbers.set(k, numbers.size); next.set(a, numbers.get(k)); }
+    colour = next;
+    return numbers.size;
+  };
+  let now = number((a) => `${a.el},${a.q},${a.bonds.length},${heavy(a).length}`);
+  while (now > count) {
+    count = now;
+    now = number((a) => `${colour.get(a)}|${a.bonds.filter((b) => !plainH(other(b, a))).map((b) => `${kind(b)}:${colour.get(other(b, a))}`).sort()}`);
+  }
+
+  // one atom after another, each next to one before it where there is one
+  const place = new Map(), from = new Map(), queue = [];
+  for (const start of atoms) {
+    if (place.has(start)) continue;
+    place.set(start, queue.length); queue.push(start);
+    for (let i = queue.length - 1; i < queue.length; i++) {
+      for (const x of heavy(queue[i])) if (!place.has(x)) { place.set(x, queue.length); from.set(x, queue[i]); queue.push(x); }
+    }
+  }
+  const base = (a) => (plainH(a) ? other(a.bonds[0], a) : a);
+  const due = queue.map(() => []);                             // the hands that can be compared once this atom has its place
+  for (const f of four) due[Math.max(...f.map((a) => place.get(base(a))))].push(f);
+
+  const to = new Map(), taken = new Set();
+  const image = (a) => (plainH(a) ? neighbours(to.get(base(a))).find(plainH) : to.get(a));
+  const fits = (a, x) => colour.get(a) === colour.get(x) && !taken.has(x) && a.bonds.every((b) => {
+    const y = to.get(other(b, a)), there = y && mol.bondBetween(x, y);
+    return !y || (there && kind(there) === kind(b));
+  });
+  const choices = (a) => (from.has(a) ? heavy(to.get(from.get(a))) : atoms).filter((x) => fits(a, x));
+  // left[i]: what is left to try for atom i. A loop, since a protein has more atoms than calls can be nested
+  const left = [choices(queue[0])];
+  for (let steps = 0; steps < 50000; steps++) {
+    const i = left.length - 1, a = queue[i];
+    if (to.has(a)) { taken.delete(to.get(a)); to.delete(a); }
+    const x = left[i].pop();
+    if (!x) {
+      left.pop();
+      if (!left.length) return false;
+      continue;
+    }
+    to.set(a, x); taken.add(x);
+    if (!due[i].every((f) => volume(f) * volume(f.map(image)) < 0)) continue;
+    if (i === queue.length - 1) return true;
+    left.push(choices(queue[i + 1]));
+  }
+  return null;
+}

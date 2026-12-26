@@ -25,6 +25,7 @@ Vesper keeps the chemistry straight while you do: hydrogens fill the open valenc
 - **Twist**: tap a bond to see the energy of a full turn around it, and drag to any conformer. Staggered and eclipsed ethane, anti and gauche butane.
 - **Move**: pull an atom and watch the rest follow and settle.
 - Show lone pairs, R/S labels at stereocentres and E/Z at double bonds.
+- **Make mirror image** in the menu turns a molecule into its enantiomer: R and S swap. It says when the two are the same molecule, as for *meso*-tartaric acid.
 - Tap the formula for the molar mass, the SMILES and the name of the compound (asked from PubChem).
 
 **Start from something.** 85 examples to search by name (VSEPR shapes, ions, functional groups, stereochemistry, biomolecules, medicines), any molecule in PubChem by name, SMILES or formula, also salts, or a MOL or SDF file, chosen in the menu or dropped on the page. When an SDF file holds several molecules, you choose one from a list, or save them all to *My molecules*. A flat drawing becomes 3D, with the R and S its wedges say.
@@ -120,7 +121,7 @@ python -m http.server 8000
 python tools/run_tests.py
 ```
 
-This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless browser, then the scripts that use the page with a finger (`tools/e2e_build.py`), with a mouse (`tools/e2e_mouse.py`), with the keyboard in the panels (`tools/e2e_panels.py`), at five screen sizes to see that nothing covers anything else (`tools/e2e_layout.py`), with files dropped on the page (`tools/e2e_drop.py`) and as an AI agent through the MCP server (`tools/e2e_agent.py`).
+This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless browser, then the scripts that use the page with a finger (`tools/e2e_build.py`), with a mouse (`tools/e2e_mouse.py`), with the keyboard in the panels (`tools/e2e_panels.py`), at five screen sizes to see that nothing covers anything else (`tools/e2e_layout.py`), with files dropped on the page (`tools/e2e_drop.py`), with mirror images (`tools/e2e_mirror.py`) and as an AI agent through the MCP server (`tools/e2e_agent.py`).
 
 `python tools/check_pubchem.py` needs the network: it asks PubChem to name each of the 85 examples from the SMILES Vesper writes, which checks the SMILES and the stereochemistry in it against a database that knows. It also opens molecules by SMILES and by formula.
 
@@ -133,7 +134,7 @@ This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless 
 | `src/chem.js` | valences, rings, aromaticity, lone pairs, hybridisation, VSEPR shapes |
 | `src/builder.js` | the edits: place, grow, join, change a bond, attach a group, erase |
 | `src/forcefield.js` | the energy and its minimiser |
-| `src/stereo.js` | R/S and E/Z |
+| `src/stereo.js` | R/S and E/Z, and whether a molecule is its own mirror image |
 | `src/formats.js` | MOL, XYZ, SMILES and the link format |
 | `src/pubchem.js` | the requests to PubChem |
 | `tools/mcp_server.py`, `src/agent.js`, `src/agent-tools.json` | the MCP server, its end in the page, and what each tool takes |

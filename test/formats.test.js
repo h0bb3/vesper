@@ -5,7 +5,7 @@ import { perceive, formulaText, missingHydrogens } from '../src/chem.js';
 import { ForceField, KJ } from '../src/forcefield.js';
 import { place, grow, cycleBond, attach, fromCentre, fromDrawing, settle } from '../src/builder.js';
 import { parseMol, records, writeMol, writeSdf, writeXyz, pack, unpack, toSmiles } from '../src/formats.js';
-import { stereoLabels } from '../src/stereo.js';
+import { stereoLabels, isOwnMirror } from '../src/stereo.js';
 import { GROUPS, EXAMPLES } from '../src/library.js';
 import { Z } from '../src/periodic.js';
 import * as V from '../src/vec.js';
@@ -190,6 +190,33 @@ await test('R and S, E and Z of molecules whose labels are known', () => {
   equal(wrong, []);
   // cis and trans rings are told apart by their centres
   equal([labels(example('cis-1,2-Dimethylcyclohexane')), labels(example('trans-1,2-Dimethylcyclohexane'))].sort(), ['RR', 'RS'].sort(), 'dimethylcyclohexanes');
+});
+
+await test('which molecules are their own mirror image', () => {
+  const chiral = ['(R)-2-Butanol', '(S)-2-Butanol', 'L-Alanine', 'D-Alanine', '(R)-Limonene', '(S)-Limonene', '(R)-Carvone', '(S)-Carvone', 'L-Tartaric acid',
+    'trans-1,2-Dimethylcyclohexane', '(S)-Ibuprofen', 'L-Phenylalanine', 'L-Cysteine', 'α-D-Glucose', 'β-D-Glucose', 'Sucrose', 'Cholesterol', 'Vitamin C',
+    'Nicotine', 'Penicillin G', 'Menthol', 'Adrenaline', '(R)-Thalidomide'];
+  const wrong = [];
+  for (const item of EXAMPLES.flatMap((s) => s.items)) if (isOwnMirror(open(item)) === chiral.includes(item.name)) wrong.push(item.name);
+  equal(wrong, []);
+
+  const table = (atoms, bonds) => Molecule.fromJSON({ a: atoms.map(([el, ...p]) => [el, ...p, 0]), b: bonds });
+  // allenes: with two unlike groups at each end there are two hands, though no centre has a label
+  const allene = (a, b, c, d) => table([[6, 0, 0, 0], [6, 0, 0, 1.3], [6, 0, 0, -1.3], [a, 1, 0, 1.9], [b, -1, 0, 1.9], [c, 0, 1, -1.9], [d, 0, -1, -1.9]],
+    [[0, 1, 2], [0, 2, 2], [1, 3, 1], [1, 4, 1], [2, 5, 1], [2, 6, 1]]);
+  equal([allene(9, 1, 9, 1), allene(9, 1, 17, 1), allene(9, 1, 1, 1), allene(9, 9, 17, 1)].map(isOwnMirror), [false, false, true, true], 'allenes');
+  // inositols: the first CIP rule finds no labels in the ring, but the pattern of up and down can have a hand
+  const inositol = (ups) => {
+    const atoms = [], bonds = [];
+    [...ups].forEach((u, k) => {
+      const x = Math.cos(k * Math.PI / 3), y = Math.sin(k * Math.PI / 3), z = u === 'u' ? 1 : -1;
+      atoms.push([6, 1.5 * x, 1.5 * y, 0], [8, 2 * x, 2 * y, 1.2 * z], [1, 2 * x, 2 * y, -z], [1, 2.9 * x, 2.9 * y, 1.3 * z]);
+      bonds.push([4 * k, 4 * ((k + 1) % 6), 1], [4 * k, 4 * k + 1, 1], [4 * k, 4 * k + 2, 1], [4 * k + 1, 4 * k + 3, 1]);
+    });
+    return table(atoms, bonds);
+  };
+  equal([inositol('uuuuuu'), inositol('uuuuud'), inositol('ududud'), inositol('uudddu'), inositol('uudduu'), inositol('uududd')].map(isOwnMirror),
+    [true, true, true, true, true, false], 'cis, myo and others, and chiro');
 });
 
 await test('E and Z of a double bond that was built by hand', () => {

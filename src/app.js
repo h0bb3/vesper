@@ -6,7 +6,7 @@ import * as build from './builder.js';
 import { EL, tableCell } from './periodic.js';
 import { Renderer } from './renderer.js';
 import { Camera, Scene, pick, drawOverlay } from './view.js';
-import { stereoLabels } from './stereo.js';
+import { stereoLabels, isOwnMirror } from './stereo.js';
 import { parseMol, records, writeMol, writeSdf, writeXyz, pack, unpack, toSmiles } from './formats.js';
 import * as V from './vec.js';
 
@@ -34,6 +34,7 @@ const ICON = {
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.2"/>',
   agent: '<rect x="4.5" y="8" width="15" height="11" rx="3"/><path d="M12 8V4.5M2.5 12.5v3M21.5 12.5v3"/><circle cx="12" cy="3.6" r=".9"/><path d="M9.3 12.4v1.6M14.7 12.4v1.6"/>',
   atom: '<circle cx="12" cy="12" r="2.2"/><ellipse cx="12" cy="12" rx="9" ry="4"/><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(120 12 12)"/>',
+  mirror: '<path d="M12 3v3M12 10.5v3M12 18v3"/><path d="M8.5 6.5v11h-6zM15.5 6.5v11h6z"/>',
   bin: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
   table: '<path d="M3 5h4.5v5h9V5H21v14H3z"/><path d="M3 14.5h18M9 10v9M15 10v9"/>',
 };
@@ -973,6 +974,22 @@ function startAgain() {
   setTool('build');
 }
 
+/** Turns the molecule into its mirror image, left for right as it is seen now, so that it keeps its place on the screen. */
+function mirror() {
+  const mol = state.mol, before = stereoLabels(mol), same = isOwnMirror(mol), moving = !!state.relax;
+  if (moving) remember();                             // undo brings back what was seen, not what it was settling from
+  gesture = null;                                     // a finger still holding an atom would pull it back to where it was
+  state.twist = null; state.hover = null;
+  const { right } = camera.axes(), c = mol.centroid();
+  for (const a of mol.atoms) a.p = V.addScaled(a.p, right, -2 * V.dot(V.sub(a.p, c), right));
+  const after = stereoLabels(mol), n = mol.atoms.filter((a) => before.get(a) !== after.get(a)).length;
+  if (same === false || (same == null && n)) state.name = '';      // L-alanine is D-alanine now
+  commit({ relax: moving });
+  const swapped = n ? `${n} stereocentre${n > 1 ? 's' : ''} swapped R ↔ S` : '';
+  if (same) toast(swapped ? `${swapped}, yet it is the same molecule: achiral` : 'Achiral: the mirror image is the same molecule', 5000);
+  else toast(`Mirror image: ${swapped || 'no centre here is labelled R or S'}`, 4000);
+}
+
 const openExample = (m) => open(m.build ? build.fromCentre(m.build[0], m.build[1]) : Molecule.fromJSON(m.data), m.name, { relax: true });
 
 const bare = (file) => file.replace(/\.\w+$/, '');
@@ -1104,6 +1121,7 @@ const sheets = {
       ${item('saved', 'save', 'My molecules', 'kept on this device')}
       </div><h3>This molecule</h3><div class="list">
       ${empty ? '<p>Nothing on the table yet.</p>' : `${item('link', 'link', 'Copy a link to it', 'anyone who opens the link sees this molecule')}
+      ${item('mirror', 'mirror', 'Make mirror image', 'reflects it in 3D: R and S centres swap')}
       ${item('png', 'image', 'Save a picture')}
       ${item('mol', 'down', 'Save as a MOL file', 'opens in Avogadro, ChemDraw, PyMOL and others')}
       ${item('xyz', 'down', 'Save as an XYZ file', 'coordinates for a calculation')}`}
@@ -1122,6 +1140,7 @@ const sheets = {
       else if (act === 'autoH') { saveSetting('autoH', !settings.autoH); b.setAttribute('aria-checked', settings.autoH); }
       else if (act === 'mol') { download(fileName() + '.mol', writeMol(state.mol, state.name || formulaText(state.mol)), 'chemical/x-mdl-molfile'); closeSheet(); }
       else if (act === 'xyz') { download(fileName() + '.xyz', writeXyz(state.mol, state.name || formulaText(state.mol)), 'chemical/x-xyz'); closeSheet(); }
+      else if (act === 'mirror') { closeSheet(); mirror(); }
       else if (act === 'png') { closeSheet(); savePicture(); }
       else if (act === 'link') {
         const url = linkTo(state.mol);
@@ -1387,7 +1406,7 @@ const sheets = {
     const f = formula(mol), d = perceive(mol), ff = new ForceField(mol), total = ff.energy() * KJ, parts = ff.parts;
     const share = Object.entries({ Bonds: [parts.bonds, '#5a48d6'], Angles: [parts.angles, '#e0a030'], Rotations: [parts.torsions, '#2f9e7a'], Contacts: [Math.max(0, parts.contacts), '#c9503c'] });
     const sum = share.reduce((s, [, [v]]) => s + Math.max(0, v), 0) || 1;
-    const smiles = toSmiles(mol), marks = [...stereoLabels(mol).values()];
+    const smiles = toSmiles(mol), marks = [...stereoLabels(mol).values()], centres = marks.some((m) => m === 'R' || m === 'S');
     const html = `<dl class="facts">
       <dt>Formula</dt><dd>${f.parts.map(([s, n]) => s + (n > 1 ? `<sub>${n}</sub>` : '')).join('')}${f.charge ? `<sup>${Math.abs(f.charge) > 1 ? Math.abs(f.charge) : ''}${f.charge > 0 ? '+' : '−'}</sup>` : ''}</dd>
       <dt>Molar mass</dt><dd>${molarMass(mol).toFixed(3)} g/mol</dd>
@@ -1396,7 +1415,7 @@ const sheets = {
       <dt>Stereo</dt><dd>${marks.length ? marks.join(', ') : 'no labelled centres or double bonds'}</dd>
       <dt>SMILES</dt><dd><span id="smiles">${esc(smiles)}</span></dd>
       </dl>
-      <div class="row" style="display:flex;gap:8px;margin:10px 4px"><button class="btn main" data-act="name">Name it with PubChem</button><button class="btn" data-act="copy">Copy SMILES</button></div>
+      <div class="row" style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 4px"><button class="btn main" data-act="name">Name it with PubChem</button><button class="btn" data-act="copy">Copy SMILES</button>${centres ? '<button class="btn" data-act="mirror">Make mirror image</button>' : ''}</div>
       <p id="name-status" role="status"></p>
       <h3>Strain in the model</h3>
       <dl class="facts"><dt>Energy</dt><dd>${total.toFixed(1)} kJ/mol</dd></dl>
@@ -1404,6 +1423,7 @@ const sheets = {
       <div class="legend">${share.map(([k, [v, c]]) => `<span><i style="background:${c}"></i>${k} ${(v * KJ).toFixed(1)}</span>`).join('')}</div>
       <p class="note">From Vesper's own small force field (springs for bonds and angles, a term for each rotation, contacts between atoms; no charges). Good for comparing shapes of the same molecule, such as conformers. Not a quantum calculation.</p>`;
     openSheet(state.name || 'This molecule', html, async (act) => {
+      if (act === 'mirror') { closeSheet(); mirror(); }
       if (act === 'copy') { try { await navigator.clipboard.writeText(smiles); toast('SMILES copied'); } catch (e) { toast('Select the SMILES above and copy it'); } }
       if (act === 'name') {
         const status = $('#name-status');

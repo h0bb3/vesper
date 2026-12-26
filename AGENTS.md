@@ -59,3 +59,8 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 - The word shown while a file is held over the page (`#drop`) goes 1.5 s after the last `dragover`, whatever else the browser says: during a drag the page gets no key presses, and `dragleave` cannot be relied on in every browser. `tools/e2e_drop.py` lets Chrome do the dragging (`Input.dispatchDragEvent`). A file that the page does not take opens in a new tab in front of Vesper, which stays at its address: the test looks for that tab. Chrome's `dragCancel` there tells the page nothing: the test drags out of the window instead.
 - A file is a drawing when all atoms have the same z, unless Vesper wrote it (the program name in the second line). Otherwise a planar shape from *My molecules* would get hydrogens when it is opened again: a methyl radical came back as methane.
 - PubChem reads "SO4-2" as another formula, but "O4S-2" as sulfate: `fromFormula` sends Hill order.
+
+## Mirror image
+
+- `mirror` in `src/app.js` reflects left for right as the molecule is seen on the screen, through its centroid, not along the x of its coordinates: every mirror plane gives the same enantiomer, and this one leaves a long molecule lying as it lay.
+- A meso compound swaps its R and S and is still the same molecule. So the name goes only when `isOwnMirror` in `src/stereo.js` says that the molecule is another one. It does not go by the labels: chiro-inositol and allenes are chiral without any.
