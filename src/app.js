@@ -295,8 +295,11 @@ function travel(to) {
   redraw();
 }
 
+let filesAsked = 0;                                   // goes up at each choice of a file, a molecule or a panel: a file still being read then opens no more
+
 /** Puts a whole new molecule on the table (an example, a file, a link). */
 function open(mol, name, { relax = false } = {}) {
+  filesAsked++;
   if (state.welcome) { state.welcome = false; state.room = 0; store.set('seen', true); }      // the welcome speaks of methane
   state.mol.assign(mol);
   state.name = name || '';
@@ -885,6 +888,7 @@ function stepFocus(back) {
 }
 
 function openSheet(title, html, onAction) {
+  filesAsked++;
   if ($('#sheet').hidden) opener = document.activeElement;
   connecting = false; savedSheet = null;
   $('#sheet').style.height = '';                     // My molecules sets it while its list is filtered
@@ -1407,11 +1411,12 @@ const sheets = {
         try {
           const { identify } = await import('./pubchem.js');
           const found = await identify(smiles);
+          if (toSmiles(state.mol) !== smiles) return;      // another molecule has come up meanwhile
           if (!found) status.textContent = 'PubChem does not have this structure. It may still be a real compound, or one nobody has made.';
           else {
             status.innerHTML = `<b>${esc(found.name)}</b>${found.iupac ? `<br>IUPAC name: ${esc(found.iupac)}` : ''}<br><a href="https://pubchem.ncbi.nlm.nih.gov/compound/${found.cid}" target="_blank" rel="noopener">Its page on PubChem</a>`;
             state.name = found.name; remember(); refresh();
-            $('#sheet-title').textContent = found.name;
+            if (status.isConnected) $('#sheet-title').textContent = found.name;
           }
         } catch (e) { status.textContent = e.message; }
       }
@@ -1472,7 +1477,7 @@ const sheets = {
       <p>The shapes come from rules and a simple force field, not from quantum chemistry. Bond lengths are usually within a few hundredths of an ångström and conformer energies within a few kJ/mol for ordinary organic molecules; hydrogen bonds and charges between atoms are not in the model. R and S use the first CIP rule only, which covers nearly every textbook case; where it does not decide, no label is shown.</p>
       <h3>Privacy and source</h3>
       <p>Your molecules stay in your browser. Only when you ask for a name or look a molecule up is that sent to <a href="https://pubchem.ncbi.nlm.nih.gov/" target="_blank" rel="noopener">PubChem</a>. An AI agent you connect sees the molecule and My molecules, may look things up in PubChem, and is reached through vibedit.app, which keeps nothing. Visits are counted without cookies (GoatCounter). Vesper is free and open source (MIT): <a href="https://github.com/h0bb3/vesper" target="_blank" rel="noopener">github.com/h0bb3/vesper</a>. Element data and example structures are from PubChem.</p>
-      <p class="note">Shortcuts on a keyboard: <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo, <kbd>Esc</kbd> close or deselect.</p>`, null);
+      <p class="note">Shortcuts on a keyboard: <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo, <kbd>Esc</kbd> close or deselect. A MOL or SDF file can also be dropped on the page.</p>`, null);
   },
 };
 
@@ -1544,18 +1549,63 @@ function savePicture() {
   picture().toBlob((blob) => download(fileName() + '.png', blob), 'image/png');
 }
 
-$('#file').addEventListener('change', async (e) => {
-  const file = e.target.files[0];
-  e.target.value = '';
-  if (!file) return;
+/** Opens a file the user chose or dropped: its molecule, or the choice when it holds several. */
+async function openFile(file) {
+  const mine = ++filesAsked;
+  $('#toast').classList.remove('on');                 // what was wrong with the file before
+  let text;
+  try { text = await file.text(); } catch (e) { text = null; }      // a folder, or a file that is gone
+  if (mine !== filesAsked) return;
   try {
-    const text = await file.text(), list = records(text);
-    if (list.length > 1) sheets.records(list, file.name);
-    else openRecord(list[0] || { text }, bare(file.name));
+    if (text == null) throw new Error('That could not be read as a file');
+    const list = records(text);
+    if (list.length > 1) { sheets.records(list, file.name); return; }
+    closeSheet();
+    openRecord(list[0] || { text }, bare(file.name));
   } catch (err) {
+    closeSheet();                                     // it would cover the words
     toast(err.message, 4000);
   }
+}
+
+$('#file').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (file) openFile(file);
 });
+
+// ---- a file dropped on the page. Without this the browser would show the file itself, in a new tab or in place of Vesper.
+
+let dropTimer = 0;
+function showDrop(on) {
+  clearTimeout(dropTimer);
+  $('#drop').hidden = !on;
+  // dragover comes several times a second for as long as a file is held over the page. When it stops the file is
+  // gone, also where the browser forgot to say so.
+  if (on) dropTimer = setTimeout(showDrop, 1500, false);
+}
+const holdsFiles = (e) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+for (const type of ['dragenter', 'dragover']) {
+  window.addEventListener(type, (e) => {
+    if (!holdsFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    showDrop(true);
+  });
+}
+window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) showDrop(false); });      // else only on to another element
+window.addEventListener('drop', (e) => {
+  showDrop(false);
+  if (!holdsFiles(e)) return;
+  e.preventDefault();
+  const files = e.dataTransfer.files;
+  if (files.length === 1) { openFile(files[0]); return; }
+  filesAsked++;
+  closeSheet();
+  toast(files.length ? 'Drop one file at a time' : 'That could not be read as a file', 4000);
+});
+window.addEventListener('blur', () => showDrop(false));
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') showDrop(false); }, true);
 
 for (const b of document.querySelectorAll('#tools button')) b.querySelector('i').innerHTML = icon(b.dataset.tool);
 for (const id of ['undo', 'redo', 'menu', 'tidy', 'fit', 'look']) $('#' + id).innerHTML = icon(id);
