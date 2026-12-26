@@ -105,7 +105,8 @@ function layout() {
   camera.w = w; camera.h = h;
   state.room = 0;
   state.insetTo = null;
-  camera.inset = { top: $('#top').offsetHeight + 6, ...freeRoom() };
+  camera.inset.top = $('#top').offsetHeight + 6;
+  Object.assign(camera.inset, freeRoom());
   drawCurve();
   redraw();
 }
@@ -117,10 +118,11 @@ function freeRoom() {
   const beside = !card.hidden && getComputedStyle(card).position === 'fixed';      // on a low, wide screen (style.css)
   const tops = [...(beside ? [] : [card]), $('#scale'), $('#hint'), $('#strip'), $('#tools')].map((e) => e.getBoundingClientRect()).filter((r) => r.height).map((r) => r.top);
   state.room = Math.max(state.room, h - Math.min(...tops) + 6);
+  const bottom = Math.min(state.room, h * 0.72), side = w - $('#side').getBoundingClientRect().left + 6;
   return {
-    bottom: Math.min(state.room, h * 0.72),
+    bottom,
     left: beside ? card.getBoundingClientRect().right + 6 : 0,
-    right: beside ? w - $('#side').getBoundingClientRect().left + 6 : 0,
+    right: beside || (settings.surface && w - 2 * side < h - bottom - camera.inset.top) ? side : 0,      // the surface would reach in under the buttons on a narrow screen
   };
 }
 
@@ -268,7 +270,7 @@ function keepInView(all = false) {
     const s = camera.project(p), far = s && Math.max(edge, r * s.scale);
     return !s || s.x < i.left + far || s.x > camera.w - i.right - far || s.y < i.top + far || s.y > camera.h - i.bottom - far;
   });
-  if (all || out) flyTo({ target: state.centre.slice(), dist: all ? need : Math.max(need, camera.dist) });
+  if (all || out) flyTo({ target: state.centre.slice(), q: state.fly?.to.q, dist: all ? need : Math.max(need, camera.dist) });      // a turn under way goes on
 }
 
 // ---- settling the shape
@@ -402,7 +404,7 @@ function refresh() {
     if (held) twin(held)?.focus({ preventScroll: true });
   } else strip.innerHTML = '';
   $('#hint').textContent = hintText();
-  $('#scale').hidden = !settings.surface || !mol.atoms.length;
+  $('#scale').hidden = !settings.surface || !mol.atoms.length || state.welcome;      // the welcome needs the room
   for (const b of document.querySelectorAll('#groups [data-group]')) {      // the open panel, when undo puts the marking out behind it
     const on = litGroup()?.name === b.dataset.group;
     b.classList.toggle('on', on);

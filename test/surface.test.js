@@ -41,9 +41,11 @@ await test('surface: closed, with its front outwards', () => {
 await test('surface: outside every atom at its van der Waals radius, and near it', () => {
   for (const name of ['Water', 'Aspirin', 'Cholesterol', 'Sulfur hexafluoride']) for (const moving of [false, true]) {
     const m = example(name);
-    for (const { p } of corners(surface(m, { moving }))) {
+    const s = surface(m, { moving }), list = corners(s).map((c) => c.p);
+    for (let i = 0; i < s.index.length; i += 3) list.push([0, 1, 2].map((k) => (list[s.index[i]][k] + list[s.index[i + 1]][k] + list[s.index[i + 2]][k]) / 3));      // the middles of the triangles too
+    for (const p of list) {
       const gap = Math.min(...m.atoms.map((a) => V.dist(a.p, p) - EL[a.el].vdw));
-      ok(gap > 0.1 && gap < 1, `${name}${moving ? ', moving' : ''}: ${gap.toFixed(2)} Å from the nearest atom`);
+      ok(gap > 0.05 && gap < 1, `${name}${moving ? ', moving' : ''}: ${gap.toFixed(2)} Å from the nearest atom`);
     }
   }
 });
@@ -93,7 +95,15 @@ await test('surface: a large molecule, and one in pieces far apart, get a coarse
   m.addAtom(8, [150, 150, 150]);
   const s = surface(m);
   ok(s.data.length / CORNER < 40000, `${s.data.length / CORNER} corners`);
-  ok(corners(s).some((c) => V.dist(c.p, [150, 150, 150]) < 3), 'the far piece has its own');
+  const far = corners(s).filter((c) => V.dist(c.p, [150, 150, 150]) < 3);
+  ok(far.length > 50 && far.every((c) => Math.abs(V.dist(c.p, [150, 150, 150]) - surfaceRadius(8)) < 0.02), `the far piece has a whole ball of its own: ${far.length}`);
+});
+
+await test('surface: charges far away, which are taken together, give the potential they should', () => {
+  const m = example('Cholesterol'), { charges } = polarity(m);
+  let off = 0;
+  for (const { p, v } of corners(surface(m))) off = Math.max(off, Math.abs(v - Math.tanh(m.atoms.reduce((s, a, i) => s + charges[i] / V.dist(p, a.p), 0) / 0.075 * 0.973)));
+  ok(off < 0.02, `off by ${off}`);
 });
 
 await test('surface: made anew only when an atom has moved or changed', () => {

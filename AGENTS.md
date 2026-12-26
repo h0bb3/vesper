@@ -4,7 +4,7 @@ Vesper is a static page: no build step, no dependencies, no Node. The tools are 
 
 ## Publishing
 
-This is Tobias' own project. The agent that does the work takes it all the way: test, merge to `main`, push. GitHub Pages publishes `main` at <https://h0bb3.github.io/vesper/>. `python tools/check_live.py` checks the published page.
+This is Tobias' own project. The agent that does the work takes it all the way: test, merge to `main`, push. GitHub Pages publishes `main` at <https://h0bb3.github.io/vesper/>. `python tools/check_live.py` checks the published page. It takes names of parts (`check_live.py surface groups`), so they can run at the same time, three or so at once.
 
 ## Tests
 
@@ -71,12 +71,12 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 
 ## Electrostatic surface
 
-- `surface` in `src/surface.js` sums one Gaussian per atom (van der Waals radius + 0.2 Å) on a grid, takes the level surface ("surface nets", no table needed) and moves each corner onto the true level with Newton steps, so the grid does not show and may be coarse. The sum is at least 1 inside every atom's own radius, so the surface never cuts a space-filling atom.
+- `surface` in `src/surface.js` sums one Gaussian per atom (van der Waals radius + 0.2 Å) on a grid, takes the level surface ("surface nets", no table needed) and moves each corner onto the true level with Newton steps, so the grid does not show and may be coarse. The sum is at least 1 inside every atom's own radius, and `spacing` stays small enough that the flat triangles do not cut a space-filling atom either. The grid is kept in small blocks around the atoms: one box around everything got too coarse for pieces far apart. Where two folds meet in one cell the corner is shared and an edge can have four triangles: closed still, and not to be seen.
 - The potential uses `charges` from `polarity`. The colour scale (`FULL`) is fixed, not fitted to each molecule: fitted, methane would look as polar as water. `tanh` lets ions run to the end of the scale instead of needing another one.
 - Hydrogens on carbon that are hidden still count: the surface belongs to the molecule, not to what is drawn of it.
-- `Skin` makes it anew when an atom has moved or `version` has changed, coarser while something moves. One that takes over 8 ms may lag behind the atoms, and `late` makes the page draw again.
+- `Skin` makes it anew when an atom has moved or `version` has changed, coarser while something moves. The charges far from a block are taken together (`chargesFrom`). One that takes over 8 ms may lag behind the atoms, and `late` makes the page draw again.
 - Only the layer nearest to the eye is painted (a depth pass first), so nothing is sorted. It is drawn last: lone pairs, glow and the hidden part of the arrow lie inside it. A ghost atom dragged out in front of it gets a little of its colour.
-- The scale (`#scale`) stands in the dock above the card, so `freeRoom` keeps the molecule clear of it. Its colours are written twice: in `style.css` and as `POTENTIAL` in `src/renderer.js`.
+- The scale (`#scale`) stands in the dock above the card, so `freeRoom` keeps the molecule clear of it. On a narrow screen `freeRoom` also keeps the surface out from under the side buttons, whose fourth (Connect) is hidden on localhost: tests name a relay with `?bridge=`. Its colours are written twice: in `style.css` and as `POTENTIAL` in `src/renderer.js`.
 
 ## Functional groups
 

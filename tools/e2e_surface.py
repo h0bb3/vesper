@@ -12,9 +12,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
 from browser import Browser  # noqa: E402
 from e2e_layout import WRONG, press_bond  # noqa: E402
-from e2e_mirror import PANEL_UP, first_visit  # noqa: E402
+from e2e_mirror import PANEL_UP  # noqa: E402
+from e2e_layout import first_visit  # noqa: E402      with Connect among the buttons
 
-SIZES = [((1440, 900), False), ((390, 844), True), ((844, 390), True)]
+SIZES = [((1440, 900), False), ((390, 844), True), ((375, 667), True), ((844, 390), True)]
 # the colours that WebGL draws on the surface straight out from the atoms that `which` picks, away from the middle of the molecule: how
 # much more red than blue on average. Read in the frame that draws them: they are not kept
 TINT = '''new Promise((done) => { vesper.redraw(); requestAnimationFrame(() => {
@@ -22,9 +23,14 @@ TINT = '''new Promise((done) => { vesper.redraw(); requestAnimationFrame(() => {
   const cv = document.createElement("canvas"); cv.width = gl.width; cv.height = gl.height; const x = cv.getContext("2d"); x.drawImage(gl, 0, 0);
   done(m.atoms.filter(WHICH).map((a) => { const s = v.camera.project(a.p), l = Math.hypot(s.x - c.x, s.y - c.y) || 1, far = 1.1 * s.scale;
     const d = x.getImageData((s.x + (s.x - c.x) / l * far) * k, (s.y + (s.y - c.y) / l * far) * k, 1, 1).data; return d[0] - d[2]; })); }); })'''
-# how many corners of the surface are outside the free part of the screen
-OUTSIDE = '''(() => { const v = vesper, d = v.scene.skin.data, i = v.camera.inset; let n = 0;
-  for (let j = 0; j < d.length; j += 7) { const s = v.camera.project([d[j], d[j + 1], d[j + 2]]); if (s.x < i.left || s.x > innerWidth - i.right || s.y < i.top || s.y > innerHeight - i.bottom) n++; } return n; })()'''
+# how many corners of the surface are outside the free part of the screen, or under the buttons at the side
+OUTSIDE = '''(() => { const v = vesper, d = v.scene.skin.data, i = v.camera.inset, b = document.querySelector("#side").getBoundingClientRect(); let n = 0;
+  for (let j = 0; j < d.length; j += 7) { const s = v.camera.project([d[j], d[j + 1], d[j + 2]]); if (s.x < i.left || s.x > innerWidth - i.right || s.y < i.top || s.y > innerHeight - i.bottom || (s.x > b.left && s.y < b.bottom)) n++; } return n; })()'''
+# what is drawn in the middle of each atom that nothing hides: [element, red, green, blue]
+MIDDLES = '''new Promise((done) => { vesper.redraw(); requestAnimationFrame(() => { const v = vesper, gl = document.querySelector("#gl"), k = gl.width / innerWidth;
+  const cv = document.createElement("canvas"); cv.width = gl.width; cv.height = gl.height; const x = cv.getContext("2d"); x.drawImage(gl, 0, 0);
+  done(v.state.mol.atoms.filter((a) => { const s = v.camera.project(a.p), h = v.pick(v.camera, v.scene, s.x, s.y, 1); return h && h.atom === a; })
+    .map((a) => { const s = v.camera.project(a.p); return [a.el, ...x.getImageData(s.x * k, s.y * k, 1, 1).data.slice(0, 3)]; })); }); })'''
 # does the surface lie where the atoms are now? The least and the most distance from its corners to the nearest atom's van der Waals ball
 FITS = '''Promise.all([import("./src/periodic.js")]).then(([{ EL }]) => { const v = vesper, d = v.scene.skin.data; let lo = 9, hi = -9;
   for (let j = 0; j < d.length; j += 7) { const gap = Math.min(...v.state.mol.atoms.map((a) => Math.hypot(d[j] - a.p[0], d[j + 1] - a.p[1], d[j + 2] - a.p[2]) - EL[a.el].vdw)); lo = Math.min(lo, gap); hi = Math.max(hi, gap); }
@@ -74,17 +80,20 @@ def use(p, press, check, shot):
                 check(f'{theme}, {name}: blue at the hydrogens', min(tint(blue)), lambda x: x < -20)
     look('[data-value=light]')
 
-    # the atoms inside are seen through it: the middle of the oxygen is still a strong red, that of a carbon still dark
+    # the atoms inside are seen through it, though it changes their colour: an oxygen is still red, and a carbon darker than a hydrogen
     example('Aspirin')
     for style in ('stick', 'fill', 'ball'):
         look(f'[data-value={style}]')
         shot(style)
         check(f'{style}: the surface is around the atoms', [p.js(FITS), p.js(OUTSIDE)], [True, 0])
-    seen = p.js('''new Promise((done) => { vesper.redraw(); requestAnimationFrame(() => { const v = vesper, gl = document.querySelector("#gl"), k = gl.width / innerWidth;
-        const cv = document.createElement("canvas"); cv.width = gl.width; cv.height = gl.height; const x = cv.getContext("2d"); x.drawImage(gl, 0, 0);
-        done(v.state.mol.atoms.filter((a) => { const s = v.camera.project(a.p), h = v.pick(v.camera, v.scene, s.x, s.y, 1); return a.el === 6 && h && h.atom === a; })
-          .map((a) => { const s = v.camera.project(a.p), d = x.getImageData(s.x * k, s.y * k, 1, 1).data; return d[1]; })); }); })''')
-    check('the carbons are seen through it', [len(seen) > 3, max(seen)], lambda g: g[0] and g[1] < 215)
+        with_it = p.js(MIDDLES)
+        p.js('vesper.settings.surface = false')
+        without = p.js(MIDDLES)
+        p.js('vesper.settings.surface = true')
+        of = lambda el: [c[1:] for c in with_it if c[0] == el]
+        mean = lambda list_: sum(sum(c) for c in list_) / 3 / max(1, len(list_))
+        check(f'{style}: the atoms are seen through it', [min(c[0] - c[2] for c in of(8)), mean(of(1)) - mean(of(6))], lambda g: g[0] > 40 and g[1] > 25)
+        check(f'{style}: and it is seen in front of them', sum(abs(a - b) for c, d in zip(with_it, without) for a, b in zip(c, d)) / len(with_it), lambda x: x > 40)
 
     # it follows what happens to the molecule
     example('Butane')
@@ -102,12 +111,13 @@ def use(p, press, check, shot):
     p.js('vesper.setTool("build")')
     example('Methane')
     before = corners()
-    p.js('{ const m = vesper.state.mol; vesper.build.transmute(m, m.atoms[1], 8); document.querySelector("#tidy").click(); }')
+    press('#strip [data-el="8"]')
+    press(*p.js('''(() => { const v = vesper; for (const a of v.state.mol.atoms.filter((a) => a.el === 1)) { const s = v.camera.project(a.p), h = v.pick(v.camera, v.scene, s.x, s.y, 2); if (h && h.atom === a) return [s.x, s.y]; } })()'''))
     rest()
-    check('it follows an edit, and is fine again at rest', [p.js(FITS), corners() > before, p.js('Math.min(...vesper.scene.skin.data.filter((x, i) => i % 7 === 6))')], lambda g: g[0] and g[1] and g[2] < -0.5)
+    check('it follows an edit, and is fine again at rest', [p.js('vesper.formulaText(vesper.state.mol)') == 'CH₄O' and p.js(FITS), corners() > before, p.js('Math.min(...vesper.scene.skin.data.filter((x, i) => i % 7 === 6))')], lambda g: g[0] and g[1] and g[2] < -0.5)
     press('#undo')
     rest()
-    check('and undo', p.js(FITS))
+    check('and undo', [p.js('vesper.formulaText(vesper.state.mol)'), p.js(FITS)], ['CH₄', True])
     p.js('vesper.setTool("move")')
     rest()
     x, y = p.js('(() => { const v = vesper, a = v.state.mol.atoms.find((a) => a.el === 1), s = v.camera.project(a.p); return [s.x, s.y]; })()')
@@ -149,7 +159,7 @@ def run(size, touch, visit=first_visit, shots=None):
 
 def run_all(**more):
     failed = []
-    with ThreadPoolExecutor(3) as pool:
+    with ThreadPoolExecutor(4) as pool:
         for lines, bad in pool.map(lambda s: run(*s, **more), SIZES):
             print('\n'.join(lines), flush=True)
             failed += bad
