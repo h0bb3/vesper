@@ -130,7 +130,7 @@ def run(shots, size, touch):
         p.key('Enter')
         on('#sheet [data-act=examples]')
         examples()
-        check('all 85 are there', [len(shown()), heads()], [85, 6])
+        check('all 90 are there', [len(shown()), heads()], [90, 7])
         p.wait('document.querySelector("#sheet").getAnimations().every((a) => a.playState === "finished")')      # it slides in
         height = p.rect('#sheet')
         on('#sheet input')
@@ -140,7 +140,7 @@ def run(shots, size, touch):
         shot('caff')
         for _ in range(4):
             p.key('Backspace')
-        check('an empty field shows all groups again', [len(shown()), heads(), p.js('document.querySelector("#filter-status").textContent')], [85, 6, ''])
+        check('an empty field shows all groups again', [len(shown()), heads(), p.js('document.querySelector("#filter-status").textContent')], [90, 7, ''])
         p.type('butanol 2')
         check('words in any order', shown(), ['(R)-2-Butanol', '(S)-2-Butanol'])
         p.key('Enter')

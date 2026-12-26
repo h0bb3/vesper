@@ -20,7 +20,7 @@
   {
     "name": "get_molecule",
     "title": "Read the molecule",
-    "description": "What is on the table now, also after the user has built by hand: name, formula, molar mass (g/mol), SMILES, rings, functional groups (functional_groups: each one found, with its name and the indices of its atoms), strain energy in Vesper's force field, whether it is polar (dipole_direction points from δ+ to δ−, estimated from electronegativities, formal charges and shape), and every atom. Each atom has its index (used by edit_molecule, measure and twist_bond), position in ångström, formal charge, hybridisation, VSEPR shape, lone pairs, R/S label and bonds. Hydrogens are listed by index on the atom that carries them.",
+    "description": "What is on the table now, also after the user has built by hand: name, formula, molar mass (g/mol), SMILES, rings, functional groups (functional_groups: each one found, with its name and the indices of its atoms), strain energy in Vesper's force field, whether it is polar (dipole_direction points from δ+ to δ−, estimated from electronegativities, formal charges and shape), hydrogen bonding (hydrogen_bonding: how many donors, which are H on N, O or F, and acceptors, which are N, O and F with a free lone pair, and the hydrogen bonds of the present shape by atom index, with the distance from H to acceptor; they are read from the geometry and are not in the force field), and every atom. Each atom has its index (used by edit_molecule, measure and twist_bond), position in ångström, formal charge, hybridisation, VSEPR shape, lone pairs, R/S label and bonds. Hydrogens are listed by index on the atom that carries them.",
     "inputSchema": { "type": "object", "properties": {} }
   },
   {
@@ -90,6 +90,7 @@
         "lone_pairs": { "type": "boolean" },
         "polarity": { "type": "boolean", "description": "δ+ and δ− on atoms in polar bonds, and an arrow for the dipole of a polar molecule, from its positive side to its negative" },
         "surface": { "type": "boolean", "description": "The electrostatic potential on a see-through surface around the molecule: red where it is negative, white near zero, blue where it is positive. Estimated from the same charges as the dipole, with one scale of colours for all molecules" },
+        "hbonds": { "type": "boolean", "description": "Hydrogen bonds as dashed lines from an H on N, O or F to an N, O or F close by, within a molecule or between two. Told from the shape alone: many shapes have none" },
         "stereo": { "type": "boolean", "description": "R, S, E and Z labels" },
         "hydrogens": { "type": "boolean", "description": "Show the hydrogens on carbon" },
         "theme": { "type": "string", "enum": ["auto", "light", "dark"] },

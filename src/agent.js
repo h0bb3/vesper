@@ -2,7 +2,7 @@
 // when the molecule has come to rest. What each one takes is written in agent-tools.json. They come over the relay
 // (bridge.js), or from the MCP server on this computer (tools/mcp_server.py).
 import { Molecule, neighbours, other } from './molecule.js';
-import { perceive, formulaText, functionalGroups, molarMass, polarity, polarityWords } from './chem.js';
+import { perceive, formulaText, functionalGroups, hBondCounts, hydrogenBonds, molarMass, polarity, polarityWords } from './chem.js';
 import { ForceField, KJ } from './forcefield.js';
 import * as build from './builder.js';
 import { EL } from './periodic.js';
@@ -37,7 +37,7 @@ export function createAgent(app, tools) {
   function describe() {
     const mol = state.mol;
     if (!mol.atoms.length) return { empty: true, atoms: [] };
-    const d = perceive(mol), marks = stereoLabels(mol), energy = new ForceField(mol).energy() * KJ, polar = polarityWords(mol);
+    const d = perceive(mol), marks = stereoLabels(mol), energy = new ForceField(mol).energy() * KJ, polar = polarityWords(mol), hb = hBondCounts(mol);
     const carried = (a) => a.el === 1 && !a.q && a.bonds.length === 1 && other(a.bonds[0], a).el !== 1;
     return {
       name: state.name || undefined,
@@ -50,6 +50,10 @@ export function createAgent(app, tools) {
       functional_groups: functionalGroups(mol).map((g) => ({ name: g.name, atoms: g.atoms.map((a) => a.i) })),
       strain_energy_kj_mol: round(energy, 1),
       polarity: { is: polar.title, why: polar.why, dipole_direction: polarity(mol).dir?.map((x) => round(x, 3)) },
+      hydrogen_bonding: {
+        donors: hb.donors, acceptors: hb.acceptors,
+        bonds: hydrogenBonds(mol).map((b) => ({ donor: b.d.i, hydrogen: b.h.i, acceptor: b.a.i, distance: round(b.length, 3) })),
+      },
       atoms: mol.atoms.filter((a) => !carried(a)).map((a) => {
         const at = d.atom[a.i], hs = neighbours(a).filter(carried).map((h) => h.i);
         return {
@@ -193,7 +197,7 @@ export function createAgent(app, tools) {
       app.refresh(); app.redraw();
       const elements = s.map((a) => EL[a.el].sym).join('–');
       if (s.length === 1) return describe().atoms.find((a) => a.i === s[0].i) || { i: s[0].i, element: elements, position: p[0].map((x) => round(x, 3)), bonds: [{ to: neighbours(s[0])[0].i, order: 1 }] };
-      if (s.length === 2) return { atoms: elements, distance: round(V.dist(...p), 3), bond_order: state.mol.bondBetween(...s)?.order ?? 0 };
+      if (s.length === 2) return { atoms: elements, distance: round(V.dist(...p), 3), bond_order: state.mol.bondBetween(...s)?.order ?? 0, hydrogen_bond: hydrogenBonds(state.mol).some(({ h, a }) => s.includes(h) && s.includes(a)) || undefined };
       if (s.length === 3) return { atoms: elements, angle: round(V.angle(...p) * DEG, 1) };
       return { atoms: elements, dihedral: round(V.dihedral(...p) * DEG, 1) };
     },
@@ -220,7 +224,7 @@ export function createAgent(app, tools) {
     },
 
     async set_view(a) {
-      const names = { style: 'style', labels: 'labels', lone_pairs: 'pairs', polarity: 'polarity', surface: 'surface', stereo: 'stereo', hydrogens: 'hydrogens', theme: 'theme' };
+      const names = { style: 'style', labels: 'labels', lone_pairs: 'pairs', polarity: 'polarity', surface: 'surface', hbonds: 'hbonds', stereo: 'stereo', hydrogens: 'hydrogens', theme: 'theme' };
       for (const [k, key] of Object.entries(names)) if (a[k] != null) app.saveSetting(key, a[k]);
       if (a.polarity || a.surface) await rest();          // the view may move to show the arrow or the surface: zoom and turn go on from there
       if (a.reset || a.turn || a.zoom) {

@@ -27,12 +27,13 @@ Vesper keeps the chemistry straight while you do: hydrogens fill the open valenc
 - Show lone pairs, R/S labels at stereocentres and E/Z at double bonds.
 - **Polarity and dipole** (the eye at the side) puts δ+ and δ− on atoms in polar bonds and an arrow through a polar molecule, from its positive side to its negative: water has one, carbon dioxide does not. Twist 1,2-dichloroethane from anti to gauche and the arrow appears.
 - **Electrostatic surface** (the eye at the side) wraps the molecule in a see-through surface, red where it is negative and blue where it is positive: red over the oxygen of water and the flat side of benzene, blue at the hydrogen of an O–H.
+- **Hydrogen bonds** (the eye at the side) are drawn as dashed lines, within a molecule and between two, and go and come as you twist and move: three hold guanine and cytosine together, two adenine and thymine, one bends salicylic acid's OH to its acid. Tap the formula for the number of donors and acceptors.
 - **Make mirror image** in the menu turns a molecule into its enantiomer: R and S swap. It says when the two are the same molecule, as for *meso*-tartaric acid.
 - **Functional groups**: tap the formula to see which ones a molecule has, then tap one to light up its atoms and bonds in 3D: the acid, the ester and the ring of aspirin.
 - **2D skeletal formula**: the same panel draws the molecule as in a textbook, with wedges and hashes at the stereocentres of the shape you built. **Save 2D SVG** keeps the drawing, on white and sharp at any size.
 - Tap the formula also for the molar mass, whether the molecule is polar and why, the SMILES and the name of the compound (asked from PubChem).
 
-**Start from something.** 85 examples to search by name (VSEPR shapes, ions, functional groups, stereochemistry, biomolecules, medicines), any molecule in PubChem by name, SMILES or formula, also salts, or a MOL or SDF file, chosen in the menu or dropped on the page. When an SDF file holds several molecules, you choose one from a list, or save them all to *My molecules*. A flat drawing becomes 3D, with the R and S its wedges say.
+**Start from something.** 90 examples to search by name (VSEPR shapes, ions, functional groups, stereochemistry, hydrogen bonds, biomolecules, medicines), any molecule in PubChem by name, SMILES or formula, also salts, or a MOL or SDF file, chosen in the menu or dropped on the page. When an SDF file holds several molecules, you choose one from a list, or save them all to *My molecules*. A flat drawing becomes 3D, with the R and S its wedges say.
 
 **Keep and share.** A link that holds the whole molecule, a picture, a 2D formula as SVG, a MOL or XYZ file, or a list kept in the browser, which can be searched by name or formula, saved as one SDF file and opened on another device. Once opened, Vesper also works without a connection and can be installed as an app.
 
@@ -58,10 +59,10 @@ What an agent can do:
 | Tool | What it does |
 | --- | --- |
 | `load_molecule` | opens a molecule by name, SMILES, formula, PubChem number, the text of a MOL or SDF file (`record` picks one of several), Vesper link, or from *My molecules* |
-| `get_molecule` | reads out formula, molar mass, SMILES, rings, functional groups, strain energy, polarity, and each atom's position, shape, hybridisation, lone pairs, charge and R/S |
+| `get_molecule` | reads out formula, molar mass, SMILES, rings, functional groups, strain energy, polarity, hydrogen bonds with donors and acceptors, and each atom's position, shape, hybridisation, lone pairs, charge and R/S |
 | `edit_molecule` | adds, changes, joins and removes atoms, bonds, groups and charges |
 | `measure`, `twist_bond` | distances, angles and dihedrals; conformers and the energy of a full turn |
-| `set_view`, `take_picture` | style, labels, lone pairs, polarity, the electrostatic surface, light or dark, turning and zooming; a PNG |
+| `set_view`, `take_picture` | style, labels, lone pairs, polarity, the electrostatic surface, hydrogen bonds, light or dark, turning and zooming; a PNG |
 | `export_molecule` | MOL, XYZ, SMILES, the 2D formula as SVG, or a link |
 | `identify_molecule`, `list_examples`, `saved_molecules`, `undo`, `redo` | the name from PubChem, the examples and groups, *My molecules*, and back and forth |
 
@@ -107,6 +108,7 @@ The shapes come from rules and a simple force field, not from quantum chemistry.
 What it leaves out:
 
 - There are no charges between atoms and no hydrogen bonds in the force field. Use the energies to compare shapes of one molecule, such as conformers, and not for anything else.
+- The dashed lines of hydrogen bonds are read from the shape: an H on N, O or F and another N, O or F with a free lone pair, at most 2.6 Å from each other, with the two heavy atoms at most 3.5 Å apart and at least 120° at the H. Nothing in the force field pulls them together, so once settled they are 0.2 to 0.5 Å longer than measured ones, and Vesper does not find a shape held by one by itself. A lone pair shared with a π bond (the N of an amide or aniline) does not count as free. F is counted, though F bound to carbon hardly accepts any. Donors are counted per hydrogen: water has two.
 - The distortions of molecules with five to seven electron domains (SF₄, ClF₃, BrF₅) are taken from measured shapes, not predicted.
 - The dipole is the sum of the bonds' pulls (Pauling electronegativities, along the bonds as they lie), the formal charges, and what nitrogen and oxygen give away of a lone pair shared with a π bond (which is why the arrow of aniline points to the ring). It tells polar from nonpolar and which way, not how strongly, so no number is given and the arrow's length means nothing. In a large molecule with many polar groups, such as caffeine, the direction is a rough guess too. Other lone pairs are not counted, nor charge that moves within a hydrocarbon: phosphine (PH₃) and azulene come out nonpolar though they have small dipoles.
 - The electrostatic surface shows the sum of charge over distance from those same estimated charges, one point charge at each atom, a little outside the van der Waals radii. The colours mean the same in every molecule, so two can be compared, but no number is given. What point charges at the atoms cannot show is missing, such as the positive tip of the iodine or bromine in a halogen bond.
@@ -129,9 +131,9 @@ python -m http.server 8000
 python tools/run_tests.py
 ```
 
-This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless browser, then the scripts that use the page with a finger (`tools/e2e_build.py`), with a mouse (`tools/e2e_mouse.py`), with the keyboard in the panels (`tools/e2e_panels.py`), at five screen sizes to see that nothing covers anything else (`tools/e2e_layout.py`), with files dropped on the page (`tools/e2e_drop.py`), with mirror images (`tools/e2e_mirror.py`), with dipoles shown (`tools/e2e_polarity.py`), with the electrostatic surface (`tools/e2e_surface.py`), with functional groups lit (`tools/e2e_groups.py`), with 2D formulas drawn and saved (`tools/e2e_skeletal.py`) and as an AI agent through the MCP server (`tools/e2e_agent.py`).
+This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless browser, then the scripts that use the page with a finger (`tools/e2e_build.py`), with a mouse (`tools/e2e_mouse.py`), with the keyboard in the panels (`tools/e2e_panels.py`), at five screen sizes to see that nothing covers anything else (`tools/e2e_layout.py`), with files dropped on the page (`tools/e2e_drop.py`), with mirror images (`tools/e2e_mirror.py`), with dipoles shown (`tools/e2e_polarity.py`), with the electrostatic surface (`tools/e2e_surface.py`), with hydrogen bonds (`tools/e2e_hbonds.py`), with functional groups lit (`tools/e2e_groups.py`), with 2D formulas drawn and saved (`tools/e2e_skeletal.py`) and as an AI agent through the MCP server (`tools/e2e_agent.py`).
 
-`python tools/check_pubchem.py` needs the network: it asks PubChem to name each of the 85 examples from the SMILES Vesper writes, which checks the SMILES and the stereochemistry in it against a database that knows. It also opens molecules by SMILES and by formula.
+`python tools/check_pubchem.py` needs the network: it asks PubChem to name each of the 90 examples from the SMILES Vesper writes, which checks the SMILES and the stereochemistry in it against a database that knows. It also opens molecules by SMILES and by formula.
 
 ## The code
 
@@ -139,7 +141,7 @@ This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless 
 | --- | --- |
 | `src/app.js` | the page: taps and drags for each tool, panels, undo, saving |
 | `src/molecule.js` | atoms and bonds |
-| `src/chem.js` | valences, rings, aromaticity, lone pairs, hybridisation, VSEPR shapes, functional groups, polarity |
+| `src/chem.js` | valences, rings, aromaticity, lone pairs, hybridisation, VSEPR shapes, functional groups, polarity, hydrogen bonds |
 | `src/builder.js` | the edits: place, grow, join, change a bond, attach a group, erase |
 | `src/forcefield.js` | the energy and its minimiser |
 | `src/stereo.js` | R/S and E/Z, and whether a molecule is its own mirror image |

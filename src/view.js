@@ -1,7 +1,7 @@
 // The camera, the list of shapes to draw for a molecule, finding what is under a finger, and the flat
 // layer of labels on top.
 import { EL } from './periodic.js';
-import { perceive, polarity } from './chem.js';
+import { hydrogenBonds, perceive, polarity } from './chem.js';
 import { other, neighbours } from './molecule.js';
 import { STRIDE } from './renderer.js';
 import { lonePairs } from './shape.js';
@@ -131,6 +131,7 @@ export function dipoleArrow(mol, style) {
   return { from: V.addScaled(c, dir, lo - 0.55), to: V.addScaled(c, dir, hi + HEAD.long + 0.3), dir, marks };
 }
 const GLOW = { wide: 0.12, alpha: 0.38 };
+const DASH = { wide: 0.07, long: 0.17, gap: 0.19, veil: 0.4 };
 const HEAD = { long: 0.5, wide: 0.2 }, SHAFT = 0.065, VEIL = 0.5;
 
 export class Scene {
@@ -138,7 +139,7 @@ export class Scene {
     this.balls = new Float32Array(STRIDE * 256); this.ballCount = 0;
     this.rods = new Float32Array(STRIDE * 512); this.rodCount = 0;
     this.cones = new Float32Array(STRIDE * 2); this.coneCount = 0;
-    this.veilRods = new Float32Array(STRIDE * 4); this.veilRodCount = 0;      // the arrow once more, faint, where atoms hide it
+    this.veilRods = new Float32Array(STRIDE * 64); this.veilRodCount = 0;     // the arrow and the hydrogen bonds once more, faint, where atoms hide them
     this.veilCones = new Float32Array(STRIDE * 2); this.veilConeCount = 0;
     this.glassBalls = new Float32Array(STRIDE * 64); this.glassBallCount = 0;
     this.glassRods = new Float32Array(STRIDE * 16); this.glassRodCount = 0;
@@ -146,6 +147,7 @@ export class Scene {
     this.bonds = [];      // { bond, r }
     this.pairs = [];      // { at: [x, y, z] } tips of the lone pairs, for nothing but tests
     this.dipole = null;   // what dipoleArrow gives, when it is shown
+    this.hbonds = [];     // what hydrogenBonds gives, when they are shown
     this.lit = new Set(); // opts.lit, for the tests
     this.marks = [];      // { atom, text, x, y }: the δ+ and δ− that drawOverlay wrote
   }
@@ -198,12 +200,27 @@ export class Scene {
     this.rod(V.addScaled(at, bar, -0.2), V.addScaled(at, bar, 0.2), SHAFT, color, edge, 0, VEIL, 'veilRods');
   }
 
-  /** opts: { style: 'ball' | 'fill' | 'stick', pairs, polarity, back: towards the eye, hydrogens, selected: Set, hover, marked: Set of bonds,
-   *          lit: Set of atoms and bonds that stand in a glow of the accent colour, ghost: { from, to, el }, theme: { edge, accent, pair, dot, dipole } } */
+  /** A hydrogen bond: dashes from the hydrogen to the atom that takes it. Space-filling atoms touch or overlap there and would hide them,
+   *  so in that style they run from middle to middle and are seen through the atoms, dark at the edge to stand out from any colour. */
+  dashes({ h, a, length }, style, color, edge) {
+    const fill = style === 'fill', wide = DASH.wide * (fill ? 1.4 : 1), dir = V.scale(V.sub(a.p, h.p), 1 / length);
+    const from = fill ? 0.2 : atomRadius(h, style) + 0.05, room = length - from - (fill ? 0.2 : atomRadius(a, style) + 0.05);
+    const n = Math.max(2, Math.round((room + DASH.gap) / (DASH.long + DASH.gap))), long = (room + DASH.gap) / n - DASH.gap;
+    for (let k = 0; k < n; k++) {
+      const at = from + k * (long + DASH.gap), p = V.addScaled(h.p, dir, at), q = V.addScaled(h.p, dir, at + long);
+      this.rod(p, q, wide, color, edge, 0.5);
+      if (fill) this.rod(V.addScaled(p, dir, -0.03), V.addScaled(q, dir, 0.03), wide + 0.03, edge, edge, 0, 0.9, 'veilRods');
+      this.rod(p, q, wide, color, edge, 0, fill ? 1 : DASH.veil, 'veilRods');
+    }
+  }
+
+  /** opts: { style: 'ball' | 'fill' | 'stick', pairs, polarity, hbonds, back: towards the eye, hydrogens, selected: Set, hover, marked: Set of bonds,
+   *          lit: Set of atoms and bonds that stand in a glow of the accent colour, ghost: { from, to, el }, theme: { edge, accent, pair, dot, dipole, hbond } } */
   build(mol, opts) {
     this.ballCount = this.rodCount = this.coneCount = this.veilRodCount = this.veilConeCount = this.glassBallCount = this.glassRodCount = 0;
     this.atoms = []; this.bonds = []; this.pairs = []; this.lit = opts.lit || new Set();
     this.dipole = opts.polarity && mol.atoms.length ? dipoleArrow(mol, opts.style) : null;
+    this.hbonds = opts.hbonds ? hydrogenBonds(mol) : [];
     const { style, theme } = opts, sizes = SIZES[style === 'stick' ? 'stick' : 'ball'];
     const hidden = (a) => !opts.hydrogens && a.el === 1 && a.bonds.length === 1 && other(a.bonds[0], a).el === 6;
     const outline = (thing) => (opts.selected?.has(thing) || opts.marked?.has(thing) || this.lit.has(thing) ? [theme.accent, 3.2] : opts.hover === thing ? [theme.accent, 2.2] : [theme.edge, 1.1]);
@@ -268,6 +285,7 @@ export class Scene {
         }
       }
     }
+    for (const bond of this.hbonds) this.dashes(bond, style, theme.hbond, theme.edge);
     if (this.dipole?.dir) this.arrow(this.dipole, opts.back, theme.dipole, theme.edge);
     if (opts.ghost) {
       const { from, to, el } = opts.ghost;

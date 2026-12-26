@@ -315,6 +315,38 @@ export function polarityWords(mol) {
   return { title: 'Nonpolar', why: `Its atoms pull on the electrons almost equally.${pair ? ' Its lone pairs, which are not counted here, can still give it a small dipole.' : ''}` };
 }
 
+/** Who can give and take part in hydrogen bonds: { gives: [H…] on N, O or F, takes: [N, O or F…] with a lone pair of its own }.
+ *  A pair shared with a π bond next to it (the N of an amide, aniline or pyrrole) is not free to take one, nor is that of a positive atom. */
+function hydrogenBonders(mol) {
+  const d = perceive(mol), can = (a) => a.el === 7 || a.el === 8 || a.el === 9;
+  return (d.bonders = d.bonders || {
+    gives: mol.atoms.filter((h) => h.el === 1 && h.bonds.length === 1 && can(neighbours(h)[0])),
+    takes: mol.atoms.filter((a) => can(a) && a.q <= 0 && d.atom[a.i].lpShape > 0),
+  });
+}
+
+/** The hydrogen bonds D–H···A of the shape as it is now: [{ d, h, a, length }…], length from H to A in ångström.
+ *  Told from the geometry alone: D and A at most 3.5 Å apart, H and A at most 2.6 Å, and an angle at H of 120° or more. */
+export function hydrogenBonds(mol) {
+  const { gives, takes } = hydrogenBonders(mol), out = [];
+  for (const h of gives) {
+    const d = neighbours(h)[0];
+    for (const a of takes) {
+      if (a === d || Math.abs(a.p[0] - h.p[0]) > 2.6) continue;
+      const length = V.dist(h.p, a.p);
+      if (length > 2.6 || V.dist(d.p, a.p) > 3.5 || V.angle(d.p, h.p, a.p) < 2 * Math.PI / 3 - 1e-9 || mol.bondBetween(d, a)) continue;
+      out.push({ d, h, a, length });
+    }
+  }
+  return out;
+}
+
+/** { donors: how many H on N, O or F, acceptors: how many N, O and F with a lone pair of their own, bonds: how many there are in this shape } */
+export function hBondCounts(mol) {
+  const { gives, takes } = hydrogenBonders(mol);
+  return { donors: gives.length, acceptors: takes.length, bonds: hydrogenBonds(mol).length };
+}
+
 /** The functional groups Vesper looks for, in the order they are told, and what each one is. */
 export const GROUP_KINDS = {
   'Carboxylic acid': '–COOH', Carboxylate: '–COO⁻, a carboxylic acid that has lost its H⁺', 'Acid anhydride': '–CO–O–CO–', Ester: '–CO–O–C', Carbamate: 'N–CO–O–C, or N–CO–O⁻ in a salt',

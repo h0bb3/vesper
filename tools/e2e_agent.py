@@ -156,6 +156,10 @@ def main():
         use('set_view', polarity=False, surface=False, reset=True)
         got = [use('set_view')['surface'], agent.content('take_picture'), use('set_view', surface=True)['surface'], agent.content('take_picture'), use('set_view', surface=False)['surface']]
         check('the electrostatic surface is shown, is in the picture, and goes', [got[0], got[2], got[4], got[1] != got[3]], [False, True, False, True])
+        got = [use('load_molecule', name='water dimer')['hydrogen_bonding'], use('set_view')['hbonds'], use('set_view', hbonds=True)['hbonds'], p.wait('vesper.idle() && vesper.scene.hbonds.length')]
+        check('hydrogen bonds are read out and shown', [got[0]['donors'], got[0]['acceptors'], [[b['donor'], b['hydrogen'], b['acceptor']] for b in got[0]['bonds']], got[1:]], [4, 2, [[0, 1, 3]], [False, True, 1]])
+        check('and measured', [use('measure', atoms=[1, 3]).get('hydrogen_bond'), use('measure', atoms=[0, 3]).get('hydrogen_bond'), use('set_view', hbonds=False)['hbonds']], [True, None, False])
+        use('undo')
         use('undo')
         png = Path(folder) / 'benzene.png'
         got = agent.content('take_picture', path=str(png))['content']
@@ -186,7 +190,7 @@ def main():
         use('saved_molecules', action='delete', name='ring')
         check('and deleting it', use('saved_molecules', action='delete', name='Ring')['saved'], [])
         use('load_molecule', name='Benzene')
-        check('the examples and groups are listed', use('list_examples'), lambda v: len(v['examples']) == 6 and len(v['groups']) == 19)
+        check('the examples and groups are listed', use('list_examples'), lambda v: len(v['examples']) == 7 and len(v['groups']) == 19)
 
         # the page and the agent together
         p.js('vesper.setTool("build"); vesper.build.transmute(vesper.state.mol, vesper.state.mol.atoms.find((a) => a.el === 1), 17); 1')

@@ -1,6 +1,6 @@
 // The page: what a tap or a drag does with each tool, the panels, undo, saving, and the loop that draws.
 import { Molecule, neighbours, other } from './molecule.js';
-import { perceive, formula, formulaText, functionalGroups, GROUP_KINDS, missingHydrogens, molarMass, polarityWords } from './chem.js';
+import { perceive, formula, formulaText, functionalGroups, GROUP_KINDS, hBondCounts, hydrogenBonds, missingHydrogens, molarMass, polarityWords } from './chem.js';
 import { ForceField, KJ } from './forcefield.js';
 import * as build from './builder.js';
 import { EL, tableCell } from './periodic.js';
@@ -55,7 +55,7 @@ const store = {
   },
 };
 
-const settings = Object.assign({ style: 'ball', labels: 'hetero', pairs: false, polarity: false, surface: false, hydrogens: true, stereo: true, autoH: true, theme: 'auto' }, store.get('settings', {}));
+const settings = Object.assign({ style: 'ball', labels: 'hetero', pairs: false, polarity: false, surface: false, hbonds: false, hydrogens: true, stereo: true, autoH: true, theme: 'auto' }, store.get('settings', {}));
 build.settings.autoH = settings.autoH;
 
 const state = {
@@ -82,7 +82,7 @@ function readTheme() {
   const text = (name) => css.getPropertyValue(name).trim();
   const rgb = (name) => { const h = text(name).replace('#', ''); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255); };
   theme = {
-    top: rgb('--bg-top'), bottom: rgb('--bg-bottom'), fog: rgb('--fog'), edge: rgb('--edge'), accent: rgb('--accent'), pair: rgb('--pair'), dot: rgb('--dot'), dipole: rgb('--dipole'),
+    top: rgb('--bg-top'), bottom: rgb('--bg-bottom'), fog: rgb('--fog'), edge: rgb('--edge'), accent: rgb('--accent'), pair: rgb('--pair'), dot: rgb('--dot'), dipole: rgb('--dipole'), hbond: rgb('--hbond'),
     accentCss: text('--accent'), softCss: text('--soft'), inkCss: text('--ink'), plus: text('--plus'), minus: text('--minus'), badge: text('--badge'), badgeText: text('--badge-ink'), halo: text('--fog'),
   };
 }
@@ -157,7 +157,7 @@ function frame(now) {
 function draw() {
   const lit = litGroup();
   scene.build(state.mol, {
-    style: settings.style, pairs: settings.pairs, polarity: settings.polarity, back: camera.axes().back, hydrogens: settings.hydrogens, theme,
+    style: settings.style, pairs: settings.pairs, polarity: settings.polarity, hbonds: settings.hbonds, back: camera.axes().back, hydrogens: settings.hydrogens, theme,
     selected: new Set(state.selected), marked: new Set(state.twist ? [state.twist.bond] : []), lit: new Set(lit ? [...lit.atoms, ...lit.bonds] : []), hover: state.hover, ghost: state.ghost,
   });
   if (settings.surface) scene.skin = skin.of(state.mol, !!state.relax || curveHeld || gesture?.kind === 'twist');
@@ -424,6 +424,7 @@ function layoutSoon() {
   }, 30);
 }
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const symbols = (atoms) => atoms.map((a) => EL[a.el].sym).join('–');
 const BOND_WORD = ['', 'single', 'double', 'triple'];
 
@@ -465,7 +466,8 @@ function cardHtml() {
   }
   if (s.length === 2) {
     const bond = mol.bondBetween(s[0], s[1]), mark = bond && stereoLabels(mol).get(bond);
-    return `<div class="big">${V.dist(s[0].p, s[1].p).toFixed(3)} Å <small>${symbols(s)} ${bond ? `${BOND_WORD[bond.order]} bond${mark ? ` · ${mark}` : ''}` : 'distance'}</small></div>`;
+    const held = !bond && hydrogenBonds(mol).some(({ h, a }) => s.includes(h) && s.includes(a));
+    return `<div class="big">${V.dist(s[0].p, s[1].p).toFixed(3)} Å <small>${held ? symbols(s).replace('–', '···') : symbols(s)} ${bond ? `${BOND_WORD[bond.order]} bond${mark ? ` · ${mark}` : ''}` : held ? 'hydrogen bond' : 'distance'}</small></div>`;
   }
   if (s.length === 3) return `<div class="big">${(V.angle(s[0].p, s[1].p, s[2].p) * DEG).toFixed(1)}° <small>angle ${symbols(s)}</small></div>`;
   return `<div class="big">${(V.dihedral(s[0].p, s[1].p, s[2].p, s[3].p) * DEG).toFixed(1)}° <small>dihedral ${symbols(s)}</small></div>`;
@@ -1276,6 +1278,7 @@ const sheets = {
       ${toggle('pairs', 'Lone pairs', settings.pairs, 'the electron pairs that are not in bonds')}
       ${toggle('polarity', 'Polarity and dipole', settings.polarity, 'δ+ and δ− on atoms, an arrow from the positive side to the negative')}
       ${toggle('surface', 'Electrostatic surface', settings.surface, 'a see-through skin around the molecule: red negative, blue positive')}
+      ${toggle('hbonds', 'Hydrogen bonds', settings.hbonds, `dashed lines from an H on N, O or F to another N, O or F close by${settings.hbonds && state.mol.atoms.length && !hydrogenBonds(state.mol).length ? '. <b>This shape has none</b>' : ''}`)}
       ${toggle('stereo', 'R, S, E and Z', settings.stereo, 'labels at stereocentres and double bonds')}
       ${toggle('hydrogens', 'Hydrogens on carbon', settings.hydrogens)}
       </div>
@@ -1528,7 +1531,7 @@ const sheets = {
     const share = Object.entries({ Bonds: [parts.bonds, '#5a48d6'], Angles: [parts.angles, '#e0a030'], Rotations: [parts.torsions, '#2f9e7a'], Contacts: [Math.max(0, parts.contacts), '#c9503c'] });
     const sum = share.reduce((s, [, [v]]) => s + Math.max(0, v), 0) || 1;
     const smiles = toSmiles(mol), marks = [...stereoLabels(mol).values()], at = state.at;
-    const hands = marks.some((m) => m === 'R' || m === 'S') || isOwnMirror(mol) === false, polar = polarityWords(mol), kinds = groupKinds(mol);
+    const hands = marks.some((m) => m === 'R' || m === 'S') || isOwnMirror(mol) === false, polar = polarityWords(mol), hb = hBondCounts(mol), kinds = groupKinds(mol);
     let drawing;
     try { drawing = `${skeletalSvg(mol, { title: state.name || formulaText(mol), page: true })}<button class="btn" data-act="svg">${icon('down')}Save 2D SVG</button>`; } catch (e) { drawing = `<p class="note">${esc(e.message)}.</p>`; }
     const html = `<div id="skeletal">${drawing}</div>
@@ -1540,6 +1543,7 @@ const sheets = {
       <dt>Functional groups</dt><dd id="groups">${kinds.length ? `<span class="chips">${groupChips(kinds)}</span><small>Tap one to see where it is</small>` : 'none'}</dd>
       <dt>Stereo</dt><dd>${marks.length ? marks.join(', ') : 'no labelled centres or double bonds'}</dd>
       <dt>Polarity</dt><dd id="polarity">${polar.title}<small>${polar.why}</small></dd>
+      <dt>Hydrogen bonding</dt><dd id="hbonds">${plural(hb.donors, 'donor')}, ${plural(hb.acceptors, 'acceptor')}<small>${hb.bonds ? `<b>${plural(hb.bonds, 'hydrogen bond')}</b> in this shape` : 'No hydrogen bond in this shape'}. Donors are H on N, O or F; acceptors are N, O and F with a free lone pair.</small></dd>
       <dt>SMILES</dt><dd><span id="smiles">${esc(smiles)}</span></dd>
       </dl>
       <div class="row" style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 4px"><button class="btn main" data-act="name">Name it with PubChem</button><button class="btn" data-act="copy">Copy SMILES</button>${hands ? '<button class="btn" data-act="mirror">Make mirror image</button>' : ''}</div>
@@ -1618,13 +1622,13 @@ const sheets = {
       <h3>Building</h3>
       <p><b>Tap a hydrogen</b> (or any atom) to turn it into the element you picked. <b>Tap a bond</b> to step through single, double, triple. <b>Drag from an atom</b> onto another to bond them (that is how rings close), or outwards to add an atom; this is also how sulfur gets to six fluorines. <b>Groups</b> puts a whole phenyl, carboxyl or nitro group in place of a hydrogen.</p>
       <h3>Looking</h3>
-      <p>One finger on the background turns the molecule, two fingers zoom, slide and roll it. With a mouse: drag, wheel, and right-drag to slide. The eye button changes the style and shows <b>lone pairs</b>, <b>R/S, E/Z</b> labels and <b>polarity</b>: δ+ and δ− on the atoms and an arrow for the dipole, whose crossed end is the positive one. The <b>electrostatic surface</b> there is red where the molecule is negative and blue where it is positive.</p>
+      <p>One finger on the background turns the molecule, two fingers zoom, slide and roll it. With a mouse: drag, wheel, and right-drag to slide. The eye button changes the style and shows <b>lone pairs</b>, <b>R/S, E/Z</b> labels and <b>polarity</b>: δ+ and δ− on the atoms and an arrow for the dipole, whose crossed end is the positive one. The <b>electrostatic surface</b> there is red where the molecule is negative and blue where it is positive. <b>Hydrogen bonds</b> are dashed lines, within a molecule or between two: the examples have some.</p>
       <h3>Learning from it</h3>
-      <p><b>Measure</b>: tap one atom for its hybridisation, shape (AXE notation) and formal charge; two, three or four atoms for a distance, angle or dihedral. <b>Twist</b>: tap a bond to see the energy of a full turn around it, and drag to the conformer you want: staggered and eclipsed ethane, anti and gauche butane. <b>Move</b>: pull an atom and feel a ring resist. Tap the formula for the <b>2D skeletal formula</b>, the molar mass, <b>functional groups</b> (tap one to light it up in the molecule), polarity, SMILES and the name from PubChem.</p>
+      <p><b>Measure</b>: tap one atom for its hybridisation, shape (AXE notation) and formal charge; two, three or four atoms for a distance, angle or dihedral. <b>Twist</b>: tap a bond to see the energy of a full turn around it, and drag to the conformer you want: staggered and eclipsed ethane, anti and gauche butane. <b>Move</b>: pull an atom and feel a ring resist. Tap the formula for the <b>2D skeletal formula</b>, the molar mass, <b>functional groups</b> (tap one to light it up in the molecule), polarity, hydrogen bond donors and acceptors, SMILES and the name from PubChem.</p>
       <h3>With an AI agent</h3>
       <p>Claude Code, Codex, ChatGPT and other AI agents can work in Vesper: ask for a molecule and it comes up here. ${mayConnect ? 'Choose <b>Connect an AI agent</b> in the menu. ' : ''}<a href="https://github.com/h0bb3/vesper#let-an-ai-agent-drive-it" target="_blank" rel="noopener">What an agent can do</a>.</p>
       <h3>What it is not</h3>
-      <p>The shapes come from rules and a simple force field, not from quantum chemistry. Bond lengths are usually within a few hundredths of an ångström and conformer energies within a few kJ/mol for ordinary organic molecules; hydrogen bonds and charges between atoms are not in the model. The dipole is added up from electronegativities, formal charges, lone pairs shared with π bonds and the shape: it shows whether and which way a molecule is polar, not how strongly, and with many polar groups the direction is rough too. The electrostatic surface is made from the same charges: read it for where a molecule is negative and positive, not for how much. Other lone pairs are not counted. R and S use the first CIP rule only, which covers nearly every textbook case; where it does not decide, no label is shown.</p>
+      <p>The shapes come from rules and a simple force field, not from quantum chemistry. Bond lengths are usually within a few hundredths of an ångström and conformer energies within a few kJ/mol for ordinary organic molecules; hydrogen bonds and charges between atoms are not in the model. The dashed lines of hydrogen bonds are read from the shape alone (H to N, O or F at most 2.6 Å, the two ends at most 3.5 Å apart, at least 120° at the H): nothing pulls the atoms together, so they come out up to half an ångström longer than real ones, and a shape held by them has to be found by hand. The dipole is added up from electronegativities, formal charges, lone pairs shared with π bonds and the shape: it shows whether and which way a molecule is polar, not how strongly, and with many polar groups the direction is rough too. The electrostatic surface is made from the same charges: read it for where a molecule is negative and positive, not for how much. Other lone pairs are not counted. R and S use the first CIP rule only, which covers nearly every textbook case; where it does not decide, no label is shown.</p>
       <h3>Privacy and source</h3>
       <p>Your molecules stay in your browser. Only when you ask for a name or look a molecule up is that sent to <a href="https://pubchem.ncbi.nlm.nih.gov/" target="_blank" rel="noopener">PubChem</a>. An AI agent you connect sees the molecule and My molecules, may look things up in PubChem, and is reached through vibedit.app, which keeps nothing. Visits are counted without cookies (GoatCounter). Vesper is free and open source (MIT): <a href="https://github.com/h0bb3/vesper" target="_blank" rel="noopener">github.com/h0bb3/vesper</a>. Element data and example structures are from PubChem.</p>
       <p class="note">Shortcuts on a keyboard: <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo, <kbd>Esc</kbd> close or deselect. A MOL or SDF file can also be dropped on the page.</p>`, null);

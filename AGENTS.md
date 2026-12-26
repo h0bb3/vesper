@@ -78,6 +78,14 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 - Only the layer nearest to the eye is painted (a depth pass first), so nothing is sorted. It is drawn last: lone pairs, glow and the hidden part of the arrow lie inside it. A ghost atom dragged out in front of it gets a little of its colour.
 - The scale (`#scale`) stands in the dock above the card, so `freeRoom` keeps the molecule clear of it. On a narrow screen `freeRoom` also keeps the surface out from under the side buttons, whose fourth (Connect) is hidden on localhost: tests name a relay with `?bridge=`. Its colours are written twice: in `style.css` and as `POTENTIAL` in `src/renderer.js`.
 
+## Hydrogen bonds
+
+- `hydrogenBonds` in `src/chem.js` tells them from the geometry alone (H···A ≤ 2.6 Å, D···A ≤ 3.5 Å, ≥ 120° at H) each time the scene is built, so they follow a drag, a twist and undo without anything else. Who can take part (`hydrogenBonders`) is kept with `perceive`, since it depends on the bonds only.
+- An acceptor needs a lone pair of its own (`lpShape`) and no positive charge: the N of amides, anilines and pyrroles and the O of H₃O⁺ do not count. Donors are counted per H, not per N or O as PubChem does: water has two.
+- The force field has no hydrogen bonds. It lets them lie, since the H on N, O and F has no contact radius, but settled ones end 0.2 to 0.5 Å too long, and the limits must stay wide enough for that (the water dimer rests at O···O 3.4 Å).
+- PubChem's 3D shapes are chosen without hydrogen bonds: none of the other examples has any, glucose and salicylic acid included. Hence the examples under "Hydrogen bonds", put together by `tools/make_library.py` (`beside`, `salicylic`), and the words "This shape has none" at the switch. The bases are the methylated ones, since PubChem's plain guanine and adenine have the H on N7, not on N9 as in DNA.
+- Space-filling atoms overlap where the bond is. There the dashes run from middle to middle through the `veil…` pass, with a dark rim, as they would otherwise be hidden inside the atoms.
+
 ## Functional groups
 
 - `functionalGroups` in `src/chem.js` goes from the most to the least particular: C=O with all that hangs on it, then nitro, S and P, then single O, S, N and halogens, then C=C, C≡C and rings. What an earlier step has taken (`used`) is not told again.

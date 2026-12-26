@@ -75,7 +75,93 @@ def leaving(m, at, el):
     return max(best, key=lambda i: sum((m['a'][i][k + 1] - c[k]) ** 2 for k in range(3)))
 
 
+def beside(m1, m2, contacts):
+    """Two flat molecules side by side in one plane, held by hydrogen bonds. contacts: (atom of m1, atom of m2)…, the N and O to lie
+    2.9 Å apart, in the direction in which m1 holds out its hydrogens."""
+    flat = lambda m, i: complex(*m['a'][i][1:3])
+    out = [flat(m1, h) - flat(m1, i) for i, _ in contacts for h in around(m1, i) if m1['a'][h][0] == H]
+    out = min(out, key=lambda d: abs(d / abs(d) - sum(e / abs(e) for e in out)))
+    want = [flat(m1, i) + 2.9 * out / abs(out) for i, _ in contacts]
+    best = None
+    for side in (1, -1):                                 # m2 as it lies, or turned over
+        have = [complex(flat(m2, j).real, side * flat(m2, j).imag) for _, j in contacts]
+        w, h = sum(want) / len(want), sum(have) / len(have)
+        turn = sum((a - w) * (b - h).conjugate() for a, b in zip(want, have))
+        turn /= abs(turn)
+        off = sum(abs((b - h) * turn + w - a) for a, b in zip(want, have))
+        there = [(complex(x, side * y) - h) * turn + w for _, x, y, _, _ in m2['a']]
+        if min(abs(flat(m1, i) - p) for i in range(len(m1['a'])) for p in there) < 1.5:      # two points fit either way: not on top of m1
+            off += 100
+        if best is None or off < best[0]:
+            best = off, side, turn, w, h
+    _, side, turn, w, h = best
+    moved = []
+    for el, x, y, z, q in m2['a']:
+        p = (complex(x, side * y) - h) * turn + w
+        moved.append([el, round(p.real, 3), round(p.imag, 3), side * z, q])
+    n = len(m1['a'])
+    return {'a': m1['a'] + moved, 'b': m1['b'] + [[a + n, b + n, order] for a, b, order in m2['b']]}
+
+
+def pair(name1, name2, contacts):
+    """contacts: for each hydrogen bond a way to find its N or O in the one molecule and in the other."""
+    m1, m2 = parse(fetch(name1)), parse(fetch(name2))
+    return beside(m1, m2, [(a(m1), b(m2)) for a, b in contacts])
+
+
+def salicylic():
+    """PubChem has the OH of the ring turned away from the acid: turned about its C–O bond, half way round, it reaches the C=O."""
+    m = parse(fetch('salicylic acid'))
+    o = next(i for i, a in enumerate(m['a']) if a[0] == O and any(m['a'][c][0] == C and sum(1 for x in around(m, c) if m['a'][x][0] == O) == 1 for c in around(m, i)))
+    h, c = (next(i for i in around(m, o) if m['a'][i][0] == el) for el in (H, C))
+    at = lambda i: complex(*m['a'][i][1:3])
+    axis = (at(o) - at(c)) / abs(at(o) - at(c))
+    p = at(o) + ((at(h) - at(o)) / axis).conjugate() * axis
+    m['a'][h] = [H, round(p.real, 3), round(p.imag, 3), 0.0, 0]
+    return m
+
+
 H, C, N, O, P, S = 1, 6, 7, 8, 15, 16
+
+
+def ring_n(hydrogen):
+    """The N in a six-membered ring, with or without H, that the bases of DNA pair with: between two C, one of which has an N or O outside the rings."""
+    def look(m):
+        for i, a in enumerate(m['a']):
+            nb = around(m, i)
+            if a[0] != N or sorted(m['a'][n][0] for n in nb) != ([H, C, C] if hydrogen else [C, C]):
+                continue
+            if any(m['a'][n][0] == C and any(outside(m, x) for x in around(m, n)) for n in nb):
+                return i
+        raise ValueError('no such atom')
+    return look
+
+
+def outside(m, i):
+    return m['a'][i][0] == O or (m['a'][i][0] == N and sum(1 for n in around(m, i) if m['a'][n][0] == H) == 2)
+
+
+def oxo(n):
+    """The O of the C=O that has n nitrogens."""
+    return lambda m: next(i for i, a in enumerate(m['a']) if a[0] == O and len(around(m, i)) == 1
+                          and sum(1 for x in around(m, around(m, i)[0]) if m['a'][x][0] == N) == n)
+
+
+amino = lambda m: next(i for i, a in enumerate(m['a']) if a[0] == N and outside(m, i))
+hydroxyl = lambda m: next(i for i, a in enumerate(m['a']) if a[0] == O and len(around(m, i)) == 2)
+# two water molecules as they were measured in the gas: O and O 2.91 Å apart, the H between them on the line
+WATERS = {'a': [[8, 0.0, 0.0, 0.0, 0], [1, 0.957, 0.0, 0.0, 0], [1, -0.24, 0.927, 0.0, 0], [8, 2.91, 0.0, 0.0, 0], [1, 3.229, -0.492, 0.757, 0], [1, 3.229, -0.492, -0.757, 0]],
+          'b': [[0, 1, 1], [0, 2, 1], [3, 4, 1], [3, 5, 1]]}
+# The 3D structures of PubChem are chosen without hydrogen bonds: here are some that have them. The bases carry a methyl group
+# where the sugar sits in DNA, which also puts the hydrogens where they are there.
+BONDED = [
+    ('Water dimer', 'one hydrogen bond between two molecules', lambda: WATERS),
+    ('Acetic acid dimer', 'two hydrogen bonds in a ring', lambda: pair('acetic acid', 'acetic acid', [(hydroxyl, oxo(0)), (oxo(0), hydroxyl)])),
+    ('Salicylic acid', 'one within the molecule', salicylic),
+    ('Adenine–thymine pair', 'two hydrogen bonds, as in DNA', lambda: pair('1-methylthymine', '9-methyladenine', [(oxo(1), amino), (ring_n(True), ring_n(False))])),
+    ('Guanine–cytosine pair', 'three hydrogen bonds, as in DNA', lambda: pair('9-methylguanine', '1-methylcytosine', [(oxo(1), amino), (ring_n(True), ring_n(False)), (amino, oxo(2))])),
+]
+
 # name, how it is written, the molecule it is cut from, the atom that bonds, what leaves
 GROUPS = [
     ('Phenyl', 'C₆H₅–', 'benzene', lambda m: find(m, C), H),
@@ -222,6 +308,8 @@ def main():
             except Exception as e:      # noqa: BLE001
                 print(f'  skipped {name} ({query}): {e}')
         examples.append({'title': title, 'items': out})
+        if title == 'Stereochemistry':
+            examples.append({'title': 'Hydrogen bonds', 'items': [{'name': n, 'note': t, 'data': make()} for n, t, make in BONDED]})
     dump = lambda v: json.dumps(v, ensure_ascii=False, separators=(',', ':'))
     lines = ['// Written by tools/make_library.py: do not edit. 3D structures from PubChem (public domain).',
              '// GROUPS: what can be attached in place of a hydrogen: a small molecule, the atom that makes the new bond (at)',
