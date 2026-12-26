@@ -887,6 +887,7 @@ function stepFocus(back) {
 function openSheet(title, html, onAction) {
   if ($('#sheet').hidden) opener = document.activeElement;
   connecting = false; savedSheet = null;
+  $('#sheet').style.height = '';                     // My molecules sets it while its list is filtered
   $('#sheet-title').textContent = title;
   $('#sheet-body').innerHTML = html;
   sheetAction = onAction;
@@ -1302,42 +1303,72 @@ const sheets = {
   },
 
   saved() {
-    let shown;                                          // the rows: the list may change under them
-    const body = () => {
-      const list = shown = store.get('saved', []);
-      return `<form><div class="field"><input name="name" maxlength="60" autocomplete="off" placeholder="A name for what is on the table" value="${esc(state.name)}"><button class="btn main"${state.mol.atoms.length ? '' : ' disabled'}>Save</button></div></form>
-        ${list.length ? `<div class="list">${item('sdf', 'down', 'Save them all as an SDF file', 'opens on another device with Open a file')}</div>` : ''}<p id="sdf-status" role="status"></p>
-        <div class="list" id="saved">${list.length ? list.map((s, i) => `<div class="item"><button class="item" style="padding:0" data-act="load" data-i="${i}">${icon('atom')}<span>${esc(s.name)}<small>${esc(s.formula)}</small></span></button><button class="x" data-act="drop" data-i="${i}" aria-label="Delete ${esc(s.name)}">${icon('bin')}</button></div>`).join('') : '<p>Nothing saved yet. Saved molecules stay in this browser on this device.</p>'}</div>`;
-    };
-    openSheet('My molecules', body(), (act, b) => {
-      const list = store.get('saved', []), at = b.dataset.i ? list.findIndex((s) => s.name === shown[+b.dataset.i].name) : -1;
+    let list, found;                                    // what the rows are made from: what is saved may change under them
+    const row = (s, i) => `<div class="item"><button class="item" style="padding:0" data-act="load" data-i="${i}">${icon('atom')}<span>${esc(s.name)}<small>${esc(s.formula)}</small></span></button><button class="x" data-act="drop" data-i="${i}" aria-label="Delete ${esc(s.name)}">${icon('bin')}</button></div>`;
+    openSheet('My molecules', `<form><div class="field"><input name="name" maxlength="60" autocomplete="off" placeholder="A name for what is on the table" value="${esc(state.name)}"><button class="btn main"${state.mol.atoms.length ? '' : ' disabled'}>Save</button></div></form>
+      <div class="list" id="save-file">${item('sdf', 'down', 'Save them all as an SDF file', 'opens on another device with Open a file')}</div><p id="sdf-status" role="status"></p>
+      <form class="field filter" id="saved-filter"><input type="search" name="q" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Find by name or formula" aria-label="Find a saved molecule by name or formula" enterkeyhint="search"></form>
+      <p id="filter-status" role="status"></p><div class="list" id="saved"></div>`, (act, b) => {
+      if (act === 'submit' && b === filter) {           // as in Examples: Enter opens the only one left
+        b = $('[data-act=load]', rows);
+        if (found.length !== 1) return b?.focus();
+        act = 'load';
+      }
       if (act === 'submit') {
         if (!state.mol.atoms.length) return;
-        keep(b.elements.name.value.trim());
-        document.activeElement.blur();                 // so that a phone puts its keyboard away
+        keep(name.value.trim());
+        name.value = state.name;
+        body.focus({ preventScroll: true });            // so that a phone puts its keyboard away
         toast('Saved');
-      } else if (act === 'sdf') {
-        const { text, left } = writeSdf(list);
+        return show();
+      }
+      const now = store.get('saved', []);
+      if (act === 'sdf') {                              // all of them, whatever the filter shows
+        const { text, left } = writeSdf(now);
         if (text) download('My molecules.sdf', text, 'chemical/x-mdl-sdfile');
         // in the panel: on a phone it covers the place of a toast
         $('#sdf-status').textContent = left.length ? `Too large or damaged, so not in the file: ${left.join(', ')}` : '';
         return;
-      } else if (act === 'drop') {
-        if (at >= 0) list.splice(at, 1);
-        store.set('saved', list);
+      }
+      const picked = list[+b.dataset.i], at = now.findIndex((s) => s.name === picked.name);
+      if (act === 'drop') {
+        const place = [...rows.children].indexOf(b.parentElement);
+        if (at >= 0) now.splice(at, 1);
+        store.set('saved', now);
+        show();
+        // on to the next one, but never to a field: on a phone that would bring the keyboard up
+        ([...rows.querySelectorAll('[data-act=drop]')].slice(0, place + 1).pop() || body).focus({ preventScroll: true });
       } else if (act === 'load') {
-        const { name, data } = list[at] || shown[+b.dataset.i];
+        const { name, data } = now[at] || picked;
         closeSheet();
         try { open(unpack(data), name); } catch (e) { toast(e.message); }
-        return;
       }
-      redrawSheet(body());
+    });
+    const sheet = $('#sheet'), body = $('#sheet-body'), rows = $('#saved'), filter = $('#saved-filter'), field = $('input', filter), name = $('input', body);
+    // formulas are kept with small figures (H₂O, NH₄⁺) and typed with ordinary ones
+    const plain = (s) => String(s).normalize('NFKC').replace(/\u2212/g, '-').toLowerCase();
+    /** Draws the rows only: what is typed in the two fields stays, and so does the focus there. */
+    const show = () => {
+      list = store.get('saved', []);
+      if (!list.length) field.value = '';               // the field goes too, and must not hide what is saved next
+      const words = plain(field.value).split(/\s+/).filter(Boolean);
+      // the panel keeps its height while the list gets shorter, or the field would move under one's hands
+      if (!words.length) sheet.style.height = '';
+      else if (!sheet.style.height) sheet.style.height = `${sheet.offsetHeight}px`;
+      found = [...list.keys()].filter((i) => { const [n, f] = [list[i].name, list[i].formula].map(plain); return words.every((w) => n.includes(w) || f.includes(w)); });
+      rows.innerHTML = list.length ? found.map((i) => row(list[i], i)).join('') : '<p>Nothing saved yet. Saved molecules stay in this browser on this device.</p>';
+      $('#save-file').hidden = filter.hidden = !list.length;
+      $('#filter-status').textContent = !words.length ? '' : found.length ? `${found.length} of ${list.length} molecule${list.length > 1 ? 's' : ''}.` : 'No saved molecule has that name or formula.';
+    };
+    show();
+    field.addEventListener('input', () => {
+      show();
+      const above = $('#sdf-status');                   // the field sticks to the top: from there the list starts again
+      body.scrollTop = Math.min(body.scrollTop, above.offsetTop + above.offsetHeight - body.offsetTop);
     });
     savedSheet = (said) => {
-      const typed = $('#sheet-body input').value;
-      if ($('#saved').contains(document.activeElement)) $('#sheet-body').focus({ preventScroll: true });      // the rows move: Enter must not delete another
-      redrawSheet(body());
-      $('#sheet-body input').value = typed;
+      if (rows.contains(document.activeElement)) body.focus({ preventScroll: true });      // the rows move: Enter must not delete another
+      show();
       $('#sdf-status').textContent = said;
     };
   },

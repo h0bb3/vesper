@@ -240,8 +240,9 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 .field input { flex: 1; min-width: 0; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--raised); color: var(--ink); padding: 0 14px; font: inherit; font-size: 16px; }
 ::placeholder { color: var(--soft); opacity: 1; }
 /* the field over the examples stays in reach. The panel keeps its height while the list gets shorter: standing on the
-   bottom edge of a phone it would otherwise take the field down behind the keyboard. */
-#sheet:has(.filter) { height: min(86dvh, 760px); }
+   bottom edge of a phone it would otherwise take the field down behind the keyboard. My molecules may be few: there
+   app.js keeps the height the panel had. */
+#sheet:has(.filter:not(#saved-filter)) { height: min(86dvh, 760px); }
 .filter { position: sticky; top: 0; z-index: 1; margin: 0 -4px; padding: 4px 4px 8px; background: var(--panel-solid); }
 .filter ~ section .tile, .filter ~ .list .item { scroll-margin: 64px 0 8px; }
 .filter + .list { margin-top: 4px; }      /* room for the focus ring */

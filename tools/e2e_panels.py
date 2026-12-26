@@ -1,6 +1,6 @@
 """Uses the panels with the keyboard: where the focus goes, the search field over the examples, Find a
 molecule (this script answers for PubChem), and the
-choice between the molecules of a file, also of the one that My molecules saves. On a wide screen with
+choice between the molecules of a file, also of the one that My molecules saves, and the search there. On a wide screen with
 a mouse, and on a phone.
 
     python tools/e2e_panels.py [folder for screenshots]
@@ -403,7 +403,8 @@ def run(shots, size, touch):
 
         p.js('localStorage.removeItem("vesper.saved")')
         panel()
-        check('with nothing saved there is no file to save', p.js('!document.querySelector("#sheet [data-act=sdf]")'))
+        check('with nothing saved there is no file to save', p.js('!document.querySelector("#sheet [data-act=sdf]").offsetWidth'))
+        check('and nothing to search', p.js('!document.querySelector("#saved-filter input").offsetWidth'))
         p.key('Escape')
         for name in ('Methane', 'Water'):
             choose(name + '.mol', mol_of(name))
@@ -531,6 +532,93 @@ def run(shots, size, touch):
         p.js('document.querySelector("#sheet [data-act=keep]").click(); document.querySelector("#sheet-close").click()')
         p.wait('/^Saved/.test(document.querySelector("#toast").textContent)', timeout=60)
         check('it goes on when the panel is closed', [closed(), p.js('document.querySelector("#toast").textContent'), len(saved())], [True, 'Saved 60 molecules to My molecules.', 60])
+
+        # My molecules is searched by name and formula
+        names = lambda: p.js('[...document.querySelectorAll("#saved [data-act=load] span")].map((s) => s.firstChild.data)')
+        height = lambda: p.js('document.querySelector("#sheet").offsetHeight')
+
+        def search(text):
+            p.js('document.querySelector("#saved-filter input").value = ""')
+            on('#saved-filter input')
+            if text:
+                p.type(text)
+            else:
+                p.js('document.querySelector("#saved-filter input").dispatchEvent(new Event("input"))')
+
+        def fill(more=0):
+            """Five with their own names, of two shapes, and more to scroll among."""
+            choose('two.sdf', sdf)
+            p.wait('!document.querySelector("#sheet").hidden')
+            p.js('localStorage.removeItem("vesper.saved")')
+            press('#sheet [data-act=keep]')
+            p.wait('/^Saved/.test(document.querySelector("#keep-status").textContent)')
+            p.key('Escape')
+            p.js("""((more) => { const [w, m] = JSON.parse(localStorage.getItem('vesper.saved'));
+                localStorage.setItem('vesper.saved', JSON.stringify([w, m, { ...m, name: 'Marsh gas' }, { ...w, name: 'Ice, cold' }, { ...m, name: 'Ammonium', formula: 'NH₄⁺' },
+                  ...[...Array(more).keys()].map((i) => ({ ...m, name: 'more ' + i }))])); })(%d)""" % more)
+
+        fill()
+        panel()
+        check('My molecules does not open with the focus in a field', focus(), 'sheet-body')
+        check('the search field is there, and all rows', [p.js('document.querySelector("#saved-filter input").offsetWidth > 100'), len(names())], [True, 5])
+        round_trip('My molecules')
+        before = height()
+        for text, want in (('ICE', ['Ice, cold']), ('h2o', ['Water', 'Ice, cold']), ('H₂O', ['Water', 'Ice, cold']), ('nh4+', ['Ammonium']), ('gas ch4', ['Marsh gas']), ('', ['Water', 'Methane', 'Marsh gas', 'Ice, cold', 'Ammonium'])):
+            search(text)
+            check(f'"{text}" finds what has it in its name or formula', names(), want)
+            check('and the panel keeps its height', height(), before)
+        search('zzz')
+        check('nothing found is told', [names(), status()], [[], 'No saved molecule has that name or formula.'])
+        p.key('Enter')
+        check('Enter then does nothing', [closed(), focus()], [False, 'q'])
+        shot('saved-none')
+        # all are saved to the file, also while the list is filtered
+        search('ice')
+        shot('saved-filter')
+        p.js('window.blobs = []; window.makeUrl = URL.createObjectURL; URL.createObjectURL = (b) => { blobs.push(b); return makeUrl.call(URL, b); }')
+        press('#sheet [data-act=sdf]')
+        check('the file holds all of them', p.js('blobs[0].text().then((t) => t.split("$$$$").length - 1)'), 5)
+        p.js('URL.createObjectURL = makeUrl')
+        # saving and deleting while it is filtered
+        search('h2o')
+        p.js('document.querySelector("#sheet input").value = "Mine"')
+        press('#sheet form .btn.main')
+        check('saving leaves the filter, and the focus in the panel', [p.js('document.querySelector("#saved-filter input").value'), focus(), len(saved())], ['h2o', 'sheet-body', 6])
+        search('ch4')
+        check('the rows are the fitting ones', names(), lambda n: [x for x in n if x != 'Mine'] == ['Methane', 'Marsh gas'])
+        search('gas')
+        on('#saved [data-act=drop]')
+        p.key('Enter')
+        check('Delete takes the one that is shown', [sorted(n for n, _ in saved()), names(), p.js('document.querySelector("#saved-filter input").value')], [['Ammonium', 'Ice, cold', 'Methane', 'Mine', 'Water'], [], 'gas'])
+        check('and the focus goes to the panel, not to a field', focus(), 'sheet-body')
+        search('water')
+        p.key('Enter')
+        p.wait('vesper.idle()')
+        check('Enter opens the only one left', [closed(), *table()], [True, 'H₂O', 3, 'Water'])
+        panel()
+        search('ice')
+        press('#saved [data-act=load]')
+        p.wait('vesper.idle()')
+        check('a tap opens the one that is shown', [closed(), *table()], [True, 'H₂O', 3, 'Ice, cold'])
+        panel()
+        check('the next time the panel has all rows and its own height', [len(names()), p.js('document.querySelector("#sheet").style.height')], [5, ''])
+        search('h2o')
+        p.key('Enter')
+        check('with several left Enter goes to the first', [closed(), focus()], [False, 'load'])
+        p.js('for (let b; (b = document.querySelector("#saved [data-act=drop]"));) b.click()')
+        search('')
+        p.js('for (let b; (b = document.querySelector("#saved [data-act=drop]"));) b.click()')
+        check('with all gone the field goes too', [len(saved()), p.js('document.querySelector("#saved-filter input").offsetWidth')], [0, 0])
+        p.key('Escape')
+        # a long list: the field stays in reach, and the list starts again under it
+        fill(150)
+        panel()
+        p.js('document.querySelector("#sheet-body").scrollTop = 4000')
+        search('more')
+        check('the field stands over the first row', p.js("""(() => { const f = document.querySelector('#saved-filter').getBoundingClientRect(), b = document.querySelector('#sheet-body').getBoundingClientRect(),
+            r = document.querySelector('#saved .item').getBoundingClientRect(); return [f.top - b.top < 6, r.top >= f.bottom, r.top - f.bottom < 60]; })()"""), [True, True, True])
+        shot('saved-long')
+        p.key('Escape')
 
         p.js('localStorage.setItem("vesper.saved", JSON.stringify([{ name: "Broken", formula: "C", data: "AQ" }]))')
         panel()

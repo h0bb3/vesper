@@ -42,8 +42,9 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 
 ## Panels and the keyboard
 
-- `openSheet` moves the focus into the panel, `stepFocus` keeps Tab there, and `closeSheet` gives the focus back to what opened the first panel (Menu, also after Menu → Examples). A panel that draws itself again uses `redrawSheet`, never `innerHTML`: otherwise the focus is lost.
-- The focus goes to the panel's body, not to its first control: a second Enter would otherwise choose "Start again". Only a field one is meant to type in gets it directly, and in Examples not on a touch screen, where the keyboard would cover the list.
+- `openSheet` moves the focus into the panel, `stepFocus` keeps Tab there, and `closeSheet` gives the focus back to what opened the first panel (Menu, also after Menu → Examples). A panel that draws itself again uses `redrawSheet`, never `innerHTML`: otherwise the focus is lost. *My molecules* has two fields one types in, so it replaces only its rows (`show` in `sheets.saved`) and moves the focus itself: after Delete to the next row, never to a field, which would bring up a phone's keyboard.
+- The focus goes to the panel's body, not to its first control: a second Enter would otherwise choose "Start again". Only a field one is meant to type in gets it directly, and in Examples not on a touch screen, where the keyboard would cover the list. *My molecules* never gives its search field the focus: the panel is as much for saving.
+- The search in *My molecules* compares after NFKC, since formulas are kept with small figures (H₂O, NH₄⁺) and typed with ordinary ones. The rows carry their place in the whole list, and are looked up again by name before anything is opened or deleted.
 - An agent's command calls `closeSheet` also when nothing is open. It must then leave the focus alone.
 
 ## SMILES, formulas and drawings
