@@ -20,7 +20,7 @@
   {
     "name": "get_molecule",
     "title": "Read the molecule",
-    "description": "What is on the table now, also after the user has built by hand: name, formula, molar mass (g/mol), SMILES, rings, strain energy in Vesper's force field, whether it is polar (dipole_direction points from δ+ to δ−, estimated from electronegativities, formal charges and shape), and every atom. Each atom has its index (used by edit_molecule, measure and twist_bond), position in ångström, formal charge, hybridisation, VSEPR shape, lone pairs, R/S label and bonds. Hydrogens are listed by index on the atom that carries them.",
+    "description": "What is on the table now, also after the user has built by hand: name, formula, molar mass (g/mol), SMILES, rings, functional groups (functional_groups: each one found, with its name and the indices of its atoms), strain energy in Vesper's force field, whether it is polar (dipole_direction points from δ+ to δ−, estimated from electronegativities, formal charges and shape), and every atom. Each atom has its index (used by edit_molecule, measure and twist_bond), position in ångström, formal charge, hybridisation, VSEPR shape, lone pairs, R/S label and bonds. Hydrogens are listed by index on the atom that carries them.",
     "inputSchema": { "type": "object", "properties": {} }
   },
   {

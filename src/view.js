@@ -130,6 +130,7 @@ export function dipoleArrow(mol, style) {
   }
   return { from: V.addScaled(c, dir, lo - 0.55), to: V.addScaled(c, dir, hi + HEAD.long + 0.3), dir, marks };
 }
+const GLOW = { wide: 0.12, alpha: 0.38 };
 const HEAD = { long: 0.5, wide: 0.2 }, SHAFT = 0.065, VEIL = 0.5;
 
 export class Scene {
@@ -145,6 +146,7 @@ export class Scene {
     this.bonds = [];      // { bond, r }
     this.pairs = [];      // { at: [x, y, z] } tips of the lone pairs, for nothing but tests
     this.dipole = null;   // what dipoleArrow gives, when it is shown
+    this.lit = new Set(); // opts.lit, for the tests
     this.marks = [];      // { atom, text, x, y }: the δ+ and δ− that drawOverlay wrote
   }
 
@@ -197,19 +199,20 @@ export class Scene {
   }
 
   /** opts: { style: 'ball' | 'fill' | 'stick', pairs, polarity, back: towards the eye, hydrogens, selected: Set, hover, marked: Set of bonds,
-   *          ghost: { from, to, el }, theme: { edge, accent, pair, dot, dipole } } */
+   *          lit: Set of atoms and bonds that stand in a glow of the accent colour, ghost: { from, to, el }, theme: { edge, accent, pair, dot, dipole } } */
   build(mol, opts) {
     this.ballCount = this.rodCount = this.coneCount = this.veilRodCount = this.veilConeCount = this.glassBallCount = this.glassRodCount = 0;
-    this.atoms = []; this.bonds = []; this.pairs = [];
+    this.atoms = []; this.bonds = []; this.pairs = []; this.lit = opts.lit || new Set();
     this.dipole = opts.polarity && mol.atoms.length ? dipoleArrow(mol, opts.style) : null;
     const { style, theme } = opts, sizes = SIZES[style === 'stick' ? 'stick' : 'ball'];
     const hidden = (a) => !opts.hydrogens && a.el === 1 && a.bonds.length === 1 && other(a.bonds[0], a).el === 6;
-    const outline = (thing) => (opts.selected?.has(thing) || opts.marked?.has(thing) ? [theme.accent, 3.2] : opts.hover === thing ? [theme.accent, 2.2] : [theme.edge, 1.1]);
+    const outline = (thing) => (opts.selected?.has(thing) || opts.marked?.has(thing) || this.lit.has(thing) ? [theme.accent, 3.2] : opts.hover === thing ? [theme.accent, 2.2] : [theme.edge, 1.1]);
 
     for (const a of mol.atoms) {
       if (hidden(a)) continue;
       const r = atomRadius(a, style), [edge, width] = outline(a);
       this.ball(a.p, r, EL[a.el].color, edge, width);
+      if (this.lit.has(a)) this.ball(a.p, r + GLOW.wide, theme.accent, theme.accent, 0, GLOW.alpha);
       this.atoms.push({ atom: a, r });
     }
     if (style !== 'fill') {
@@ -236,7 +239,9 @@ export class Scene {
           this.rod(V.add(a.p, s), V.add(mid, s), r, EL[a.el].color, edge, width);
           this.rod(V.add(mid, s), V.add(b.p, s), r, EL[b.el].color, edge, width);
         }
-        this.bonds.push({ bond, r: bond.order === 1 ? sizes.rod : bond.order === 2 ? sizes.double[1] + sizes.double[0] : sizes.triple[1] + sizes.triple[0] });
+        const thick = bond.order === 1 ? sizes.rod : bond.order === 2 ? sizes.double[1] + sizes.double[0] : sizes.triple[1] + sizes.triple[0];
+        if (this.lit.has(bond)) this.rod(a.p, b.p, thick + GLOW.wide * 0.6, theme.accent, theme.accent, 0, GLOW.alpha);
+        this.bonds.push({ bond, r: thick });
       }
       if (opts.pairs) {
         for (const a of mol.atoms) {

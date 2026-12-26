@@ -69,6 +69,13 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 - The arrow is drawn twice: solid, and faint (`veil…`) where something solid is in front, or space-filling atoms hide its head.
 - `showArrow` in `src/app.js` turns the view a little when the arrow would point at the eye: the best view of ammonia is its flat side, straight along the arrow.
 
+## Functional groups
+
+- `functionalGroups` in `src/chem.js` goes from the most to the least particular: C=O with all that hangs on it, then nitro, S and P, then single O, S, N and halogens, then C=C, C≡C and rings. What an earlier step has taken (`used`) is not told again.
+- It names more kinds than students ask for (enol, carbamate, acid anhydride, carboxylate …), since the plain name would be wrong there: the OH of vitamin C's C=C is no alcohol, an anhydride is not two esters. What has no name here is left out, not given the nearest one: an amidine is not an amine. A new kind is a line in `GROUP_KINDS`, which also sets the order, and a test.
+- Two amides may share their N (imides, caffeine). Aromatic rings are those of `perceive`, so the rings of caffeine and thymine count, and azulene's do not.
+- The panel would cover the molecule, so a tap there closes it and the kinds stand on the card, which has its place on every screen (`showGroups` in `src/app.js`). The marking goes with the card: Close, Esc, an edit, undo, another molecule or another tool. It also holds the molecule's `version`, for changes that go past `changed`. Moving atoms or turning the view leaves it, since the bonds are the same.
+
 ## Mirror image
 
 - `mirror` in `src/app.js` reflects left for right as the molecule is seen on the screen, through its centroid, not along the x of its coordinates: every mirror plane gives the same enantiomer, and this one leaves a long molecule lying as it lay.

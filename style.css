@@ -150,6 +150,8 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 #card .big { font-size: 22px; font-weight: 650; margin: 2px 0; font-variant-numeric: tabular-nums; }
 #card .big small { font-size: 13px; font-weight: 500; color: var(--soft); margin-left: 6px; }
 #card .row { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+#card .head { display: flex; align-items: center; justify-content: space-between; margin: -6px -8px 0 0; }
+#card .head + .row { margin: 2px 0 8px; }
 #card .step { display: inline-flex; align-items: center; background: var(--raised); border-radius: 10px; }
 #card .step button { width: 40px; height: 36px; font-size: 18px; font-weight: 600; }
 #card .step output { min-width: 34px; text-align: center; font-weight: 650; font-variant-numeric: tabular-nums; }
@@ -260,6 +262,8 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 6px 4px; }
 .facts dt { color: var(--soft); }
 .facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.facts .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.facts .chips + small { margin-top: 4px; }
 .facts dd small { display: block; font-size: 12.5px; font-weight: 400; color: var(--soft); }
 .bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--raised); margin: 8px 4px 4px; }
 .bar i { display: block; height: 100%; }

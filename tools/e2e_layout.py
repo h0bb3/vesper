@@ -1,5 +1,5 @@
 """Nothing covers anything else: the top bar, the card, the buttons at the side, the tools and the molecule, on phones
-held both ways and on a desktop. From the first visit's welcome through Build, Measure and Twist.
+held both ways and on a desktop. From the first visit's welcome through Build, Measure and Twist, and the functional groups.
 tools/check_live.py walks the same way through the published page.
 
     python tools/e2e_layout.py [folder]     with a folder: keeps pictures of the stages there
@@ -113,6 +113,18 @@ def walk(p, check, touch, least, shot=lambda name: None):
     })()'''), '')
     press('#tools [data-tool=build]')
     look('build again', False)
+    # a molecule with many functional groups, and the card that lists them
+    p.js('import("./src/library.js").then((l) => { const e = l.EXAMPLES.flatMap((s) => s.items).find((x) => x.name === "Penicillin G"); vesper.open(vesper.state.mol.constructor.fromJSON(e.data), e.name); })')
+    settle()
+    press('#formula')
+    p.wait('!document.querySelector("#sheet").hidden && !document.querySelector("#sheet").getAnimations().length')
+    p.js('document.querySelector("#sheet [data-group=Amide]").scrollIntoView({ block: "center" })')
+    press('#sheet [data-group=Amide]')
+    look('functional groups', True)
+    press('#card [data-act=groups-close]')
+    settle()
+    press('#undo')      # butane again
+    settle()
 
 
 def first_visit(p):

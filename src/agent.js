@@ -2,7 +2,7 @@
 // when the molecule has come to rest. What each one takes is written in agent-tools.json. They come over the relay
 // (bridge.js), or from the MCP server on this computer (tools/mcp_server.py).
 import { Molecule, neighbours, other } from './molecule.js';
-import { perceive, formulaText, molarMass, polarity, polarityWords } from './chem.js';
+import { perceive, formulaText, functionalGroups, molarMass, polarity, polarityWords } from './chem.js';
 import { ForceField, KJ } from './forcefield.js';
 import * as build from './builder.js';
 import { EL } from './periodic.js';
@@ -46,6 +46,7 @@ export function createAgent(app, tools) {
       atom_count: mol.atoms.length,
       pieces: mol.pieces().length,
       rings: d.rings.map((r) => ({ atoms: r.atoms.map((a) => a.i), aromatic: r.aromatic })),
+      functional_groups: functionalGroups(mol).map((g) => ({ name: g.name, atoms: g.atoms.map((a) => a.i) })),
       strain_energy_kj_mol: round(energy, 1),
       polarity: { is: polar.title, why: polar.why, dipole_direction: polarity(mol).dir?.map((x) => round(x, 3)) },
       atoms: mol.atoms.filter((a) => !carried(a)).map((a) => {

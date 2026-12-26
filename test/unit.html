@@ -5,7 +5,7 @@
 <pre id="out">running…</pre>
 <script type="module">
 import { results, notes } from './harness.js';
-const files = new URLSearchParams(location.search).get('only')?.split(',') || ['core', 'formats', 'polarity'];
+const files = new URLSearchParams(location.search).get('only')?.split(',') || ['core', 'formats', 'polarity', 'groups'];
 try {
   for (const f of files) await import(`./${f}.test.js`);
 } catch (e) {

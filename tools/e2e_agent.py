@@ -81,6 +81,7 @@ def main():
         # opening
         got = use('load_molecule', name='caffeine')
         check('a molecule asked for by name comes up in the page', on_screen(), ['C₈H₁₀N₄O₂', 'Caffeine'])
+        check('its functional groups are told, with their atoms', [(g['name'], len(g['atoms'])) for g in got['functional_groups']], [('Amide', 3), ('Amide', 4), ('Aromatic ring', 6), ('Aromatic ring', 5)])
         check('and is described', [got['formula'], got['molar_mass'], got['atom_count'], len(got['rings'])], ['C₈H₁₀N₄O₂', 194.194, 24, 2])
         check('it is at rest when the answer comes', p.js('!vesper.state.relax && !vesper.state.fly'))
         check('the user sees who did it', p.js('document.querySelector("#toast").textContent'), 'AI agent: open a molecule')
