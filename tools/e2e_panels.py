@@ -618,6 +618,18 @@ def run(shots, size, touch):
         check('the field stands over the first row', p.js("""(() => { const f = document.querySelector('#saved-filter').getBoundingClientRect(), b = document.querySelector('#sheet-body').getBoundingClientRect(),
             r = document.querySelector('#saved .item').getBoundingClientRect(); return [f.top - b.top < 6, r.top >= f.bottom, r.top - f.bottom < 60]; })()"""), [True, True, True])
         shot('saved-long')
+        # back up through the rows with the keyboard: none may have the focus under the field
+        p.js('document.querySelectorAll("#saved [data-act=drop]")[40].focus()')
+        under = []
+        for _ in range(30):
+            p.key('Tab', modifiers=SHIFT)
+            under.append(p.js('document.activeElement.getBoundingClientRect().top - document.querySelector("#saved-filter").getBoundingClientRect().bottom'))
+        check('Shift+Tab stops at nothing that is hidden under the field', min(under), lambda v: v >= 0)
+        # another tab empties the list while one types
+        on('#saved-filter input')
+        p.js('localStorage.removeItem("vesper.saved")')
+        p.type('x')
+        check('when the field goes the focus stays in the panel', focus(), 'sheet-body')
         p.key('Escape')
 
         p.js('localStorage.setItem("vesper.saved", JSON.stringify([{ name: "Broken", formula: "C", data: "AQ" }]))')
@@ -626,6 +638,8 @@ def run(shots, size, touch):
         check('one that cannot be read is named', p.js('document.querySelector("#sdf-status").textContent'), 'Too large or damaged, so not in the file: Broken')
         check('where it can be seen', p.js('(() => { const e = document.querySelector("#sdf-status"), r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + 5, r.top + 5)); })()'))
         shot('saved-broken')
+        press('#saved [data-act=drop]')
+        check('and no longer when it is deleted', p.js('document.querySelector("#sdf-status").textContent'), '')
         p.key('Escape')
 
         errors = [e for e in p.errors() if 'goatcounter' not in e]

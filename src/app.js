@@ -1318,6 +1318,7 @@ const sheets = {
         if (!state.mol.atoms.length) return;
         keep(name.value.trim());
         name.value = state.name;
+        $('#sdf-status').textContent = '';
         body.focus({ preventScroll: true });            // so that a phone puts its keyboard away
         toast('Saved');
         return show();
@@ -1335,9 +1336,11 @@ const sheets = {
         const place = [...rows.children].indexOf(b.parentElement);
         if (at >= 0) now.splice(at, 1);
         store.set('saved', now);
+        $('#sdf-status').textContent = '';              // it may name the one that is gone
         show();
         // on to the next one, but never to a field: on a phone that would bring the keyboard up
-        ([...rows.querySelectorAll('[data-act=drop]')].slice(0, place + 1).pop() || body).focus({ preventScroll: true });
+        const next = [...rows.querySelectorAll('[data-act=drop]')].slice(0, place + 1).pop();
+        if (next) next.focus(); else body.focus({ preventScroll: true });
       } else if (act === 'load') {
         const { name, data } = now[at] || picked;
         closeSheet();
@@ -1357,6 +1360,7 @@ const sheets = {
       else if (!sheet.style.height) sheet.style.height = `${sheet.offsetHeight}px`;
       found = [...list.keys()].filter((i) => { const [n, f] = [list[i].name, list[i].formula].map(plain); return words.every((w) => n.includes(w) || f.includes(w)); });
       rows.innerHTML = list.length ? found.map((i) => row(list[i], i)).join('') : '<p>Nothing saved yet. Saved molecules stay in this browser on this device.</p>';
+      if (!list.length && filter.contains(document.activeElement)) body.focus({ preventScroll: true });      // another tab emptied the list
       $('#save-file').hidden = filter.hidden = !list.length;
       $('#filter-status').textContent = !words.length ? '' : found.length ? `${found.length} of ${list.length} molecule${list.length > 1 ? 's' : ''}.` : 'No saved molecule has that name or formula.';
     };
