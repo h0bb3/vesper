@@ -1,7 +1,9 @@
 // What the bonds say about each atom: how many bonds it wants, its lone pairs, its steric number,
-// hybridisation and shape (VSEPR), the rings it is in and whether they are aromatic.
+// hybridisation and shape (VSEPR), the rings it is in and whether they are aromatic. And, from the positions too,
+// how the bonds' polarity adds up to a dipole.
 import { EL, group, period, valenceElectrons, isMetal, hillOrder } from './periodic.js';
 import { neighbours, other, hydrogens } from './molecule.js';
+import * as V from './vec.js';
 
 export const bondOrderSum = (atom) => atom.bonds.reduce((s, b) => s + b.order, 0);
 
@@ -200,6 +202,82 @@ export function formulaText(mol, more = 0) {
 }
 
 export const molarMass = (mol) => mol.atoms.reduce((s, a) => s + EL[a.el].mass, 0);
+
+const PULL = 0.18;        // the charge (e) that one step of Pauling electronegativity moves along a single bond: from HCl, 1.08 D at 1.27 Å
+const DEBYE = 4.803;      // one elementary charge moved one ångström
+const POLAR_BOND = 0.4;   // from this difference in electronegativity on a bond is called polar: C–N and C–Br are, C–H is not
+const POLAR = 0.15;       // debye: below this a molecule is called nonpolar. What is left over in hydrocarbons is under 0.1, aniline has 0.2
+
+/** Which way the electrons are pulled, from Pauling's electronegativities, the formal charges and where the atoms are.
+ *    kind     'polar' | 'nonpolar' | 'ion' (charged as a whole) | 'pieces' (several molecules) | 'salt' (several ions)
+ *    dipole   from δ+ to δ−, in debye, as this simple model has it; null unless there is one neutral molecule
+ *    dir      the same as a unit vector, only when the molecule is polar
+ *    even     nonpolar by symmetry, although its bonds pull: they do so evenly in all directions
+ *    marks    Map atom → 1 (δ+) or -1 (δ−), for atoms in clearly polar bonds that carry no formal charge */
+export function polarity(mol) {
+  const info = perceive(mol).bond, order = new Map(), formal = mol.atoms.map((a) => a.q);
+  for (const b of mol.bonds) order.set(b, info.get(b).aromatic ? 1.5 : b.order);
+  // equal ends of a carboxylate, nitro or sulfonate group share its double bonds and its charge
+  for (const centre of mol.atoms) {
+    const ends = new Map();
+    for (const b of centre.bonds) {
+      const x = other(b, centre);
+      if (x.bonds.length === 1 && x.el !== 1) ends.set(x.el, [...(ends.get(x.el) || []), b]);
+    }
+    for (const list of ends.values()) {
+      if (new Set(list.map((b) => b.order)).size < 2) continue;
+      const mean = (f) => list.reduce((s, b) => s + f(b), 0) / list.length;
+      const o = mean((b) => b.order), q = mean((b) => other(b, centre).q);
+      for (const b of list) { order.set(b, o); formal[other(b, centre).i] = q; }
+    }
+  }
+  const charge = formal.slice(), clear = formal.slice();
+  let pulls = false;
+  for (const b of mol.bonds) {
+    const p = EL[b.a.el].en, q = EL[b.b.el].en;
+    if (p == null || q == null) continue;
+    const moved = (q - p) * PULL * order.get(b);                 // above zero: a loses it to b
+    if (moved) pulls = true;
+    charge[b.a.i] += moved; charge[b.b.i] -= moved;
+    if (Math.abs(q - p) >= POLAR_BOND) { clear[b.a.i] += moved; clear[b.b.i] -= moved; }
+  }
+  const marks = new Map();
+  for (const a of mol.atoms) if (!a.q && Math.abs(clear[a.i]) > 0.05) marks.set(a, Math.sign(clear[a.i]));
+
+  const pieces = mol.pieces(), net = (atoms) => atoms.reduce((s, a) => s + a.q, 0);
+  const none = (kind) => ({ kind, dipole: null, dir: null, even: false, marks });
+  if (pieces.length > 1) return none(pieces.some(net) ? 'salt' : 'pieces');
+  if (net(mol.atoms)) return none('ion');
+  const c = mol.centroid();
+  const dipole = mol.atoms.reduce((s, a) => V.addScaled(s, V.sub(a.p, c), -charge[a.i] * DEBYE), [0, 0, 0]), size = V.len(dipole);
+  if (size >= POLAR) return { kind: 'polar', dipole, dir: V.scale(dipole, 1 / size), even: false, marks };
+  return { kind: 'nonpolar', dipole, dir: null, even: pulls && balanced(mol, c), marks };
+}
+
+/** Do the atoms of each element lie evenly around the centre? They do in every molecule whose symmetry forbids a dipole
+ *  (CO2, methane, benzene), and not in one where it is merely small (toluene, propane). */
+function balanced(mol, centre) {
+  const sums = new Map();
+  for (const a of mol.atoms) {
+    const s = sums.get(a.el) || { n: 0, v: [0, 0, 0] };
+    s.n++; s.v = V.add(s.v, V.sub(a.p, centre));
+    sums.set(a.el, s);
+  }
+  return [...sums.values()].every((s) => V.len(s.v) / s.n < 0.05);
+}
+
+/** What polarity() found in words: { title, why }. */
+export function polarityWords(mol) {
+  const { kind, even, marks } = polarity(mol), d = perceive(mol);
+  if (kind === 'salt') return { title: 'Ionic', why: 'It is made of separate ions, each with a charge of its own.' };
+  if (kind === 'pieces') return { title: 'Several molecules', why: 'Each has a polarity of its own: open one at a time to see it.' };
+  if (kind === 'ion') return { title: 'Charged ion', why: 'The charge as a whole matters more than how it is spread, and the dipole of an ion depends on the point it is measured from.' };
+  if (kind === 'polar') return { title: 'Polar', why: 'The pulls of its bonds do not cancel in this shape: one side is slightly positive (δ+), the other slightly negative (δ−).' };
+  if (even) return { title: 'Nonpolar (symmetric)', why: `${marks.size ? 'Its bonds are polar' : 'Its bonds are slightly polar'}, but in this shape they pull evenly in opposite directions and cancel.` };
+  if (marks.size) return { title: 'Nonpolar', why: 'It has polar bonds, but in this shape their pulls almost cancel.' };
+  const pair = mol.atoms.some((a) => a.bonds.length > 1 && d.atom[a.i].lp);
+  return { title: 'Nonpolar', why: `Its atoms pull on the electrons almost equally.${pair ? ' Its lone pairs, which are not counted here, can still give it a small dipole.' : ''}` };
+}
 
 /** The partner group of an element, for the words on an atom's card. */
 export function describe(mol, atom) {

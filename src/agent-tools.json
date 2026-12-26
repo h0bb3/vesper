@@ -20,7 +20,7 @@
   {
     "name": "get_molecule",
     "title": "Read the molecule",
-    "description": "What is on the table now, also after the user has built by hand: name, formula, molar mass (g/mol), SMILES, rings, strain energy in Vesper's force field, and every atom. Each atom has its index (used by edit_molecule, measure and twist_bond), position in ångström, formal charge, hybridisation, VSEPR shape, lone pairs, R/S label and bonds. Hydrogens are listed by index on the atom that carries them.",
+    "description": "What is on the table now, also after the user has built by hand: name, formula, molar mass (g/mol), SMILES, rings, strain energy in Vesper's force field, whether it is polar (dipole_direction points from δ+ to δ−, estimated from electronegativities, formal charges and shape), and every atom. Each atom has its index (used by edit_molecule, measure and twist_bond), position in ångström, formal charge, hybridisation, VSEPR shape, lone pairs, R/S label and bonds. Hydrogens are listed by index on the atom that carries them.",
     "inputSchema": { "type": "object", "properties": {} }
   },
   {
@@ -88,6 +88,7 @@
         "style": { "type": "string", "enum": ["ball", "fill", "stick"], "description": "Ball and stick, space-filling, or sticks" },
         "labels": { "type": "string", "enum": ["none", "hetero", "all"], "description": "Element symbols on no atoms, on all but C and H, or on all" },
         "lone_pairs": { "type": "boolean" },
+        "polarity": { "type": "boolean", "description": "δ+ and δ− on atoms in polar bonds, and an arrow for the dipole of a polar molecule, from its positive side to its negative" },
         "stereo": { "type": "boolean", "description": "R, S, E and Z labels" },
         "hydrogens": { "type": "boolean", "description": "Show the hydrogens on carbon" },
         "theme": { "type": "string", "enum": ["auto", "light", "dark"] },

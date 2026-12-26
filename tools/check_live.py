@@ -1,5 +1,5 @@
 """Opens the published site as a phone would and checks that it works there: the page loads, nothing covers anything else, a molecule can be
-built with a finger, files dropped on it open, mirror images are made, the examples and PubChem answer, an AI agent reaches the page through the relay, and the files a
+built with a finger, files dropped on it open, mirror images are made, dipoles are shown, the examples and PubChem answer, an AI agent reaches the page through the relay, and the files a
 link preview or a home screen needs exist.
 Visits by this script are not counted.
 
@@ -17,6 +17,7 @@ from browser import Browser  # noqa: E402
 from e2e_layout import SIZES, run_all  # noqa: E402
 import e2e_drop  # noqa: E402
 import e2e_mirror  # noqa: E402
+import e2e_polarity  # noqa: E402
 
 sys.stdout.reconfigure(encoding='utf-8')
 URL = sys.argv[1] if len(sys.argv) > 1 else 'https://h0bb3.github.io/vesper/'
@@ -80,6 +81,7 @@ def main():
     failures.extend(run_all([s for s in SIZES if s[0] in ((390, 844), (844, 390), (1440, 900))], visit=first_visit))
     failures.extend(e2e_drop.run_all(visit=first_visit))
     failures.extend(e2e_mirror.run_all(visit=first_visit))
+    failures.extend(e2e_polarity.run_all(visit=first_visit))
     print('--- 1440 x 900')
     wide()
     print('--- 390 x 844, touch')

@@ -1,11 +1,11 @@
 // The page: what a tap or a drag does with each tool, the panels, undo, saving, and the loop that draws.
 import { Molecule, neighbours, other } from './molecule.js';
-import { perceive, formula, formulaText, missingHydrogens, molarMass } from './chem.js';
+import { perceive, formula, formulaText, missingHydrogens, molarMass, polarityWords } from './chem.js';
 import { ForceField, KJ } from './forcefield.js';
 import * as build from './builder.js';
 import { EL, tableCell } from './periodic.js';
 import { Renderer } from './renderer.js';
-import { Camera, Scene, pick, drawOverlay } from './view.js';
+import { Camera, Scene, pick, drawOverlay, dipoleArrow } from './view.js';
 import { stereoLabels, isOwnMirror } from './stereo.js';
 import { parseMol, records, writeMol, writeSdf, writeXyz, pack, unpack, toSmiles } from './formats.js';
 import * as V from './vec.js';
@@ -52,7 +52,7 @@ const store = {
   },
 };
 
-const settings = Object.assign({ style: 'ball', labels: 'hetero', pairs: false, hydrogens: true, stereo: true, autoH: true, theme: 'auto' }, store.get('settings', {}));
+const settings = Object.assign({ style: 'ball', labels: 'hetero', pairs: false, polarity: false, hydrogens: true, stereo: true, autoH: true, theme: 'auto' }, store.get('settings', {}));
 build.settings.autoH = settings.autoH;
 
 const state = {
@@ -78,8 +78,8 @@ function readTheme() {
   const text = (name) => css.getPropertyValue(name).trim();
   const rgb = (name) => { const h = text(name).replace('#', ''); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255); };
   theme = {
-    top: rgb('--bg-top'), bottom: rgb('--bg-bottom'), fog: rgb('--fog'), edge: rgb('--edge'), accent: rgb('--accent'), pair: rgb('--pair'), dot: rgb('--dot'),
-    accentCss: text('--accent'), softCss: text('--soft'), inkCss: text('--ink'), plus: text('--plus'), minus: text('--minus'), badge: text('--badge'), badgeText: text('--badge-ink'),
+    top: rgb('--bg-top'), bottom: rgb('--bg-bottom'), fog: rgb('--fog'), edge: rgb('--edge'), accent: rgb('--accent'), pair: rgb('--pair'), dot: rgb('--dot'), dipole: rgb('--dipole'),
+    accentCss: text('--accent'), softCss: text('--soft'), inkCss: text('--ink'), plus: text('--plus'), minus: text('--minus'), badge: text('--badge'), badgeText: text('--badge-ink'), halo: text('--fog'),
   };
 }
 
@@ -150,7 +150,7 @@ function frame(now) {
 
 function draw() {
   scene.build(state.mol, {
-    style: settings.style, pairs: settings.pairs, hydrogens: settings.hydrogens, theme,
+    style: settings.style, pairs: settings.pairs, polarity: settings.polarity, back: camera.axes().back, hydrogens: settings.hydrogens, theme,
     selected: new Set(state.selected), marked: new Set(state.twist ? [state.twist.bond] : []), hover: state.hover, ghost: state.ghost,
   });
   let near = Infinity, far = -Infinity;
@@ -159,7 +159,7 @@ function draw() {
   renderer.draw({
     view: camera.view(), proj: camera.proj(), pixel: 2 * Math.tan(camera.fov / 2) / camera.h, depth: [near, Math.max(far, near + 9)],
     top: theme.top, bottom: theme.bottom, fog: theme.fog,
-    balls: scene.balls, ballCount: scene.ballCount, rods: scene.rods, rodCount: scene.rodCount,
+    balls: scene.balls, ballCount: scene.ballCount, rods: scene.rods, rodCount: scene.rodCount, cones: scene.cones, coneCount: scene.coneCount,
     glassBalls: scene.glassBalls, glassBallCount: scene.glassBallCount, glassRods: scene.glassRods, glassRodCount: scene.glassRodCount,
   });
   drawOverlay(octx, camera, scene, {
@@ -172,7 +172,13 @@ function bounds() {
   const atoms = state.mol.atoms;
   if (!atoms.length) { state.centre = [0, 0, 0]; state.radius = 2; return; }
   state.centre = state.mol.centroid();
-  state.radius = Math.max(...atoms.map((a) => V.dist(a.p, state.centre) + (settings.style === 'fill' ? EL[a.el].vdw : 0.6)));
+  state.radius = Math.max(...atoms.map((a) => V.dist(a.p, state.centre) + (settings.style === 'fill' ? EL[a.el].vdw : 0.6)), ...arrowEnds().map((p) => V.dist(p, state.centre)));
+}
+
+/** The two ends of the dipole's arrow, when there is one: it reaches outside the atoms and must fit on the screen too. */
+function arrowEnds() {
+  const arrow = settings.polarity && state.mol.atoms.length ? dipoleArrow(state.mol, settings.style) : null;
+  return arrow?.dir ? [arrow.from, arrow.to] : [];
 }
 
 /** From how far the whole molecule shows. A small molecule is not blown up to fill the screen. */
@@ -216,7 +222,29 @@ function bestView() {
   const wide = camera.w - camera.inset.left - camera.inset.right > camera.h - camera.inset.top - camera.inset.bottom;
   const right = wide ? long : second, up = wide ? second : V.scale(long, -1);
   const q = V.qFromBasis(right, up, V.cross(right, up));
-  return V.qNorm(V.qMul(V.qMul(V.qFromAxis([1, 0, 0], 0.3), V.qFromAxis([0, 1, 0], -0.4)), q));
+  return showArrow(V.qNorm(V.qMul(V.qMul(V.qFromAxis([1, 0, 0], 0.3), V.qFromAxis([0, 1, 0], -0.4)), q)));
+}
+
+/** The view q, turned just enough that the arrow of the dipole, when it is shown, does not point straight at the eye or away
+    from it: the flat side of ammonia is the one where nothing of its arrow can be seen. */
+function showArrow(q) {
+  const dir = settings.polarity && state.mol.atoms.length ? dipoleArrow(state.mol, settings.style).dir : null;
+  if (!dir) return q;
+  const v = V.qRotate(q, dir), most = 0.5, flat = Math.hypot(v[0], v[1]);
+  if (Math.abs(v[2]) <= most) return q;
+  const towards = flat > 1e-3 ? Math.atan2(v[1], v[0]) : Math.PI / 2, atoms = state.mol.atoms;
+  let best = null;
+  for (const turn of [0, 0.4, -0.4, 0.8, -0.8]) {               // the nearest one that hides no atom behind another
+    const a = towards + turn, wide = Math.sqrt(1 - most * most), to = [wide * Math.cos(a), wide * Math.sin(a), Math.sign(v[2]) * most];
+    const view = V.qNorm(V.qMul(V.qFromAxis(V.norm(V.cross(v, to)), Math.acos(Math.min(1, V.dot(v, to)))), q));
+    if (atoms.length > 60) return view;
+    const flatly = atoms.map((x) => V.qRotate(view, x.p));
+    let gap = Infinity;
+    flatly.forEach((p, i) => { for (let j = 0; j < i; j++) gap = Math.min(gap, Math.hypot(p[0] - flatly[j][0], p[1] - flatly[j][1])); });
+    if (!best || gap > best.gap) best = { gap, view };
+    if (gap > 0.5) break;
+  }
+  return best.view;
 }
 
 /** Brings the molecule back into the free part of the screen when some of it has left; `all`: fit it exactly. */
@@ -224,8 +252,8 @@ function keepInView(all = false) {
   if (!state.mol.atoms.length) return;
   bounds();
   const need = fitDistance(), edge = 14, i = camera.inset;
-  const out = state.mol.atoms.some((a) => {
-    const s = camera.project(a.p);
+  const out = [...state.mol.atoms.map((a) => a.p), ...arrowEnds()].some((p) => {
+    const s = camera.project(p);
     return !s || s.x < i.left + edge || s.x > camera.w - i.right - edge || s.y < i.top + edge || s.y > camera.h - i.bottom - edge;
   });
   if (all || out) flyTo({ target: state.centre.slice(), dist: all ? need : Math.max(need, camera.dist) });
@@ -963,6 +991,11 @@ function saveSetting(key, value) {
   build.settings.autoH = settings.autoH;
   if (key === 'theme') applyTheme();
   bounds();
+  if (key === 'polarity' && value) {
+    keepInView();
+    const q = showArrow(camera.q);
+    if (q !== camera.q) { if (state.fly) state.fly.to.q = q; else flyTo({ q }); }
+  }
   redraw();
 }
 
@@ -1156,6 +1189,7 @@ const sheets = {
       <h3>Element symbols</h3>${seg('labels', [['none', 'None'], ['hetero', 'Not C or H'], ['all', 'All']], settings.labels)}
       <h3>Show</h3><div class="list">
       ${toggle('pairs', 'Lone pairs', settings.pairs, 'the electron pairs that are not in bonds')}
+      ${toggle('polarity', 'Polarity and dipole', settings.polarity, 'δ+ and δ− on atoms, an arrow from the positive side to the negative')}
       ${toggle('stereo', 'R, S, E and Z', settings.stereo, 'labels at stereocentres and double bonds')}
       ${toggle('hydrogens', 'Hydrogens on carbon', settings.hydrogens)}
       </div>
@@ -1408,13 +1442,14 @@ const sheets = {
     const share = Object.entries({ Bonds: [parts.bonds, '#5a48d6'], Angles: [parts.angles, '#e0a030'], Rotations: [parts.torsions, '#2f9e7a'], Contacts: [Math.max(0, parts.contacts), '#c9503c'] });
     const sum = share.reduce((s, [, [v]]) => s + Math.max(0, v), 0) || 1;
     const smiles = toSmiles(mol), marks = [...stereoLabels(mol).values()], at = state.at;
-    const hands = marks.some((m) => m === 'R' || m === 'S') || isOwnMirror(mol) === false;
+    const hands = marks.some((m) => m === 'R' || m === 'S') || isOwnMirror(mol) === false, polar = polarityWords(mol);
     const html = `<dl class="facts">
       <dt>Formula</dt><dd>${f.parts.map(([s, n]) => s + (n > 1 ? `<sub>${n}</sub>` : '')).join('')}${f.charge ? `<sup>${Math.abs(f.charge) > 1 ? Math.abs(f.charge) : ''}${f.charge > 0 ? '+' : '−'}</sup>` : ''}</dd>
       <dt>Molar mass</dt><dd>${molarMass(mol).toFixed(3)} g/mol</dd>
       <dt>Atoms</dt><dd>${mol.atoms.length}, in ${mol.pieces().length === 1 ? 'one piece' : mol.pieces().length + ' pieces'}</dd>
       <dt>Rings</dt><dd>${d.rings.length ? `${d.rings.length}${d.rings.some((r) => r.aromatic) ? `, ${d.rings.filter((r) => r.aromatic).length} aromatic` : ''}` : 'none'}</dd>
       <dt>Stereo</dt><dd>${marks.length ? marks.join(', ') : 'no labelled centres or double bonds'}</dd>
+      <dt>Polarity</dt><dd id="polarity">${polar.title}<small>${polar.why}</small></dd>
       <dt>SMILES</dt><dd><span id="smiles">${esc(smiles)}</span></dd>
       </dl>
       <div class="row" style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 4px"><button class="btn main" data-act="name">Name it with PubChem</button><button class="btn" data-act="copy">Copy SMILES</button>${hands ? '<button class="btn" data-act="mirror">Make mirror image</button>' : ''}</div>
@@ -1493,13 +1528,13 @@ const sheets = {
       <h3>Building</h3>
       <p><b>Tap a hydrogen</b> (or any atom) to turn it into the element you picked. <b>Tap a bond</b> to step through single, double, triple. <b>Drag from an atom</b> onto another to bond them (that is how rings close), or outwards to add an atom; this is also how sulfur gets to six fluorines. <b>Groups</b> puts a whole phenyl, carboxyl or nitro group in place of a hydrogen.</p>
       <h3>Looking</h3>
-      <p>One finger on the background turns the molecule, two fingers zoom, slide and roll it. With a mouse: drag, wheel, and right-drag to slide. The eye button changes the style and shows <b>lone pairs</b> and <b>R/S, E/Z</b> labels.</p>
+      <p>One finger on the background turns the molecule, two fingers zoom, slide and roll it. With a mouse: drag, wheel, and right-drag to slide. The eye button changes the style and shows <b>lone pairs</b>, <b>R/S, E/Z</b> labels and <b>polarity</b>: δ+ and δ− on the atoms and an arrow for the dipole, whose crossed end is the positive one.</p>
       <h3>Learning from it</h3>
-      <p><b>Measure</b>: tap one atom for its hybridisation, shape (AXE notation) and formal charge; two, three or four atoms for a distance, angle or dihedral. <b>Twist</b>: tap a bond to see the energy of a full turn around it, and drag to the conformer you want: staggered and eclipsed ethane, anti and gauche butane. <b>Move</b>: pull an atom and feel a ring resist. Tap the formula for the molar mass, SMILES and the name from PubChem.</p>
+      <p><b>Measure</b>: tap one atom for its hybridisation, shape (AXE notation) and formal charge; two, three or four atoms for a distance, angle or dihedral. <b>Twist</b>: tap a bond to see the energy of a full turn around it, and drag to the conformer you want: staggered and eclipsed ethane, anti and gauche butane. <b>Move</b>: pull an atom and feel a ring resist. Tap the formula for the molar mass, polarity, SMILES and the name from PubChem.</p>
       <h3>With an AI agent</h3>
       <p>Claude Code, Codex, ChatGPT and other AI agents can work in Vesper: ask for a molecule and it comes up here. ${mayConnect ? 'Choose <b>Connect an AI agent</b> in the menu. ' : ''}<a href="https://github.com/h0bb3/vesper#let-an-ai-agent-drive-it" target="_blank" rel="noopener">What an agent can do</a>.</p>
       <h3>What it is not</h3>
-      <p>The shapes come from rules and a simple force field, not from quantum chemistry. Bond lengths are usually within a few hundredths of an ångström and conformer energies within a few kJ/mol for ordinary organic molecules; hydrogen bonds and charges between atoms are not in the model. R and S use the first CIP rule only, which covers nearly every textbook case; where it does not decide, no label is shown.</p>
+      <p>The shapes come from rules and a simple force field, not from quantum chemistry. Bond lengths are usually within a few hundredths of an ångström and conformer energies within a few kJ/mol for ordinary organic molecules; hydrogen bonds and charges between atoms are not in the model. The dipole is added up from electronegativities, formal charges and the shape: it shows whether and which way a molecule is polar, not how strongly, and lone pairs are not counted. R and S use the first CIP rule only, which covers nearly every textbook case; where it does not decide, no label is shown.</p>
       <h3>Privacy and source</h3>
       <p>Your molecules stay in your browser. Only when you ask for a name or look a molecule up is that sent to <a href="https://pubchem.ncbi.nlm.nih.gov/" target="_blank" rel="noopener">PubChem</a>. An AI agent you connect sees the molecule and My molecules, may look things up in PubChem, and is reached through vibedit.app, which keeps nothing. Visits are counted without cookies (GoatCounter). Vesper is free and open source (MIT): <a href="https://github.com/h0bb3/vesper" target="_blank" rel="noopener">github.com/h0bb3/vesper</a>. Element data and example structures are from PubChem.</p>
       <p class="note">Shortcuts on a keyboard: <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo, <kbd>Esc</kbd> close or deselect. A MOL or SDF file can also be dropped on the page.</p>`, null);

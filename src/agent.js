@@ -2,7 +2,7 @@
 // when the molecule has come to rest. What each one takes is written in agent-tools.json. They come over the relay
 // (bridge.js), or from the MCP server on this computer (tools/mcp_server.py).
 import { Molecule, neighbours, other } from './molecule.js';
-import { perceive, formulaText, molarMass } from './chem.js';
+import { perceive, formulaText, molarMass, polarity, polarityWords } from './chem.js';
 import { ForceField, KJ } from './forcefield.js';
 import * as build from './builder.js';
 import { EL } from './periodic.js';
@@ -36,7 +36,7 @@ export function createAgent(app, tools) {
   function describe() {
     const mol = state.mol;
     if (!mol.atoms.length) return { empty: true, atoms: [] };
-    const d = perceive(mol), marks = stereoLabels(mol), energy = new ForceField(mol).energy() * KJ;
+    const d = perceive(mol), marks = stereoLabels(mol), energy = new ForceField(mol).energy() * KJ, polar = polarityWords(mol);
     const carried = (a) => a.el === 1 && !a.q && a.bonds.length === 1 && other(a.bonds[0], a).el !== 1;
     return {
       name: state.name || undefined,
@@ -47,6 +47,7 @@ export function createAgent(app, tools) {
       pieces: mol.pieces().length,
       rings: d.rings.map((r) => ({ atoms: r.atoms.map((a) => a.i), aromatic: r.aromatic })),
       strain_energy_kj_mol: round(energy, 1),
+      polarity: { is: polar.title, why: polar.why, dipole_direction: polarity(mol).dir?.map((x) => round(x, 3)) },
       atoms: mol.atoms.filter((a) => !carried(a)).map((a) => {
         const at = d.atom[a.i], hs = neighbours(a).filter(carried).map((h) => h.i);
         return {
@@ -216,7 +217,7 @@ export function createAgent(app, tools) {
     },
 
     async set_view(a) {
-      const names = { style: 'style', labels: 'labels', lone_pairs: 'pairs', stereo: 'stereo', hydrogens: 'hydrogens', theme: 'theme' };
+      const names = { style: 'style', labels: 'labels', lone_pairs: 'pairs', polarity: 'polarity', stereo: 'stereo', hydrogens: 'hydrogens', theme: 'theme' };
       for (const [k, key] of Object.entries(names)) if (a[k] != null) app.saveSetting(key, a[k]);
       if (a.reset || a.turn || a.zoom) {
         app.bounds();

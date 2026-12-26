@@ -7,7 +7,7 @@
   --ink: #1c2028; --soft: #646b78; --line: rgba(28, 32, 40, .12);
   --panel: rgba(255, 255, 255, .88); --panel-solid: #ffffff; --raised: #f1efea;
   --accent: #5a48d6; --accent-ink: #ffffff; --accent-soft: #e9e6ff;
-  --edge: #252a33; --pair: #8f7cf2; --dot: #2a2060;
+  --edge: #252a33; --pair: #8f7cf2; --dot: #2a2060; --dipole: #0f8f86;
   --plus: #c9372c; --minus: #2f5fd0; --badge: #1c2028; --badge-ink: #ffffff;
   --shadow: 0 6px 24px rgba(30, 30, 60, .14), 0 1px 3px rgba(30, 30, 60, .10);
   --radius: 16px;
@@ -19,7 +19,7 @@
   --ink: #eef0fb; --soft: #a2a7c4; --line: rgba(238, 240, 251, .14);
   --panel: rgba(27, 28, 58, .86); --panel-solid: #1c1d3c; --raised: #2a2b52;
   --accent: #a596ff; --accent-ink: #14122e; --accent-soft: #343068;
-  --edge: #05060f; --pair: #b9adff; --dot: #f4f1ff;
+  --edge: #05060f; --pair: #b9adff; --dot: #f4f1ff; --dipole: #35cfc0;
   --plus: #ff7a6b; --minus: #7da2ff; --badge: #eef0fb; --badge-ink: #14122e;
   --shadow: 0 6px 24px rgba(0, 0, 0, .45), 0 1px 3px rgba(0, 0, 0, .3);
 }
@@ -260,6 +260,7 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 6px 4px; }
 .facts dt { color: var(--soft); }
 .facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.facts dd small { display: block; font-size: 12.5px; font-weight: 400; color: var(--soft); }
 .bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--raised); margin: 8px 4px 4px; }
 .bar i { display: block; height: 100%; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 4px; font-size: 12.5px; color: var(--soft); }

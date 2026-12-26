@@ -1,7 +1,7 @@
 // The camera, the list of shapes to draw for a molecule, finding what is under a finger, and the flat
 // layer of labels on top.
 import { EL } from './periodic.js';
-import { perceive } from './chem.js';
+import { perceive, polarity } from './chem.js';
 import { other, neighbours } from './molecule.js';
 import { STRIDE } from './renderer.js';
 import { lonePairs } from './shape.js';
@@ -115,15 +115,35 @@ export function atomRadius(atom, style) {
   return Math.max(0.29, 0.25 * EL[atom.el].vdw);
 }
 
+/** Where the arrow of the dipole goes: { from, to, dir, marks } of a molecule, from and to null when it has none.
+ *  It runs through the middle of the molecule and out on both sides, so that no atom hides its head or its tail.
+ *  Its length says nothing of how strong the dipole is. */
+export function dipoleArrow(mol, style) {
+  const { dir, marks } = polarity(mol);
+  if (!dir) return { from: null, to: null, dir, marks };
+  const c = mol.centroid();
+  let lo = 0, hi = 0;
+  for (const a of mol.atoms) {
+    const d = V.sub(a.p, c), along = V.dot(d, dir), r = atomRadius(a, style), off = V.len(V.addScaled(d, dir, -along));
+    if (off > r + HEAD.wide) continue;                         // beside the arrow
+    lo = Math.min(lo, along - r); hi = Math.max(hi, along + r);
+  }
+  return { from: V.addScaled(c, dir, lo - 0.55), to: V.addScaled(c, dir, hi + HEAD.long + 0.3), dir, marks };
+}
+const HEAD = { long: 0.5, wide: 0.2 }, SHAFT = 0.065;
+
 export class Scene {
   constructor() {
     this.balls = new Float32Array(STRIDE * 256); this.ballCount = 0;
     this.rods = new Float32Array(STRIDE * 512); this.rodCount = 0;
+    this.cones = new Float32Array(STRIDE * 2); this.coneCount = 0;
     this.glassBalls = new Float32Array(STRIDE * 64); this.glassBallCount = 0;
     this.glassRods = new Float32Array(STRIDE * 16); this.glassRodCount = 0;
     this.atoms = [];      // { atom, r }: what is drawn, for picking and labels
     this.bonds = [];      // { bond, r }
     this.pairs = [];      // { at: [x, y, z] } tips of the lone pairs, for nothing but tests
+    this.dipole = null;   // what dipoleArrow gives, when it is shown
+    this.marks = [];      // { atom, text, x, y }: the δ+ and δ− that drawOverlay wrote
   }
 
   room(name, count) {
@@ -161,11 +181,22 @@ export class Scene {
     this.put(glass ? 'glassRods' : 'rods', V.scale(e1, r), axis, V.scale(e2, r), p0, color, glass || 1, edge, width);
   }
 
-  /** opts: { style: 'ball' | 'fill' | 'stick', pairs, hydrogens, selected: Set, hover, marked: Set of bonds,
-   *          ghost: { from, to, el }, theme: { edge, accent, pair, dot } } */
+  /** The arrow of a dipole, with the bar across its positive end turned to be seen: `back` points to the eye. */
+  arrow({ from, to, dir }, back, color, edge) {
+    const neck = V.addScaled(to, dir, -HEAD.long), side = V.cross(dir, back), bar = V.len(side) > 1e-3 ? V.norm(side) : V.perpendicular(dir);
+    this.rod(from, neck, SHAFT, color, edge, 1.1);
+    const e1 = V.perpendicular(dir), e2 = V.cross(e1, dir);
+    this.put('cones', V.scale(e1, HEAD.wide), V.scale(dir, HEAD.long), V.scale(e2, HEAD.wide), neck, color, 1, edge, 1.1);
+    const at = V.addScaled(from, dir, 0.2);
+    this.rod(V.addScaled(at, bar, -0.2), V.addScaled(at, bar, 0.2), SHAFT, color, edge, 1.1);
+  }
+
+  /** opts: { style: 'ball' | 'fill' | 'stick', pairs, polarity, back: towards the eye, hydrogens, selected: Set, hover, marked: Set of bonds,
+   *          ghost: { from, to, el }, theme: { edge, accent, pair, dot, dipole } } */
   build(mol, opts) {
-    this.ballCount = this.rodCount = this.glassBallCount = this.glassRodCount = 0;
+    this.ballCount = this.rodCount = this.coneCount = this.glassBallCount = this.glassRodCount = 0;
     this.atoms = []; this.bonds = []; this.pairs = [];
+    this.dipole = opts.polarity && mol.atoms.length ? dipoleArrow(mol, opts.style) : null;
     const { style, theme } = opts, sizes = SIZES[style === 'stick' ? 'stick' : 'ball'];
     const hidden = (a) => !opts.hydrogens && a.el === 1 && a.bonds.length === 1 && other(a.bonds[0], a).el === 6;
     const outline = (thing) => (opts.selected?.has(thing) || opts.marked?.has(thing) ? [theme.accent, 3.2] : opts.hover === thing ? [theme.accent, 2.2] : [theme.edge, 1.1]);
@@ -227,6 +258,7 @@ export class Scene {
         }
       }
     }
+    if (this.dipole?.dir) this.arrow(this.dipole, opts.back, theme.dipole, theme.edge);
     if (opts.ghost) {
       const { from, to, el } = opts.ghost;
       this.rod(from, to, sizes.rod * 0.9, theme.accent, theme.accent, 0, 0.5);
@@ -267,13 +299,15 @@ export function pick(camera, scene, x, y, slack = 6, skip = null) {
   return inside || close;
 }
 
-/** The flat layer: element symbols, charges, R and S, measurements.
+/** The flat layer: element symbols, charges, δ+ and δ− (when the scene has a dipole), R and S, measurements.
  *  opts: { labels: 'none' | 'hetero' | 'all', stereo: Map atom or bond to text, measure: [atom…], theme, ratio } */
 export function drawOverlay(ctx, camera, scene, opts) {
   const { theme } = opts;
   ctx.setTransform(opts.ratio, 0, 0, opts.ratio, 0, 0);
   ctx.clearRect(0, 0, camera.w, camera.h);
   const spots = scene.atoms.map(({ atom, r }) => ({ atom, r, s: camera.project(atom.p) })).filter((t) => t.s);
+  const badges = [];                                 // where they are: δ+ and δ− keep clear of them
+  const label = (text, x, y, fill, ink) => { badge(ctx, text, x, y, fill, ink); badges.push({ x, y }); };
   const covered = (t) => spots.some((o) => o !== t && o.s.depth < t.s.depth - 0.05 && Math.hypot(o.s.x - t.s.x, o.s.y - t.s.y) < o.r * o.s.scale * 0.9);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -304,16 +338,57 @@ export function drawOverlay(ctx, camera, scene, opts) {
       ctx.fillStyle = light ? 'rgba(20,22,30,0.92)' : 'rgba(255,255,255,0.96)';
       ctx.fillText(EL[atom.el].sym, s.x, s.y + 0.5);
     }
-    if (atom.q) badge(ctx, (Math.abs(atom.q) > 1 ? Math.abs(atom.q) : '') + (atom.q > 0 ? '+' : '−'), s.x + R * 0.8 + 5, s.y - R * 0.8 - 5, atom.q > 0 ? theme.plus : theme.minus, '#fff');
-    if (mark) badge(ctx, mark, s.x + R * 0.8 + 6, s.y + R * 0.8 + 6, theme.badge, theme.badgeText);
+    if (atom.q) label((Math.abs(atom.q) > 1 ? Math.abs(atom.q) : '') + (atom.q > 0 ? '+' : '−'), s.x + R * 0.8 + 5, s.y - R * 0.8 - 5, atom.q > 0 ? theme.plus : theme.minus, '#fff');
+    if (mark) label(mark, s.x + R * 0.8 + 6, s.y + R * 0.8 + 6, theme.badge, theme.badgeText);
   }
   if (opts.stereo) {
     for (const { bond } of scene.bonds) {
       const mark = opts.stereo.get(bond);
       if (!mark) continue;
       const m = camera.project(V.lerp(bond.a.p, bond.b.p, 0.5));
-      if (m) badge(ctx, mark, m.x, m.y - 16, theme.badge, theme.badgeText);
+      if (m) label(mark, m.x, m.y - 16, theme.badge, theme.badgeText);
     }
+  }
+  scene.marks = [];
+  if (scene.dipole) deltas(ctx, camera, scene, spots.filter((t) => scene.dipole.marks.has(t.atom) && !covered(t)), spots, badges, theme);
+}
+
+/** δ+ and δ− beside their atoms: away from the bonds, or the nearest place around the atom that is free. */
+function deltas(ctx, camera, scene, list, spots, badges, theme) {
+  const { from, to, marks } = scene.dipole, where = new Map(spots.map((t) => [t.atom, t]));
+  const a = from && camera.project(from), b = from && camera.project(to);
+  const fromArrow = (x, y) => {
+    if (!a || !b) return Infinity;
+    const ux = b.x - a.x, uy = b.y - a.y, t = Math.max(0, Math.min(1, ((x - a.x) * ux + (y - a.y) * uy) / (ux * ux + uy * uy || 1)));
+    return Math.hypot(x - a.x - ux * t, y - a.y - uy * t) - HEAD.wide * a.scale;
+  };
+  ctx.font = '650 14px system-ui, sans-serif';
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = theme.halo;
+  for (const t of list) {
+    const { atom, s } = t, R = t.r * s.scale + 11;
+    let ux = 0, uy = 0;
+    for (const n of neighbours(atom)) {
+      const o = where.get(n);
+      if (!o) continue;
+      const l = Math.hypot(s.x - o.s.x, s.y - o.s.y) || 1;
+      ux += (s.x - o.s.x) / l; uy += (s.y - o.s.y) / l;
+    }
+    const out = Math.hypot(ux, uy) > 0.15 ? Math.atan2(uy, ux) : -Math.PI * 0.75;
+    let best = null;
+    for (const turn of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.4, -2.4, Math.PI]) {
+      const x = s.x + R * Math.cos(out + turn), y = s.y + R * Math.sin(out + turn);
+      const room = Math.min(fromArrow(x, y) - 9,
+        ...spots.map((o) => (o === t ? Infinity : Math.hypot(x - o.s.x, y - o.s.y) - o.r * o.s.scale - 8)),
+        ...[...scene.marks, ...badges].map((m) => Math.hypot(x - m.x, y - m.y) - 19));
+      if (!best || room > best.room) best = { x, y, room };
+      if (room >= 0) break;
+    }
+    const plus = marks.get(atom) > 0, text = plus ? 'δ+' : 'δ−';
+    ctx.strokeText(text, best.x, best.y);
+    ctx.fillStyle = plus ? theme.plus : theme.minus;
+    ctx.fillText(text, best.x, best.y);
+    scene.marks.push({ atom, text, x: best.x, y: best.y });
   }
 }
 

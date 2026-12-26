@@ -109,6 +109,17 @@ function icosphere(level) {
   return { data, index: new Uint16Array(faces.flat()) };
 }
 
+/** Along +y from its base at 0, radius 1, to its point at 1. */
+function cone(segments) {
+  const data = [], index = [], k = Math.SQRT1_2;
+  const ring = (y, r, up, side) => { for (let i = 0; i <= segments; i++) { const a = (i / segments) * 2 * Math.PI, x = Math.cos(a), z = Math.sin(a); data.push(x * r, y, z * r, x * side, up, z * side); } };
+  ring(0, 1, k, k); ring(1, 0, k, k); ring(0, 1, -1, 0);
+  const n = segments + 1;
+  for (let i = 0; i < segments; i++) index.push(i, n + i, i + 1);
+  for (let i = 1; i < segments; i++) index.push(2 * n, 2 * n + i, 2 * n + i + 1);
+  return { data: new Float32Array(data), index: new Uint16Array(index) };
+}
+
 /** Along +y from 0 to 1, radius 1, closed at both ends. */
 function cylinder(segments) {
   const data = [], index = [];
@@ -143,7 +154,7 @@ export class Renderer {
     this.canvas = canvas;
     this.program = this.link(VERT, FRAG);
     this.back = this.link(BACK_VERT, BACK_FRAG);
-    this.meshes = { ball: this.mesh(icosphere(3)), fine: this.mesh(icosphere(4)), rod: this.mesh(cylinder(24)) };
+    this.meshes = { ball: this.mesh(icosphere(3)), fine: this.mesh(icosphere(4)), rod: this.mesh(cylinder(24)), cone: this.mesh(cone(32)) };
     this.uniforms = {};
     for (const name of ['uView', 'uProj', 'uPass', 'uPixel', 'uFog', 'uDepth']) this.uniforms[name] = gl.getUniformLocation(this.program, name);
     this.uTop = gl.getUniformLocation(this.back, 'uTop');
@@ -201,7 +212,7 @@ export class Renderer {
   }
 
   /** scene: { view, proj, pixel (what one CSS pixel spans at distance 1), depth: [near, far], top, bottom, fog,
-   *           balls, ballCount, rods, rodCount (solid), glassBalls, glassBallCount, glassRods, glassRodCount } */
+   *           balls, ballCount, rods, rodCount, cones, coneCount (solid), glassBalls, glassBallCount, glassRods, glassRodCount } */
   draw(scene) {
     const gl = this.gl, u = this.uniforms;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -231,10 +242,12 @@ export class Renderer {
     gl.cullFace(gl.BACK);
     this.batch(ball, scene.balls, scene.ballCount);
     this.batch(this.meshes.rod, scene.rods, scene.rodCount);
+    this.batch(this.meshes.cone, scene.cones, scene.coneCount);
     gl.uniform1f(u.uPass, 1);
     gl.cullFace(gl.FRONT);
     this.batch(ball, scene.balls, scene.ballCount);
     this.batch(this.meshes.rod, scene.rods, scene.rodCount);
+    this.batch(this.meshes.cone, scene.cones, scene.coneCount);
 
     gl.uniform1f(u.uPass, 0);
     gl.cullFace(gl.BACK);
