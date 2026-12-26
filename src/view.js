@@ -523,7 +523,7 @@ function deltas(ctx, camera, scene, list, spots, badges, theme) {
       const x = s.x + R * Math.cos(out + turn), y = s.y + R * Math.sin(out + turn);
       const room = Math.min(fromArrow(x, y) - 9,
         ...spots.map((o) => (o === t ? Infinity : Math.hypot(x - o.s.x, y - o.s.y) - o.r * o.s.scale - 8)),
-        ...[...scene.marks, ...badges].map((m) => Math.hypot(x - m.x, y - m.y) - 19));
+        ...[...scene.marks, ...scene.signs, ...badges].map((m) => Math.hypot(x - m.x, y - m.y) - 19));
       if (!best || room > best.room) best = { x, y, room };
       if (room >= 0) break;
     }

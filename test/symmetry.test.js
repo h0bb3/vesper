@@ -46,6 +46,7 @@ await test('symmetry: every point group is told from a shape made with its opera
   equal(Object.entries(GROUPS).map(([name, ops]) => [name, symmetry(shape(ops)).name]).filter(([a, b]) => a !== b), []);
   equal(symmetry(raw([[2, 1, 2, 3]])).name, 'Kh', 'a single atom');
   equal(symmetry(new Molecule()), null, 'an empty table');
+  equal(symmetry(raw([[6, 0, 0, 0], [6, 0, 0, 0], [6, 0, 0, 0], [1, 0, 0.2, 0], [1, 0.2, 0, 0]])).name, 'C1', 'atoms on top of each other');
 });
 
 await test('symmetry: also when the atoms are a little off, and then the elements stand at exact angles', () => {
@@ -89,6 +90,26 @@ await test('symmetry: the point groups that textbooks give', () => {
   const [axis, plane] = symmetry(example('Water')).kinds, water = example('Water'), o = water.atoms.find((a) => a.el === 8);
   near(Math.abs(V.dot(axis.items[0].dir, V.norm(V.sub(o.p, symmetry(water).middle)))), 1, 1e-3, 'the axis goes through O');
   for (const { dir } of plane.items) near(V.dot(dir, axis.items[0].dir), 0, 1e-6, 'and lies in both planes');
+});
+
+await test('symmetry: near the limits', () => {
+  equal(symmetry(raw([[8, 1.16, 0, 0], [8, -1.16, 0, 0], [6, 0, 0.08, 0]])).name, 'C2v', 'CO2 bent by more than the tolerance');
+  equal(symmetry(raw([[7, 0.7, 0.45, 0.025], [8, -0.7, 0.45, -0.025], [6, 6, 0, 0], [6, -6, 0, 0]])).name, 'Cs', 'two atoms near the middle that are off, and two far out');
+  const m = settled(example('Nitrate')), n = m.atoms.find((a) => a.el === 7), b = n.bonds.find((x) => x.order === 1), o = b.a === n ? b.b : b.a;
+  o.p = V.lerp(n.p, o.p, 1.3);
+  equal(symmetry(m).name, 'C2v', 'nitrate with one bond pulled out');
+  const ring = (k) => raw(Array.from({ length: k }, (_, i) => [6, 0.22 * k * Math.cos(2 * Math.PI * i / k), 0.22 * k * Math.sin(2 * Math.PI * i / k), 0]));
+  for (const k of [61, 72, 130]) equal([symmetry(ring(k)).name, symmetry(ring(k)).kinds.at(-1).key], [`D${k}h`, `S${k}`], 'a large ring');
+  const square = raw([[6, 1, 0, 0], [6, -1, 0, 0], [6, 0, 1, 0], [6, 0, -1, 0], [8, 1.5, 1.5, 0], [8, 1.5, -1.5, 0], [8, -1.5, 1.5, 0], [8, -1.5, -1.5, 0]]);
+  equal(kinds(square), 'C4 C2×4 σh σv×2 σd×2 i S4', 'as many atoms in each upright plane');
+});
+
+await test('symmetry: a tremor of the atoms does not change which axis is the second', () => {
+  const m = settled(example('Benzene')), dirs = () => symmetry(m).kinds.flatMap((k) => k.items.map((x) => x.dir || [0, 0, 0])), before = dirs();
+  for (let t = 1; t < 6; t++) {
+    for (const a of m.atoms) a.p = a.p.map((x, k) => x + 1e-4 * Math.sin(97 * a.i + 31 * k + t));
+    dirs().forEach((d, i) => ok(V.dist(d, before[i]) < 0.01, `element ${i}`));
+  }
 });
 
 await test('symmetry: it follows the shape: turning ethane goes from D3d over D3 to D3h', () => {

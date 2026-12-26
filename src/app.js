@@ -1161,7 +1161,9 @@ function saveSetting(key, value) {
     refresh();
     if (value) keepInView();
   }
+  if (key === 'style' && shownElements().length) keepInView();      // space-filling atoms push the planes out
   if (key === 'symmetry') {
+    if (state.groups?.symmetry) state.groups = null;      // the switch is about all of them, not the one that is lit
     refresh();
     if (value) keepInView();
   }
@@ -1365,7 +1367,7 @@ const sheets = {
       ${toggle('polarity', 'Polarity and dipole', settings.polarity, 'δ+ and δ− on atoms, an arrow from the positive side to the negative')}
       ${toggle('surface', 'Electrostatic surface', settings.surface, 'a see-through skin around the molecule: red negative, blue positive')}
       ${toggle('hbonds', 'Hydrogen bonds', settings.hbonds, `dashed lines from an H on N, O or F to another N, O or F close by${settings.hbonds && state.mol.atoms.length && !hydrogenBonds(state.mol).length ? '. <b>This shape has none</b>' : ''}`)}
-      ${toggle('symmetry', 'Symmetry', settings.symmetry, `mirror planes, rotation axes and the centre of inversion${settings.symmetry && state.mol.atoms.length ? `. <b>${symmetry(state.mol).kinds.length ? `This shape is ${groupHtml(symmetry(state.mol))}` : 'This shape has none'}</b>` : ''}`)}
+      ${toggle('symmetry', 'Symmetry', settings.symmetry, `mirror planes, rotation axes and the centre of inversion${settings.symmetry && state.mol.atoms.length ? `. <b>${symmetry(state.mol).name === 'C1' ? 'This shape has none' : `This shape is ${groupHtml(symmetry(state.mol))}`}</b>` : ''}`)}
       ${toggle('stereo', 'R, S, E and Z', settings.stereo, 'labels at stereocentres and double bonds')}
       ${toggle('hydrogens', 'Hydrogens on carbon', settings.hydrogens)}
       </div>
