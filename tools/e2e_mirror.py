@@ -138,9 +138,9 @@ def use(p, press, check, shot):
 
     # while it still settles
     example('Caffeine')
-    p.js('vesper.state.mol.atoms[0].p[0] += 0.4; document.querySelector("#tidy").click(); 0')
-    p.js('document.querySelector("#menu").click(); document.querySelector("#sheet [data-act=mirror]").click()')
-    check('a molecule that still settles goes on settling', p.js('!!vesper.state.relax'))
+    still = p.js('vesper.state.mol.atoms[0].p[0] += 0.4; document.querySelector("#tidy").click();'
+                 'document.querySelector("#menu").click(); document.querySelector("#sheet [data-act=mirror]").click(); !!vesper.state.relax')      # in one go: it settles fast
+    check('a molecule that still settles goes on settling', still)
     p.wait('vesper.idle()')
     check('and is whole', p.js('Math.max(...vesper.state.mol.bonds.map((b) => Math.hypot(...b.a.p.map((x, k) => x - b.b.p[k]))))'), lambda d: d < 1.6)
 
