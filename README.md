@@ -64,7 +64,7 @@ What an agent can do:
 | `edit_molecule` | adds, changes, joins and removes atoms, bonds, groups and charges |
 | `measure`, `twist_bond` | distances, angles and dihedrals; conformers and the energy of a full turn |
 | `set_view`, `take_picture` | style, labels, lone pairs, polarity, the electrostatic surface, hydrogen bonds, light or dark, turning and zooming; a PNG |
-| `export_molecule` | MOL, XYZ, SMILES, the 2D formula as SVG, an STL model for a 3D printer (as text, up to 4 MB for most molecules), or a link |
+| `export_molecule` | MOL, XYZ, SMILES, the 2D formula as SVG, an STL model for a 3D printer (as text, hundreds of kB or more), or a link |
 | `identify_molecule`, `list_examples`, `saved_molecules`, `undo`, `redo` | the name from PubChem, the examples and groups, *My molecules*, and back and forth |
 
 ### On your own computer only

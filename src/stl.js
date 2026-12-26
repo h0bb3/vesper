@@ -12,11 +12,11 @@ const RODS = { ball: { 1: [0, 0.105], 2: [0.16, 0.1], 3: [0.25, 0.083] }, stick:
 const PAST = 0.2;         // a rod ends this part of its radius past the middle of the atom: rods in line overlap, and no two ends lie in one plane
 const ROUND = 1.04;       // and the ball at the end of a rod as thick as itself is this much wider, to hold all of that end
 const FINE = 0.05;        // mm that a flat side may lie inside the true curve, when there is room for it
-const MOST = { binary: 400000, text: 20000 };      // triangles, which gives files of up to 20 and 4 MB: beyond them everything gets coarser
+const MOST = { binary: 400000, text: 20000 };      // triangles, 20 and 2.5 MB: beyond them everything gets coarser, down to eight sides
 
 /** The balls and rods to print, in angstrom: { balls: [{ p, r }], rods: [{ from, to, r }], pieces }. */
 function parts(mol, { style, hydrogens }) {
-  const atoms = mol.atoms.filter((a) => hydrogens || !hiddenHydrogen(a)), drawn = new Set(atoms), balls = [], rods = [];
+  const atoms = mol.atoms.filter((a) => hydrogens || !hiddenHydrogen(a)), drawn = new Set(atoms), balls = [], rods = [], bars = [];
   const radius = (a) => atomRadius(a, style) * (style === 'stick' ? ROUND : 1);
   const group = new Map(atoms.map((a) => [a, a])), top = (a) => { while (group.get(a) !== a) a = group.get(a); return a; };
   for (const a of atoms) balls.push({ p: a.p, r: radius(a) });
@@ -31,7 +31,11 @@ function parts(mol, { style, hydrogens }) {
       }
       // a stick is thinner than two or three rods side by side: a rounded crossbar at each end holds them
       if (style === 'stick' && order > 1) {
-        for (const { p } of [a, b]) {
+        for (const atom of [a, b]) {
+          // two double bonds in line, as in CO₂, share the one between them: the same skin twice is a broken model
+          if (bars.some((x) => x.atom === atom && x.off === off && Math.abs(V.dot(x.side, side)) > 0.995)) continue;
+          bars.push({ atom, off, side });
+          const { p } = atom;
           const ends = [-off, off].map((s) => V.addScaled(p, side, s));
           rods.push({ from: ends[0], to: ends[1], r });
           for (const end of ends) balls.push({ p: end, r: r * ROUND });
@@ -40,7 +44,7 @@ function parts(mol, { style, hydrogens }) {
     }
   }
   atoms.forEach((a, i) => {
-    for (const b of atoms.slice(i + 1)) if (V.dist(a.p, b.p) < radius(a) + radius(b) - 0.05) group.set(top(a), top(b));
+    for (const b of atoms.slice(i + 1)) if (V.dist(a.p, b.p) < radius(a) + radius(b) - 0.01) group.set(top(a), top(b));
   });
   return { balls, rods, pieces: atoms.filter((a) => group.get(a) === a).length, points: atoms.map((a) => a.p) };
 }
@@ -126,7 +130,7 @@ export function binaryStl(mol, title, opts) {
   return { data, size, pieces };
 }
 
-/** The same as text, coarser where it would be long: a triangle takes four times the room of a binary one. */
+/** The same as text, coarser where it would be long: a triangle takes more than twice the room of a binary one. */
 export function textStl(mol, title, opts) {
   const { triangles: t } = solid(mol, { most: MOST.text, ...opts }), name = `Vesper ${plain(title)}`, lines = [`solid ${name}`];
   const say = (list, digits) => list.map((v) => String(+v.toFixed(digits))).join(' ');

@@ -43,7 +43,8 @@ const range = (t, k) => { let lo = Infinity, hi = -Infinity; for (let i = k; i <
 await test('STL: every example in every style is closed, faces outwards, and stands on the plate around the origin', () => {
   for (const e of EXAMPLES.flatMap((s) => s.items)) for (const style of STYLES) {
     const mol = read(e), { triangles, size } = solid(mol, { style, most: 1500 });
-    try { for (const s of skins(triangles)) ok(s.volume > 0, 'inside out'); } catch (err) { throw new Error(`${e.name}, ${style}: ${err.message}`); }
+    // rounded as in the text file, where skins that nearly coincide would become one
+    try { for (const s of skins(triangles.map((v) => +v.toFixed(3)))) ok(s.volume > 0, 'inside out'); } catch (err) { throw new Error(`${e.name}, ${style}: ${err.message}`); }
     const [x, y, z] = [0, 1, 2].map((k) => range(triangles, k));
     ok(z[0] === 0, `${e.name}, ${style}: the lowest point is at ${z[0]}`);
     near(x[0] + x[1], 0, 1e-9, 'middle in x'); near(y[0] + y[1], 0, 1e-9, 'middle in y');
@@ -55,7 +56,7 @@ await test('STL: one skin for each atom and rod, and no loose parts in a molecul
   const count = (name, style, more) => skins(solid(example(name), { style, ...more }).triangles).length;
   equal([count('Water', 'ball'), count('Water', 'fill'), count('Water', 'stick')], [5, 3, 5], 'water');
   equal(count('Carbon dioxide', 'ball'), 3 + 4, 'two double bonds');
-  equal(count('Carbon dioxide', 'stick'), 3 + 4 + 4 * 3, 'and a crossbar with round ends at each end of them');
+  equal(count('Carbon dioxide', 'stick'), 3 + 4 + 3 * 3, 'and a crossbar with round ends at each atom');
   for (const e of EXAMPLES.flatMap((s) => s.items)) for (const style of ['ball', 'stick']) {
     const { triangles, pieces } = solid(read(e), { style, most: 1500 }), all = skins(triangles);
     if (all.length > 60) continue;
@@ -69,6 +70,14 @@ await test('STL: one skin for each atom and rod, and no loose parts in a molecul
     }
     equal(groups.length, pieces, `${e.name}, ${style}`);
   }
+});
+
+await test('STL: exactly straight double bonds share a crossbar, and overlapping balls are one piece', () => {
+  const line = new Molecule(), [o, c, p] = [[8, -1.2], [6, 0], [8, 1.2]].map(([el, x]) => line.addAtom(el, [x, 0, 0]));
+  line.addBond(o, c, 2); line.addBond(c, p, 2);
+  equal(skins(solid(line, { style: 'stick' }).triangles).length, 3 + 4 + 3 * 3);
+  const neon = (d) => { const m = new Molecule(); m.addAtom(10, [0, 0, 0]); m.addAtom(10, [d, 0, 0]); return solid(m, { style: 'fill' }).pieces; };
+  equal([neon(3.05), neon(3.1)], [1, 2], 'neon');
 });
 
 await test('STL: 12 mm to an angstrom, and never mirrored', () => {
