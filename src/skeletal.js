@@ -43,8 +43,13 @@ function inside(p, polygon) {
 
 // ---- which centres have a hand worth drawing
 
-/** A number for each atom that is no plain hydrogen: the same for atoms the bonds cannot tell apart. */
-function classes(mol) {
+/** A number for each atom that is no plain hydrogen: the same for atoms the bonds cannot tell apart. `hands`: what is known
+ *  of the centres, which then counts too, with E and Z. */
+function classes(mol, hands = new Map(), labels = new Map()) {
+  // the bare ends of a phosphate or sulfonate, =O and –O⁻, share their charge
+  const end = (a) => (a.el === 8 || a.el === 16) && a.bonds.length === 1;
+  const shares = (a) => { if (!end(a)) return false; const same = neighbours(neighbours(a)[0]).filter((x) => x.el === a.el && end(x)); return new Set(same.map((x) => x.bonds[0].order)).size > 1; };
+  const shared = new Set(mol.atoms.filter(shares)), kind = (b) => (shared.has(b.a) || shared.has(b.b) ? 's' : info.get(b).aromatic ? 'a' : `${b.order}${labels.get(b) || ''}`);
   const info = perceive(mol).bond, atoms = mol.atoms.filter((a) => !plainH(a));
   let number = new Map(), count = 0;
   const sort = (key) => {
@@ -53,10 +58,10 @@ function classes(mol) {
     number = next;
     return seen.size;
   };
-  let now = sort((a) => `${a.el},${a.q},${a.bonds.length}`);
+  let now = sort((a) => `${a.el},${shared.has(a) ? 's' : a.q},${a.bonds.length},${hands.get(a) || 0}`);
   while (now > count) {
     count = now;
-    now = sort((a) => `${number.get(a)}|${a.bonds.map((b) => `${info.get(b).aromatic ? 'a' : b.order}:${number.get(other(b, a)) ?? 'H'}`).sort()}`);
+    now = sort((a) => `${number.get(a)}|${a.bonds.map((b) => `${kind(b)}:${number.get(other(b, a)) ?? 'H'}`).sort()}`);
   }
   return number;
 }
@@ -77,13 +82,22 @@ export function centresOf(mol) {
     if (!pairs.length) sure.add(a);
     else if (pairs.length === 1 && !pairs[0].some(plainH) && !bridged(a)) tied.push([a, pairs[0]]);
   }
-  // two equal ways out: around a ring there is still a cis and a trans if another centre is like that, and between two
-  // centres of opposite hands (the middle of a meso compound) there are two forms too
+  // two ways out that the bonds make equal: they differ after all when their own centres have opposite hands (the middle
+  // of a meso compound), or one is E and the other Z
+  const labels = stereoLabels(mol), hands = new Map();
+  for (let more = true, now = number; more && tied.length;) {
+    more = false;
+    const place = (x) => now.get(x) ?? -1;
+    for (const a of sure) if (!hands.has(a)) hands.set(a, Math.sign(hand3(a, neighbours(a).sort((x, y) => place(x) - place(y)))));
+    now = classes(mol, hands, labels);
+    for (const one of [...tied]) if (now.get(one[1][0]) !== now.get(one[1][1])) { sure.add(one[0]); tied.splice(tied.indexOf(one), 1); more = true; }
+  }
+  // around a ring there is still a cis and a trans if another centre is like that
   const around = tied.filter(([a, pair]) => pair.every((x) => d.bond.get(mol.bondBetween(a, x)).ring));
   const systems = ringSystems(mol);
-  for (const [a, pair] of tied) {
+  for (const [a] of around) {
     const ring = systems.find((s) => s.has(a));
-    if (around.some(([x]) => x === a) ? around.some(([x]) => x !== a && ring.has(x)) : pair.every((x) => sure.has(x))) sure.add(a);
+    if (around.some(([x]) => x !== a && ring.has(x))) sure.add(a);
   }
   return sure;
 }
@@ -149,8 +163,9 @@ function layRings(mol, system, marks, drawn) {
   }
   const atoms = [...system], pts = atoms.map((a) => places.get(a)), number = new Map(atoms.map((a, i) => [a, i]));
   const pairs = bonds.map((b) => [number.get(b.a), number.get(b.b)]);
+  const work = 2.5e7 * system.size / drawn.size;
   const holders = atoms.map((a, i) => { const near = neighbours(a); return [i, near.filter((x) => system.has(x)).map((x) => number.get(x)), near.filter((x) => drawn.has(x) && !system.has(x)).length]; }).filter(([, , count]) => count);
-  const wrongEnds = (list) => marks.filter((m) => system.has(m.x) && system.has(m.y) && !keeps(m, (a) => list[number.get(a)])).length;
+  const wrongEnds = (list) => marks.filter((m) => [m.x, m.y, m.sx, m.sy].every((a) => system.has(a)) && !keeps(m, (a) => list[number.get(a)])).length;
   const cost = (list) => {
     let c = 40 * wrongEnds(list);
     for (const [i, j] of pairs) c += 6 * (Math.sqrt(gap2(list[i], list[j])) - 1) ** 2;
@@ -181,7 +196,7 @@ function layRings(mol, system, marks, drawn) {
   for (let i = 0; i < atoms.length; i++) for (let j = 0; j < i; j++) spring(i, j, 1.1, 0.2, true);
   const ease = (start) => {
     const list = start.map((p) => [...p]);
-    for (let k = 0; k < 250; k++) {
+    for (let k = 0; k < rounds; k++) {
       for (const [i, j, length, weight, push] of springs.values()) {
         const p = list[i], q = list[j], x = q[0] - p[0] || 1e-4, y = q[1] - p[1], is = Math.hypot(x, y);
         if (push && is > length) continue;
@@ -199,7 +214,9 @@ function layRings(mol, system, marks, drawn) {
       starts.push(solid.map((p) => [V.dot(p, u) / 1.45, V.dot(p, v) / 1.45]));
     }
   }
-  const tried = starts.map((s) => { const list = ease(s); return { list, cost: cost(list) }; }).reduce((p, q) => (q.cost < p.cost - 1e-6 ? q : p));
+  // a large ring gets fewer tries: each takes time by the square of its size
+  const tries = Math.max(2, Math.min(starts.length, Math.floor(work / 250 / springs.size))), rounds = Math.max(30, Math.min(250, Math.floor(work / tries / springs.size)));
+  const tried = starts.slice(0, tries).map((s) => { const list = ease(s); return { list, cost: cost(list) }; }).reduce((p, q) => (q.cost < p.cost - 1e-6 ? q : p));
   return new Map(atoms.map((a, i) => [a, tried.list[i]]));
 }
 
@@ -295,6 +312,9 @@ function layPiece(mol, all, drawn, marks) {
     const reaches = new Map(kids.map((x) => [x, reach(x, a)]));
     kids.sort((x, y) => reaches.get(y) - reaches.get(x));
     const before = near.get(a).filter((x) => places.has(x)), n = near.get(a).length;
+    // a flat square keeps its cis and trans: the one across comes where the drawing has it
+    const facing = across(a, before[0] || kids[0], near);
+    if (facing && kids.includes(facing)) { kids.splice(kids.indexOf(facing), 1); kids.splice(before.length ? 0 : 1, 0, facing); }
     if (systemOf.has(a)) {
       const open = outward(a, places);
       kids.forEach((x, k) => put(x, a, open.middle - open.size / 2 + open.size * (k + 1) / (kids.length + 1)));
@@ -321,9 +341,9 @@ function layPiece(mol, all, drawn, marks) {
     return out;
   };
   const flipped = (list, a, b) => list.map((x) => mirrored(places.get(x), places.get(a), places.get(b)));
-  for (const m of marks) if (near.has(m.x) && !inRing(m.bond) && !keeps(m, (a) => places.get(a))) { const list = beyond(m.y, m.x), to = flipped(list, m.x, m.y); list.forEach((x, k) => places.set(x, to[k])); }
+  for (const m of marks) if (near.has(m.x) && !inRing(m.bond) && !keeps(m, (a) => places.get(a))) { const list = beyond(m.y, other(m.bond, m.y)), to = flipped(list, m.x, m.y); list.forEach((x, k) => places.set(x, to[k])); }
 
-  untangle(mol, atoms, near, places, { inRing, beyond, flipped, fixed: new Set(marks.flatMap((m) => [m.x, m.y])) });
+  untangle(mol, atoms, near, places, { inRing, beyond, flipped, marks });
   for (const h of late) {
     const a = neighbours(h)[0], p = places.get(a), dirs = near.get(a).map((x) => turn(dirOf(p, places.get(x)))).sort((x, y) => x - y);
     const outside = outward(a, places).middle;
@@ -345,8 +365,17 @@ function fromLine(p, a, b) {
   return Math.hypot(a[0] + t * x - p[0], a[1] + t * y - p[1]);
 }
 
+/** The neighbour across from x at an atom whose four neighbours make a flat square around it, as in cisplatin. */
+function across(a, x, near) {
+  const list = near.get(a);
+  if (list.length !== 4 || a.bonds.length !== 4) return null;
+  const facing = (p) => list.find((q) => q !== p && V.angle(p.p, a.p, q.p) > 2.6);
+  return list.every(facing) ? facing(x) : null;
+}
+
 /** Moves branches until nothing lies on anything else, as far as that can be had. */
-function untangle(mol, atoms, near, places, { inRing, beyond, flipped, fixed }) {
+function untangle(mol, atoms, near, places, { inRing, beyond, flipped, marks }) {
+  const fixed = new Set(marks.flatMap((m) => [m.x, m.y])), rows = new Set(marks.flatMap((m) => m.row));
   const bonds = mol.bonds.filter((b) => places.has(b.a) && places.has(b.b)), bonded = new Set(bonds.flatMap((b) => [`${b.a.i},${b.b.i}`, `${b.b.i},${b.a.i}`]));
   const wide = (a) => a.el !== 6;
   const clash = (a, p, b, q) => {
@@ -399,11 +428,12 @@ function untangle(mol, atoms, near, places, { inRing, beyond, flipped, fixed }) 
       }
     }
   };
-  const flip = (arm) => (arm.end || (fixed.has(arm.a) && fixed.has(arm.b)) ? [] : [{ places: flipped(arm.list, arm.a, arm.b), price: 0 }]);
+  const locked = (arm) => arm.end || rows.has(mol.bondBetween(arm.a, arm.b));
+  const flip = (arm) => (locked(arm) ? [] : [{ places: flipped(arm.list, arm.a, arm.b), price: 0 }]);
   sweep(flip, 0);
   // two branches of one atom trade places, or a branch is turned out of the way
   const swap = (arm) => {
-    if (fixed.has(arm.a) || near.get(arm.a).length < 3) return [];
+    if (fixed.has(arm.a) || near.get(arm.a).length < 3 || across(arm.a, arm.b, near)) return [];
     const p = places.get(arm.a), mine = dirOf(p, places.get(arm.b));
     return arms.filter((o) => o !== arm && o.a === arm.a).map((o) => {
       const angle = dirOf(p, places.get(o.b)) - mine;
@@ -427,7 +457,8 @@ function untangle(mol, atoms, near, places, { inRing, beyond, flipped, fixed }) 
   sweep((arm) => [...flip(arm), ...[1, -1, 2, -2].flatMap((k) => {
     const p = places.get(arm.a), to = arm.list.map((x) => turned(places.get(x), p, k * STEP / 2));
     const tight = near.get(arm.a).some((x) => x !== arm.b && gap2(to[arm.list.indexOf(arm.b)], places.get(x)) < 0.7);
-    return tight ? [] : [{ places: to, price: 0.3 * Math.abs(k) }, ...(arm.end ? [] : [{ places: to.map((x) => mirrored(x, p, to[arm.list.indexOf(arm.b)])), price: 0.3 * Math.abs(k) }])];
+    const now = new Map(arm.list.map((x, i) => [x, to[i]])), lost = marks.some((m) => (m.x === arm.a || m.y === arm.a) && !keeps(m, (x) => now.get(x) || places.get(x)));
+    return tight || lost ? [] : [{ places: to, price: 0.3 * Math.abs(k) }, ...(locked(arm) ? [] : [{ places: to.map((x) => mirrored(x, p, to[arm.list.indexOf(arm.b)])), price: 0.3 * Math.abs(k) }])];
   })], 0.9);
 }
 
@@ -462,16 +493,22 @@ export function depict(mol) {
   // a hydrogen is drawn only where the hand or the E and Z would be lost without it
   const kept = new Set(mol.atoms.filter((a) => !plainH(a)));
   const hOf = (a) => neighbours(a).filter(plainH);
-  for (const a of centres) if (hOf(a).length === 1 && a.bonds.every((b) => plainH(other(b, a)) || d.bond.get(b).ring)) kept.add(hOf(a)[0]);
+  for (const a of centres) if (hOf(a).length === 1 && (a.bonds.length < 4 || a.bonds.every((b) => plainH(other(b, a)) || d.bond.get(b).ring))) kept.add(hOf(a)[0]);
   for (const { bond } of stereoParts(mol).bonds) for (const [x, y] of [[bond.a, bond.b], [bond.b, bond.a]]) if (neighbours(x).every((n) => n === y || plainH(n))) kept.add(hOf(x)[0]);
   if (kept.size > MOST) throw new Error(`Too large for a 2D formula: it has ${kept.size} atoms to draw, and ${MOST} is the most`);
 
-  const marks = [];
-  for (const bond of mol.bonds) {
-    if (bond.order !== 2 || (d.bond.get(bond).ring && d.bond.get(bond).ring < 8)) continue;
-    const side = (x, y) => (x.bonds.filter((b) => b.order > 1).length === 1 && x.bonds.length <= 3 ? neighbours(x).find((n) => n !== y && kept.has(n)) : null);
-    const x = bond.a, y = bond.b, sx = side(x, y), sy = side(y, x);
-    if (sx && sy) marks.push({ bond, x, y, sx, sy, cis: Math.abs(V.dihedral(sx.p, x.p, y.p, sy.p)) < Math.PI / 2 });
+  const marks = [], inRow = (a) => a.bonds.length === 2 && a.bonds.every((b) => b.order === 2);
+  for (const first of mol.bonds) {
+    if (first.order !== 2 || (d.bond.get(first).ring && d.bond.get(first).ring < 8) || (inRow(first.a) && inRow(first.b))) continue;
+    // an odd number of double bonds in a row is flat with a cis and a trans, as one is
+    const x = inRow(first.a) ? first.b : first.a;
+    let bond = first, y = other(first, x), doubles = 1;
+    const row = [first];
+    while (inRow(y)) { bond = y.bonds.find((b) => b !== bond); y = other(bond, y); row.push(bond); doubles++; if (y === x) break; }
+    if (doubles % 2 === 0 || (doubles > 1 && x.i > y.i)) continue;
+    const side = (a, along) => (a.bonds.filter((b) => b.order > 1).length === 1 && a.bonds.length <= 3 ? a.bonds.filter((b) => b !== along && kept.has(other(b, a))).sort((p, q) => !!d.bond.get(q).ring - !!d.bond.get(p).ring).map((b) => other(b, a))[0] : null);      // in a ring the way round it
+    const sx = side(x, first), sy = side(y, bond);
+    if (sx && sy) marks.push({ bond, row, x, y, sx, sy, cis: Math.abs(V.dihedral(sx.p, x.p, y.p, sy.p)) < Math.PI / 2 });
   }
 
   const pieces = mol.pieces().map((p) => p.filter((a) => kept.has(a))).map((p) => layPiece(mol, p, kept, marks));
@@ -533,6 +570,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 /** The skeletal formula as the text of an SVG file, on white. `page`: for Vesper's own page instead, in its colours and with no ground. */
 export function skeletalSvg(mol, { title = '', page = false } = {}) {
+  if (!mol.atoms.length) throw new Error('There is nothing to draw');
   const { places, bonds, hs, notes, wedges } = depict(mol), d = perceive(mol), hue = page ? PAGE : PAPER;
   const pt = new Map([...places].map(([a, p]) => [a, [p[0] * SCALE, -p[1] * SCALE]]));
   const near = (a) => neighbours(a).filter((x) => places.has(x));
@@ -662,15 +700,19 @@ function letters(a, h, dirs, radical) {
   if (marks) {
     const wide = widthOf(marks, SMALL), beside = side === 'left' || side === 'right';
     // at the upper right, unless a bond goes there and there is more room elsewhere
-    const spots = beside ? [-Math.PI / 4] : [-1, -3, 1, 3, 0, 4].map((k) => k * Math.PI / 4);
-    const angle = spots.find((t) => free(t) > 0.7) ?? spots.reduce((p, q) => (free(q) > free(p) + 0.1 ? q : p));
+    const spots = beside ? [-Math.PI / 4] : [-1, -3, -2, 1, 3, 2, 0, 4].map((k) => k * Math.PI / 4);
+    const angle = spots.find((t) => free(t) > 0.8) ?? spots.reduce((p, q) => (free(q) > free(p) + 0.1 ? q : p));
     if (beside || (angle === spots[0] && half > 4)) {
       html += small(marks, side === 'right' && h > 1 ? -12.5 : -8.5);
       boxes.push([right, top - 5, right + wide, top + 4]);
     } else {
-      const left = Math.cos(angle) < 0, y = top + 3 + (Math.sin(angle) + 0.7) * 8, half = Math.max(5, widthOf(sym, FONT) / 2);
-      runs.push({ x: left ? -half - 0.5 : half + 0.5, y, html: `<tspan font-size="${SMALL}">${marks}</tspan>`, end: left });
-      boxes.push(left ? [-half - 1 - wide, y - 8, -half, y] : [half, y - 8, half + 1 + wide, y]);
+      const upright = Math.abs(Math.cos(angle)) < 0.1, left = Math.cos(angle) < 0, y = top + 3 + (Math.sin(angle) + 0.7) * 8, half = Math.max(5, widthOf(sym, FONT) / 2);
+      if (upright) {
+        const under = angle > 0 ? base + 9 : top - 1;
+        runs.push({ x: -wide / 2, y: under, html: `<tspan font-size="${SMALL}">${marks}</tspan>` });
+        boxes.push([-wide / 2, under - 8, wide / 2, under]);
+      } else runs.push({ x: left ? -half - 0.5 : half + 0.5, y, html: `<tspan font-size="${SMALL}">${marks}</tspan>`, end: left });
+      if (!upright) boxes.push(left ? [-half - 1 - wide, y - 8, -half, y] : [half, y - 8, half + 1 + wide, y]);
     }
   }
   runs.push({ x: -half, y: base, html });

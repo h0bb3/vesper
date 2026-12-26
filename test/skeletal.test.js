@@ -70,7 +70,7 @@ await test('2D formula: what must be written although it is carbon', () => {
   m.removeAtom(hydrogens(c)[0]);
   ok(/C•/.test(words(m)) && /H/.test(words(m)), `a radical shows itself: ${words(m)}`);
   equal(words(make('C C C C C', '0-1 1=2 2=3 3-4')), 'C', 'the middle of an allene');
-  equal(words(make('C C+ C C', '0-1 1-2 1-3')), 'C+', 'a cation');
+  equal(words(make('C C+ C C', '0-1 1-2 1-3')), '+ C', 'a cation, its charge over it');
   equal(words(make('H H', '0-1')), 'H H', 'hydrogen');
   equal(words(make('Na+ Cl-')), 'Cl− Na+', 'a salt');
 });
@@ -154,4 +154,78 @@ await test('2D formula: large and odd molecules', () => {
   parse(skeletalSvg(make('C C C C C C C C', '0-1 1-2 2-3 3-0 4-5 5-6 6-7 7-4 0-4 1-5 2-6 3-7')));      // cubane, all in a row to begin with
   parse(skeletalSvg(make('C C C C C C C', '0-1 1-2 2-3 3-4 4-5 5-0 0-6 6-3')));                          // norbornane
   equal(parse(skeletalSvg(make('O O O O O'))).querySelectorAll('text').length, 10, 'five waters');
+});
+
+await test('2D formula: three double bonds in a row keep their cis and trans, and charges stand clear of the bonds', () => {
+  for (const cis of [true, false]) {
+    const m = make('C C C C C C', '0-1 1=2 2=3 3=4 4-5'), xs = [-0.8, 0, 1.3, 2.6, 3.9, 4.7];
+    m.atoms.slice(0, 6).forEach((a, i) => { a.p = [xs[i], i === 0 ? 1.2 : i === 5 ? (cis ? 1.2 : -1.2) : 0, 0]; });
+    const { places } = depict(m), [a, b, , , e, f] = m.atoms.map((x) => places.get(x)), side = (p) => Math.sign((e[0] - b[0]) * (p[1] - b[1]) - (e[1] - b[1]) * (p[0] - b[0]));
+    equal(side(a) === side(f), cis, cis ? 'cis' : 'trans');
+  }
+  // C≡O with a minus on C: at the far side of the C, not over the bond
+  const doc = parse(skeletalSvg(make('C- O+', '0#1'))), x = (t) => +[...doc.querySelectorAll('text')].find((e) => e.textContent.includes(t)).getAttribute('x');
+  ok(x('−') < x('C'), 'the minus is over the bond');
+  let said = '';
+  try { skeletalSvg(new Molecule()); } catch (e) { said = e.message; }
+  equal(said, 'There is nothing to draw');
+});
+
+// ---- what the review found
+const cisIn = (mol, i, j, k, l) => { const { places } = depict(mol), [a, b, c, d] = [i, j, k, l].map((n) => places.get(mol.atoms[n])), side = (p) => Math.sign((c[0] - b[0]) * (p[1] - b[1]) - (c[1] - b[1]) * (p[0] - b[0])); return side(a) === side(d); };
+/** Puts the four neighbours of atom i in a tetrahedron around it. */
+const tetra = (m, i) => { const a = m.atoms[i]; neighbours(a).forEach((x, k) => { x.p = V.add(a.p, [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]][k]); }); };
+
+await test('2D formula: a large ring with a double bond and something on it', () => {
+  const m = make('C C C C C C C C C', '0-8 0=1 1-2 2-3 3-4 4-5 5-6 6-7 7-0');
+  m.atoms.forEach((a, i) => { a.p = i < 8 ? [1.9 * Math.cos(i * Math.PI / 4), 1.9 * Math.sin(i * Math.PI / 4), 0] : [3.4, 0, i]; });
+  equal([depict(m).places.size, depict(m).notes.size], [9, 0]);
+  const n = 320, big = make(Array(n).fill('C').join(' '), Array.from({ length: n }, (_, i) => `${i}${i ? '-' : '='}${(i + 1) % n}`).join(' ')), r = 0.75 / Math.sin(Math.PI / n);
+  big.atoms.slice(0, n).forEach((a, i) => { a.p = [r * Math.cos(i * 2 * Math.PI / n), r * Math.sin(i * 2 * Math.PI / n), 0]; });
+  big.atoms[0].p = V.scale(big.atoms[0].p, 1.03); big.atoms[1].p = V.scale(big.atoms[1].p, 0.97);
+  const t = performance.now(), { notes } = depict(big), took = performance.now() - t;
+  note(`2D formula of a ring of ${n} with a trans double bond: ${took.toFixed(0)} ms, ${notes.size} in words`);
+  ok(took < 4000, `it takes ${took.toFixed(0)} ms`);
+});
+
+await test('2D formula: crowded groups do not turn a Z into an E', () => {
+  const m = make('C C C C C C C C C C', '0-1 1-2 1-3 1-4 4=5 5-6 6-7 6-8 6-9');
+  [[0, 0], [0, 0], [0, 0], [0, 0], [1.3, 0], [2.6, 0], [3.4, 1.3], [0, 0], [0, 0], [0, 0]].forEach((p, i) => { m.atoms[i].p = [...p, 0]; });
+  m.atoms[1].p = [0.5, 1.3, 0];
+  ok(cisIn(m, 1, 4, 5, 6), 'drawn as E');
+});
+
+await test('2D formula: a phosphine with a hydrogen shows its hand', () => {
+  const m = make('C P C C', '0-1 1-2 2-3'), p = m.atoms[1];
+  p.p = [0, 0, 0];
+  neighbours(p).forEach((x, k) => { x.p = [1.5 * Math.cos(k * 2.09), 1.5 * Math.sin(k * 2.09), -0.8]; });
+  const was = [...depict(m).wedges.values()].map((w) => w.up);
+  for (const a of m.atoms) a.p[0] *= -1;
+  equal([was.length, [...depict(m).wedges.values()].map((w) => w.up)], [1, [!was[0]]]);
+});
+
+await test('2D formula: the middle between two centres', () => {
+  // pentane-2,3,4-triol: O on 1, 2 and 3 of C0–C1–C2–C3–C4; heptane-2,4,6-triol with CH2 between
+  for (const [atoms, bonds, ends, middle] of [['C C C C C O O O', '0-1 1-2 2-3 3-4 1-5 2-6 3-7', [1, 3], 2], ['C C C C C C C O O O', '0-1 1-2 2-3 3-4 4-5 5-6 1-7 3-8 5-9', [1, 5], 3]]) {
+    const seen = {};
+    for (const flip of [false, true]) {
+      const m = make(atoms, bonds);
+      m.atoms.forEach((a, i) => { if (a.el !== 1) a.p = [i * 1.3, i % 2, 0]; });
+      // on each centre the O towards the eye and the H away from it, or the other way round
+      for (const i of [...ends, middle]) for (const x of neighbours(m.atoms[i])) if (x.el !== 6) x.p = V.add(m.atoms[i].p, [0, i % 2 ? 0.7 : -0.7, (x.el === 8) === (flip && i === ends[1]) ? -1 : 1]);
+      seen[centresOf(m).has(m.atoms[middle])] = true;
+    }
+    equal(Object.keys(seen).sort(), ['false', 'true'], `${atoms.length > 16 ? 'heptane' : 'pentane'}: a centre in one of the two forms only`);
+  }
+});
+
+await test('2D formula: cisplatin and transplatin, and a phosphate that has no hand', () => {
+  const square = (order) => { const m = make('Pt Cl Cl N N', '0-1 0-2 0-3 0-4'); m.atoms[0].p = [0, 0, 0]; order.forEach((i, k) => { m.atoms[i].p = [2 * Math.cos(k * Math.PI / 2), 2 * Math.sin(k * Math.PI / 2), 0]; }); return m; };
+  for (const [order, apart] of [[[1, 2, 3, 4], Math.SQRT2], [[1, 3, 2, 4], 2]]) {
+    const m = square(order), { places } = depict(m), [p, q] = [1, 2].map((i) => places.get(m.atoms[i]));
+    near(Math.hypot(p[0] - q[0], p[1] - q[1]), apart, 0.01, order.join());
+  }
+  const p = make('C O P O O- O C C', '0-1 1-2 2=3 2-4 2-5 5-6 6-7');
+  tetra(p, 2);
+  equal(centresOf(p).size, 0, 'methyl ethyl phosphate');
 });

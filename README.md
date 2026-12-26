@@ -110,7 +110,7 @@ What it leaves out:
 - The dipole is the sum of the bonds' pulls (Pauling electronegativities, along the bonds as they lie), the formal charges, and what nitrogen and oxygen give away of a lone pair shared with a π bond (which is why the arrow of aniline points to the ring). It tells polar from nonpolar and which way, not how strongly, so no number is given and the arrow's length means nothing. In a large molecule with many polar groups, such as caffeine, the direction is a rough guess too. Other lone pairs are not counted, nor charge that moves within a hydrocarbon: phosphine (PH₃) and azulene come out nonpolar though they have small dipoles.
 - R and S use the first CIP rule (atomic numbers, explored outwards). That decides nearly every textbook case; where it does not, no label is shown.
 - Functional groups are those of a first course: carboxylic acids and their derivatives, aldehydes, ketones, alcohols, phenols, enols, thiols, amines, ethers, thioethers, nitriles, nitro, sulfonyl and sulfonic groups, sulfates, phosphates, halides, C=C, C≡C and aromatic rings. Others, such as imines, sulfoxides and azides, are not named.
-- The 2D formula shows stereocentres, E and Z, but not the hand of allenes, of biaryls that cannot turn, or of helicenes. Bridged rings are drawn a little askew. Above 400 atoms (hydrogens on carbon not counted) there is none.
+- The 2D formula shows stereocentres, E and Z, but not the hand of allenes, of biaryls that cannot turn, or of helicenes, nor which groups are next to each other around an octahedral metal. Bridged rings are drawn a little askew. Above 400 atoms (hydrogens on carbon not counted) there is none.
 - Metals are placed as bare atoms without valence rules.
 
 ## Running it yourself
