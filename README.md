@@ -105,7 +105,7 @@ What it leaves out:
 
 - There are no charges between atoms and no hydrogen bonds in the force field. Use the energies to compare shapes of one molecule, such as conformers, and not for anything else.
 - The distortions of molecules with five to seven electron domains (SF₄, ClF₃, BrF₅) are taken from measured shapes, not predicted.
-- The dipole is the sum of the bonds' pulls (Pauling electronegativities, along the bonds as they lie) and the formal charges. It tells polar from nonpolar and which way, not how strongly, so no number is given and the arrow's length means nothing. Lone pairs are not counted: phosphine, PH₃, comes out nonpolar though it has a small dipole.
+- The dipole is the sum of the bonds' pulls (Pauling electronegativities, along the bonds as they lie), the formal charges, and what nitrogen and oxygen give away of a lone pair shared with a π bond (which is why the arrow of aniline points to the ring). It tells polar from nonpolar and which way, not how strongly, so no number is given and the arrow's length means nothing. In a large molecule with many polar groups, such as caffeine, the direction is a rough guess too. Other lone pairs are not counted, nor charge that moves within a hydrocarbon: phosphine (PH₃) and azulene come out nonpolar though they have small dipoles.
 - R and S use the first CIP rule (atomic numbers, explored outwards). That decides nearly every textbook case; where it does not, no label is shown.
 - Metals are placed as bare atoms without valence rules.
 

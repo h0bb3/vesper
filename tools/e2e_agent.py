@@ -145,6 +145,11 @@ def main():
         got = use('set_view', style='fill', lone_pairs=True, turn=[0, 90, 0])
         check('the view changes', [got['style'], got['lone_pairs'], p.js('vesper.settings.style'), p.js('vesper.camera.q') != q], ['fill', True, 'fill', True])
         use('set_view', style='ball', lone_pairs=False, reset=True)
+        got = [use('load_molecule', name='Ammonia')['polarity'], use('set_view', polarity=True, zoom=1.25)['polarity']]
+        check('polarity is read out and shown', [got[0]['is'], len(got[0]['dipole_direction']), got[1]], ['Polar', 3, True])
+        check('and the arrow is not seen from its end, also when the same command zooms', p.js('(() => { const b = vesper.camera.axes().back, d = vesper.scene.dipole.dir; return Math.abs(b[0] * d[0] + b[1] * d[1] + b[2] * d[2]); })()'), lambda x: x < 0.52)
+        use('set_view', polarity=False)
+        use('undo')
         png = Path(folder) / 'benzene.png'
         got = agent.content('take_picture', path=str(png))['content']
         check('a picture comes back and is saved', [got[0]['mimeType'], base64.b64decode(got[0]['data'])[:4], png.read_bytes() == base64.b64decode(got[0]['data'])], ['image/png', b'\x89PNG', True])

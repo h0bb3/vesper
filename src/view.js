@@ -116,7 +116,7 @@ export function atomRadius(atom, style) {
 }
 
 /** Where the arrow of the dipole goes: { from, to, dir, marks } of a molecule, from and to null when it has none.
- *  It runs through the middle of the molecule and out on both sides, so that no atom hides its head or its tail.
+ *  It runs through the middle of the molecule and out on both sides, so that its head and tail are clear of the atoms on its way.
  *  Its length says nothing of how strong the dipole is. */
 export function dipoleArrow(mol, style) {
   const { dir, marks } = polarity(mol);
@@ -130,13 +130,15 @@ export function dipoleArrow(mol, style) {
   }
   return { from: V.addScaled(c, dir, lo - 0.55), to: V.addScaled(c, dir, hi + HEAD.long + 0.3), dir, marks };
 }
-const HEAD = { long: 0.5, wide: 0.2 }, SHAFT = 0.065;
+const HEAD = { long: 0.5, wide: 0.2 }, SHAFT = 0.065, VEIL = 0.5;
 
 export class Scene {
   constructor() {
     this.balls = new Float32Array(STRIDE * 256); this.ballCount = 0;
     this.rods = new Float32Array(STRIDE * 512); this.rodCount = 0;
     this.cones = new Float32Array(STRIDE * 2); this.coneCount = 0;
+    this.veilRods = new Float32Array(STRIDE * 4); this.veilRodCount = 0;      // the arrow once more, faint, where atoms hide it
+    this.veilCones = new Float32Array(STRIDE * 2); this.veilConeCount = 0;
     this.glassBalls = new Float32Array(STRIDE * 64); this.glassBallCount = 0;
     this.glassRods = new Float32Array(STRIDE * 16); this.glassRodCount = 0;
     this.atoms = [];      // { atom, r }: what is drawn, for picking and labels
@@ -176,25 +178,28 @@ export class Scene {
     this.put('glassBalls', V.scale(e1, wide), V.scale(dir, long), V.scale(e2, wide), p, color, alpha, color, 0);
   }
 
-  rod(p0, p1, r, color, edge, width, glass = 0) {
+  rod(p0, p1, r, color, edge, width, glass = 0, name = glass ? 'glassRods' : 'rods') {
     const axis = V.sub(p1, p0), n = V.norm(axis), e1 = V.perpendicular(n), e2 = V.cross(e1, n);
-    this.put(glass ? 'glassRods' : 'rods', V.scale(e1, r), axis, V.scale(e2, r), p0, color, glass || 1, edge, width);
+    this.put(name, V.scale(e1, r), axis, V.scale(e2, r), p0, color, glass || 1, edge, width);
   }
 
   /** The arrow of a dipole, with the bar across its positive end turned to be seen: `back` points to the eye. */
   arrow({ from, to, dir }, back, color, edge) {
     const neck = V.addScaled(to, dir, -HEAD.long), side = V.cross(dir, back), bar = V.len(side) > 1e-3 ? V.norm(side) : V.perpendicular(dir);
     this.rod(from, neck, SHAFT, color, edge, 1.1);
+    this.rod(from, neck, SHAFT, color, edge, 0, VEIL, 'veilRods');
     const e1 = V.perpendicular(dir), e2 = V.cross(e1, dir);
     this.put('cones', V.scale(e1, HEAD.wide), V.scale(dir, HEAD.long), V.scale(e2, HEAD.wide), neck, color, 1, edge, 1.1);
+    this.put('veilCones', V.scale(e1, HEAD.wide), V.scale(dir, HEAD.long), V.scale(e2, HEAD.wide), neck, color, VEIL, edge, 0);
     const at = V.addScaled(from, dir, 0.2);
     this.rod(V.addScaled(at, bar, -0.2), V.addScaled(at, bar, 0.2), SHAFT, color, edge, 1.1);
+    this.rod(V.addScaled(at, bar, -0.2), V.addScaled(at, bar, 0.2), SHAFT, color, edge, 0, VEIL, 'veilRods');
   }
 
   /** opts: { style: 'ball' | 'fill' | 'stick', pairs, polarity, back: towards the eye, hydrogens, selected: Set, hover, marked: Set of bonds,
    *          ghost: { from, to, el }, theme: { edge, accent, pair, dot, dipole } } */
   build(mol, opts) {
-    this.ballCount = this.rodCount = this.coneCount = this.glassBallCount = this.glassRodCount = 0;
+    this.ballCount = this.rodCount = this.coneCount = this.veilRodCount = this.veilConeCount = this.glassBallCount = this.glassRodCount = 0;
     this.atoms = []; this.bonds = []; this.pairs = [];
     this.dipole = opts.polarity && mol.atoms.length ? dipoleArrow(mol, opts.style) : null;
     const { style, theme } = opts, sizes = SIZES[style === 'stick' ? 'stick' : 'ball'];

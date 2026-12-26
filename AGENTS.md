@@ -62,10 +62,11 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 
 ## Polarity and dipole
 
-- `polarity` in `src/chem.js` gives each atom a charge from Pauling's electronegativities (0.18 e per step and bond order, set by HCl) plus its formal charge, and the dipole is the sum of charge times place. The formal charges are needed: without them ozone is nonpolar, and carbon monoxide points the wrong way. Equal ends (nitro, carboxylate) share theirs, and aromatic bonds count as 1.5, or the arrow would follow how the structure happens to be written.
-- The size is an estimate that can be off by a factor of two or more, so neither the page nor an agent is given a number, and the arrow's length means nothing. "Polar" starts at 0.15 D: hydrocarbons end under 0.1, aniline at 0.2.
+- `polarity` in `src/chem.js` gives each atom a charge from Pauling's electronegativities (0.18 e per step and bond order, set by HCl) plus its formal charge and what it gives of a shared lone pair (`GIVES`), and the dipole is the sum of charge times place. The formal charges are needed: without them ozone is nonpolar, and carbon monoxide points the wrong way. Without the shared pairs aniline, pyrrole and other N on a ring point the wrong way; the δ marks leave them out. Equal ends (nitro, carboxylate) share theirs, N₂O and azides take the middle of their two drawings, and aromatic bonds count as 1.5, or the arrow would follow how the structure happens to be written.
+- The size is an estimate that can be off by a factor of two or more, so neither the page nor an agent is given a number, and the arrow's length means nothing. "Polar" starts at 0.15 D: hydrocarbons end under 0.1.
 - "(symmetric)" is said only when the atoms of each element lie evenly around the middle: toluene and propane are nonpolar without it.
 - An ion, a salt or several molecules on the table get δ marks but no arrow: a dipole there depends on the point it is measured from, or on where the pieces happen to lie.
+- The arrow is drawn twice: solid, and faint (`veil…`) where something solid is in front, or space-filling atoms hide its head.
 - `showArrow` in `src/app.js` turns the view a little when the arrow would point at the eye: the best view of ammonia is its flat side, straight along the arrow.
 
 ## Mirror image

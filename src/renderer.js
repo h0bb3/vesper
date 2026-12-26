@@ -212,7 +212,8 @@ export class Renderer {
   }
 
   /** scene: { view, proj, pixel (what one CSS pixel spans at distance 1), depth: [near, far], top, bottom, fog,
-   *           balls, ballCount, rods, rodCount, cones, coneCount (solid), glassBalls, glassBallCount, glassRods, glassRodCount } */
+   *           balls, ballCount, rods, rodCount, cones, coneCount (solid),
+   *           veilRods, veilRodCount, veilCones, veilConeCount (seen only where something solid is in front), glassBalls, glassBallCount, glassRods, glassRodCount } */
   draw(scene) {
     const gl = this.gl, u = this.uniforms;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -254,6 +255,10 @@ export class Renderer {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
+    gl.depthFunc(gl.GREATER);
+    this.batch(this.meshes.rod, scene.veilRods, scene.veilRodCount);
+    this.batch(this.meshes.cone, scene.veilCones, scene.veilConeCount);
+    gl.depthFunc(gl.LEQUAL);
     this.batch(this.meshes.rod, scene.glassRods, scene.glassRodCount);
     this.batch(this.meshes.ball, scene.glassBalls, scene.glassBallCount);
     gl.depthMask(true);

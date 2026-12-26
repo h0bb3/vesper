@@ -160,6 +160,7 @@ function draw() {
     view: camera.view(), proj: camera.proj(), pixel: 2 * Math.tan(camera.fov / 2) / camera.h, depth: [near, Math.max(far, near + 9)],
     top: theme.top, bottom: theme.bottom, fog: theme.fog,
     balls: scene.balls, ballCount: scene.ballCount, rods: scene.rods, rodCount: scene.rodCount, cones: scene.cones, coneCount: scene.coneCount,
+    veilRods: scene.veilRods, veilRodCount: scene.veilRodCount, veilCones: scene.veilCones, veilConeCount: scene.veilConeCount,
     glassBalls: scene.glassBalls, glassBallCount: scene.glassBallCount, glassRods: scene.glassRods, glassRodCount: scene.glassRodCount,
   });
   drawOverlay(octx, camera, scene, {
@@ -200,7 +201,7 @@ function flyStep(now) {
     and its flat side towards the eye, then turned a little so that it reads as a solid thing. */
 function bestView() {
   const atoms = state.mol.atoms;
-  if (atoms.length < 3) return camera.q;
+  if (atoms.length < 3) return showArrow(camera.q);
   const c = state.mol.centroid(), m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   for (const a of atoms) {
     const d = V.sub(a.p, c);
@@ -1534,7 +1535,7 @@ const sheets = {
       <h3>With an AI agent</h3>
       <p>Claude Code, Codex, ChatGPT and other AI agents can work in Vesper: ask for a molecule and it comes up here. ${mayConnect ? 'Choose <b>Connect an AI agent</b> in the menu. ' : ''}<a href="https://github.com/h0bb3/vesper#let-an-ai-agent-drive-it" target="_blank" rel="noopener">What an agent can do</a>.</p>
       <h3>What it is not</h3>
-      <p>The shapes come from rules and a simple force field, not from quantum chemistry. Bond lengths are usually within a few hundredths of an ångström and conformer energies within a few kJ/mol for ordinary organic molecules; hydrogen bonds and charges between atoms are not in the model. The dipole is added up from electronegativities, formal charges and the shape: it shows whether and which way a molecule is polar, not how strongly, and lone pairs are not counted. R and S use the first CIP rule only, which covers nearly every textbook case; where it does not decide, no label is shown.</p>
+      <p>The shapes come from rules and a simple force field, not from quantum chemistry. Bond lengths are usually within a few hundredths of an ångström and conformer energies within a few kJ/mol for ordinary organic molecules; hydrogen bonds and charges between atoms are not in the model. The dipole is added up from electronegativities, formal charges, lone pairs shared with π bonds and the shape: it shows whether and which way a molecule is polar, not how strongly, and with many polar groups the direction is rough too. Other lone pairs are not counted. R and S use the first CIP rule only, which covers nearly every textbook case; where it does not decide, no label is shown.</p>
       <h3>Privacy and source</h3>
       <p>Your molecules stay in your browser. Only when you ask for a name or look a molecule up is that sent to <a href="https://pubchem.ncbi.nlm.nih.gov/" target="_blank" rel="noopener">PubChem</a>. An AI agent you connect sees the molecule and My molecules, may look things up in PubChem, and is reached through vibedit.app, which keeps nothing. Visits are counted without cookies (GoatCounter). Vesper is free and open source (MIT): <a href="https://github.com/h0bb3/vesper" target="_blank" rel="noopener">github.com/h0bb3/vesper</a>. Element data and example structures are from PubChem.</p>
       <p class="note">Shortcuts on a keyboard: <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo, <kbd>Esc</kbd> close or deselect. A MOL or SDF file can also be dropped on the page.</p>`, null);

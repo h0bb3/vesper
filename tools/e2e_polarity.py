@@ -19,6 +19,12 @@ GREEN = '''new Promise((done) => { vesper.redraw(); requestAnimationFrame(() => 
   const x = c.getContext("2d"); x.drawImage(gl, 0, 0); const d = x.getImageData(0, 0, c.width, c.height).data;
   let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 1] > 60 && d[i + 1] > d[i] * 1.8 && d[i + 2] > d[i] * 1.6 && d[i + 2] < d[i + 1] * 1.1) n++;
   done(n); }); })'''
+# how much of the arrow's head shows: greenish pixels, also through an atom, around the middle of the head
+HEAD = '''new Promise((done) => { vesper.redraw(); requestAnimationFrame(() => {
+  const v = vesper, gl = document.querySelector("#gl"), k = gl.width / innerWidth, d = v.scene.dipole, s = v.camera.project(d.to.map((x, i) => x - 0.3 * d.dir[i]));
+  const c = document.createElement("canvas"); c.width = c.height = 16; const x = c.getContext("2d"); x.drawImage(gl, s.x * k - 8, s.y * k - 8, 16, 16, 0, 0, 16, 16);
+  const p = x.getImageData(0, 0, 16, 16).data; let n = 0; for (let i = 0; i < p.length; i += 4) if (p[i + 2] > p[i] * 1.25 && p[i + 2] > 40) n++;
+  done(n); }); })'''
 # the marks as "O δ−", in order; and those that lie outside the screen or on an atom's middle
 MARKS = 'vesper.scene.marks.map((m) => m.atom.el + m.text).sort().join(" ")'
 STRAY = '''vesper.scene.marks.filter((m) => m.x < 0 || m.y < 0 || m.x > innerWidth || m.y > innerHeight
@@ -76,6 +82,12 @@ def use(p, press, check, shot):
     p.js('vesper.camera.rotate(120, 50); vesper.redraw()')
     p.wait('vesper.idle()')
     check('turned, the marks follow', [p.js(MARKS).count('δ'), p.js(STRAY)], lambda g: g[0] >= 3 and g[1] == 0)
+
+    p.js('vesper.settings.style = "fill"')
+    example('Chloroform')
+    shot('chloroform-fill')
+    check('space-filling atoms do not hide the head of the arrow', p.js(HEAD), lambda n: n > 25)
+    p.js('vesper.settings.style = "ball"')
 
     example('L-Alanine')
     was, right = dir_(), p.js('vesper.camera.axes().right')

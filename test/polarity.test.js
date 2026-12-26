@@ -72,6 +72,8 @@ await test('polarity: ions, salts and several molecules have no arrow', () => {
   for (const name of ['Ammonium', 'Nitrate', 'Sulfate', 'Triiodide']) equal([polarity(example(name)).dir, polarityWords(example(name)).title], [null, 'Charged ion'], name);
   const salt = raw([['Na', 0, 0, 0, 1], ['Cl', 3, 0, 0, -1]], []);
   equal([polarity(salt).dir, polarityWords(salt).title], [null, 'Ionic']);
+  const wet = raw([['Na', 0, 0, 0, 1], ['O', 3, 0, 0, 0], ['H', 3.9, 0, 0, 0], ['H', 2.8, 0.9, 0, 0]], [[1, 2, 1], [1, 3, 1]]);
+  equal(polarityWords(wet).title, 'Molecules and ions');
   const two = hydride('O');
   place(two, Z.O, [6, 0, 0]);
   equal([polarity(two).dir, polarityWords(two).title, polarity(two).marks.size], [null, 'Several molecules', 6]);
@@ -84,6 +86,29 @@ await test('polarity: formal charges count, and equal ends share them', () => {
   near(V.dot(polarity(ozone).dir, [0, 1, 0]), 1, 0.001, 'ozone');
   const co = raw([['C', 0, 0, 0, -1], ['O', 1.13, 0, 0, 1]], [[0, 1, 3]]);
   near(polarity(co).dir[0], -1, 0.001, 'carbon monoxide: towards the carbon');
+});
+
+await test('polarity: a shared lone pair turns the dipole of aniline and pyrrole towards the ring, not that of furan', () => {
+  const aniline = example('Aniline');
+  ok(along(aniline, of(aniline, 'N'), of(aniline, 'C')) > 0.9, 'aniline');
+  const ring = (sym) => {      // five atoms on a circle, each hydrogen outside its own
+    const at = (k, r) => [r * Math.sin(k * 1.25664), r * Math.cos(k * 1.25664), 0], hs = sym === 'N' ? [0, 1, 2, 3, 4] : [1, 2, 3, 4];
+    return raw([...[0, 1, 2, 3, 4].map((k) => [k ? 'C' : sym, ...at(k, 1.17)]), ...hs.map((k) => ['H', ...at(k, 2.22)])],
+      [[0, 1, 1], [1, 2, 2], [2, 3, 1], [3, 4, 2], [4, 0, 1], ...hs.map((k, i) => [k, 5 + i, 1])]);
+  };
+  near(polarity(ring('N')).dir[1], -1, 0.001, 'pyrrole: away from N');
+  near(polarity(ring('O')).dir[1], 1, 0.001, 'furan: towards O');
+});
+
+await test('polarity: the two drawings of nitrous oxide are one molecule', () => {
+  const n2o = (a, c, p, q) => raw([['N', 0, 0, 0, a], ['N', 1.128, 0, 0, 1], ['O', 2.312, 0, 0, c]], [[0, 1, p], [1, 2, q]]);
+  const one = polarity(n2o(0, -1, 3, 1)), two = polarity(n2o(-1, 0, 2, 2));
+  near(one.dir[0], 1, 0.001, 'towards the oxygen');
+  near(V.dist(one.dipole, two.dipole), 0, 1e-9);
+});
+
+await test('polarity: an N–O bond is polar', () => {
+  equal(signs(raw([['O', 1.1, 0, 0], ['N', 0, 0, 0], ['Cl', -1, 1.6, 0]], [[0, 1, 2], [1, 2, 1]])), '-+0', 'nitrosyl chloride');
 });
 
 await test('polarity: single atoms and equal ones', () => {
