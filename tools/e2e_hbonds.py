@@ -108,6 +108,20 @@ def use(p, press, check, shot):
     rest()
     check('and that another distance is not', card(), lambda t: t.endswith('distance'))
 
+    # a tap on the dashes measures them, also where space-filling atoms lie in front
+    for name in ('Water dimer', 'Salicylic acid'):
+        example(name)
+        for style in ('fill', 'stick', 'ball'):
+            p.js(f'vesper.settings.style = "{style}"; vesper.state.selected = []; vesper.redraw()')
+            rest()
+            for t in (0.5, 0.9, 0.1) if style == 'fill' else (0.5,):      # else an atom at its end goes first
+                press('#tools [data-tool=build]')
+                press('#tools [data-tool=inspect]')
+                rest()
+                press(*p.js(f'(() => {{ const d = vesper.scene.dashed[0], s = vesper.camera.project(d.from.map((x, i) => x + (d.to[i] - x) * {t})); return [s.x, s.y]; }})()'))
+                rest()
+                check(f'{name}, {style}: a tap on the dashes at {t} measures the bond', card(), lambda c: c.endswith('H···O hydrogen bond'))
+
     # it follows a twist
     p.js('vesper.setTool("twist")')
     rest()

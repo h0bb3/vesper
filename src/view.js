@@ -148,6 +148,7 @@ export class Scene {
     this.pairs = [];      // { at: [x, y, z] } tips of the lone pairs, for nothing but tests
     this.dipole = null;   // what dipoleArrow gives, when it is shown
     this.hbonds = [];     // what hydrogenBonds gives, when they are shown
+    this.dashed = [];     // { bond, from, to }: where the dashes of each run
     this.lit = new Set(); // opts.lit, for the tests
     this.marks = [];      // { atom, text, x, y }: the δ+ and δ− that drawOverlay wrote
   }
@@ -202,10 +203,12 @@ export class Scene {
 
   /** A hydrogen bond: dashes from the hydrogen to the atom that takes it. Space-filling atoms touch or overlap there and would hide them,
    *  so in that style they run from middle to middle and are seen through the atoms, dark at the edge to stand out from any colour. */
-  dashes({ h, a, length }, style, color, edge) {
+  dashes(bond, style, color, edge) {
+    const { h, a, length } = bond;
     const fill = style === 'fill', wide = DASH.wide * (fill ? 1.4 : 1), dir = V.scale(V.sub(a.p, h.p), 1 / length);
     const from = fill ? 0.2 : atomRadius(h, style) + 0.05, room = length - from - (fill ? 0.2 : atomRadius(a, style) + 0.05);
     const n = Math.max(2, Math.round((room + DASH.gap) / (DASH.long + DASH.gap))), long = (room + DASH.gap) / n - DASH.gap;
+    this.dashed.push({ bond, from: V.addScaled(h.p, dir, from), to: V.addScaled(h.p, dir, from + room) });
     for (let k = 0; k < n; k++) {
       const at = from + k * (long + DASH.gap), p = V.addScaled(h.p, dir, at), q = V.addScaled(h.p, dir, at + long);
       this.rod(p, q, wide, color, edge, 0.5);
@@ -220,7 +223,7 @@ export class Scene {
     this.ballCount = this.rodCount = this.coneCount = this.veilRodCount = this.veilConeCount = this.glassBallCount = this.glassRodCount = 0;
     this.atoms = []; this.bonds = []; this.pairs = []; this.lit = opts.lit || new Set();
     this.dipole = opts.polarity && mol.atoms.length ? dipoleArrow(mol, opts.style) : null;
-    this.hbonds = opts.hbonds ? hydrogenBonds(mol) : [];
+    this.hbonds = opts.hbonds ? hydrogenBonds(mol) : []; this.dashed = [];
     const { style, theme } = opts, sizes = SIZES[style === 'stick' ? 'stick' : 'ball'];
     const hidden = (a) => !opts.hydrogens && a.el === 1 && a.bonds.length === 1 && other(a.bonds[0], a).el === 6;
     const outline = (thing) => (opts.selected?.has(thing) || opts.marked?.has(thing) || this.lit.has(thing) ? [theme.accent, 3.2] : opts.hover === thing ? [theme.accent, 2.2] : [theme.edge, 1.1]);
@@ -325,6 +328,20 @@ export function pick(camera, scene, x, y, slack = 6, skip = null) {
     else if (d - R < miss) { miss = d - R; close = { bond }; }
   }
   return inside || close;
+}
+
+/** The hydrogen bond whose dashes are at (x, y), or null. Those of space-filling atoms are seen through the atoms; else an atom or bond goes first. */
+export function pickDashes(camera, scene, x, y, slack, style) {
+  if (style !== 'fill' && pick(camera, scene, x, y, 0)) return null;
+  let best = null, miss = slack;
+  for (const { bond, from, to } of scene.dashed) {
+    const a = camera.project(from), b = camera.project(to);
+    if (!a || !b) continue;
+    const ux = b.x - a.x, uy = b.y - a.y, t = Math.max(0, Math.min(1, ((x - a.x) * ux + (y - a.y) * uy) / (ux * ux + uy * uy || 1)));
+    const d = Math.hypot(x - a.x - ux * t, y - a.y - uy * t) - DASH.wide * a.scale;
+    if (d < miss) { miss = d; best = bond; }
+  }
+  return best;
 }
 
 /** The flat layer: element symbols, charges, δ+ and δ− (when the scene has a dipole), R and S, measurements.

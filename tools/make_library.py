@@ -158,8 +158,8 @@ BONDED = [
     ('Water dimer', 'one hydrogen bond between two molecules', lambda: WATERS),
     ('Acetic acid dimer', 'two hydrogen bonds in a ring', lambda: pair('acetic acid', 'acetic acid', [(hydroxyl, oxo(0)), (oxo(0), hydroxyl)])),
     ('Salicylic acid', 'one within the molecule', salicylic),
-    ('Adenine–thymine pair', 'two hydrogen bonds, as in DNA', lambda: pair('1-methylthymine', '9-methyladenine', [(oxo(1), amino), (ring_n(True), ring_n(False))])),
-    ('Guanine–cytosine pair', 'three hydrogen bonds, as in DNA', lambda: pair('9-methylguanine', '1-methylcytosine', [(oxo(1), amino), (ring_n(True), ring_n(False)), (amino, oxo(2))])),
+    ('Adenine–thymine pair', 'two hydrogen bonds, as in DNA, with CH₃ in place of the sugar', lambda: pair('1-methylthymine', '9-methyladenine', [(oxo(1), amino), (ring_n(True), ring_n(False))])),
+    ('Guanine–cytosine pair', 'three hydrogen bonds, as in DNA, with CH₃ in place of the sugar', lambda: pair('9-methylguanine', '1-methylcytosine', [(oxo(1), amino), (ring_n(True), ring_n(False)), (amino, oxo(2))])),
 ]
 
 # name, how it is written, the molecule it is cut from, the atom that bonds, what leaves

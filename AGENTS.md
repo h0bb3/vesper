@@ -81,10 +81,10 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 ## Hydrogen bonds
 
 - `hydrogenBonds` in `src/chem.js` tells them from the geometry alone (H···A ≤ 2.6 Å, D···A ≤ 3.5 Å, ≥ 120° at H) each time the scene is built, so they follow a drag, a twist and undo without anything else. Who can take part (`hydrogenBonders`) is kept with `perceive`, since it depends on the bonds only.
-- An acceptor needs a lone pair of its own (`lpShape`) and no positive charge: the N of amides, anilines and pyrroles and the O of H₃O⁺ do not count. Donors are counted per H, not per N or O as PubChem does: water has two.
+- An acceptor needs a lone pair of its own (`lpShape`) and no positive charge: the N of amides and pyrroles, the NH₂ of adenine and the O of H₃O⁺ do not count. An amine on a ring of carbons only (aniline) does, as measured with water, although it is drawn flat. Donors are counted per H, not per N or O as PubChem does: water has two.
 - The force field has no hydrogen bonds. It lets them lie, since the H on N, O and F has no contact radius, but settled ones end 0.2 to 0.5 Å too long, and the limits must stay wide enough for that (the water dimer rests at O···O 3.4 Å).
 - PubChem's 3D shapes are chosen without hydrogen bonds: none of the other examples has any, glucose and salicylic acid included. Hence the examples under "Hydrogen bonds", put together by `tools/make_library.py` (`beside`, `salicylic`), and the words "This shape has none" at the switch. The bases are the methylated ones, since PubChem's plain guanine and adenine have the H on N7, not on N9 as in DNA.
-- Space-filling atoms overlap where the bond is. There the dashes run from middle to middle through the `veil…` pass, with a dark rim, as they would otherwise be hidden inside the atoms.
+- Space-filling atoms overlap where the bond is. There the dashes run from middle to middle through the `veil…` pass, with a dark rim, as they would otherwise be hidden inside the atoms. A tap there meets the atom in front, often another one, so Measure looks for the dashes first (`pickDashes`).
 
 ## Functional groups
 

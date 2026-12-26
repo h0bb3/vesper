@@ -87,6 +87,7 @@ def main():
         check('starts with methane and a welcome', [ph.formula(), ph.js('vesper.state.welcome')], ['CH₄', True])
         p.tap('[data-act=welcome-done]')
         check('the welcome goes away', ph.js('document.querySelector("#card").hidden'))
+        ph.settle()                                     # the view moves when the card goes
         ph.shot('01-methane')
 
         # tap a hydrogen: it becomes carbon

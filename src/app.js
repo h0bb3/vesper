@@ -5,7 +5,7 @@ import { ForceField, KJ } from './forcefield.js';
 import * as build from './builder.js';
 import { EL, tableCell } from './periodic.js';
 import { Renderer } from './renderer.js';
-import { Camera, Scene, pick, drawOverlay, dipoleArrow } from './view.js';
+import { Camera, Scene, pick, pickDashes, drawOverlay, dipoleArrow } from './view.js';
 import { stereoLabels, isOwnMirror } from './stereo.js';
 import { parseMol, records, writeMol, writeSdf, writeXyz, pack, unpack, toSmiles } from './formats.js';
 import { skeletalSvg } from './skeletal.js';
@@ -685,7 +685,7 @@ let gesture = null, curveHeld = false;
 const where = (e) => ({ x: e.clientX, y: e.clientY });
 const groupNow = () => state.group;
 
-function tap(hit) {
+function tap(hit, at, slack) {
   const mol = state.mol;
   if (state.welcome) { state.welcome = false; state.room = 0; store.set('seen', true); refresh(); }
   if (state.tool === 'build') {
@@ -709,8 +709,10 @@ function tap(hit) {
     return;
   }
   if (state.tool === 'inspect') {
-    if (hit) state.groups = null;
-    if (!hit) state.selected = [];
+    const held = pickDashes(camera, scene, at.x, at.y, slack, settings.style);
+    if (hit || held) state.groups = null;
+    if (held) state.selected = [held.h, held.a];
+    else if (!hit) state.selected = [];
     else if (hit.bond) state.selected = [hit.bond.a, hit.bond.b];
     else if (state.selected.includes(hit.atom)) state.selected = state.selected.filter((a) => a !== hit.atom);
     else state.selected = [...state.selected, hit.atom].slice(-4);
@@ -853,7 +855,7 @@ function release(e) {
   if (g.kind === 'pinch') { if (pointers.size < 2) gesture = pointers.size ? { kind: 'done' } : null; return; }
   if (g.kind === 'done') { if (!pointers.size) gesture = null; return; }
   gesture = null;
-  if (g.kind === 'wait') { if (e.type === 'pointerup') tap(g.hit); return; }
+  if (g.kind === 'wait') { if (e.type === 'pointerup') tap(g.hit, g.start, g.type === 'mouse' ? 3 : 7); return; }
   endDrag(g, where(e));
 }
 glCanvas.addEventListener('pointerup', release);

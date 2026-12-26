@@ -25,7 +25,7 @@ const facing = (d, el, far, angle = 180) => {
 
 await test('hydrogen bonds: donors are H on N, O and F, acceptors N, O and F with a free lone pair', () => {
   for (const [name, donors, acceptors] of [['Methane', 0, 0], ['Benzene', 0, 0], ['Chloroform', 0, 0], ['Water', 2, 1], ['Ammonia', 3, 1], ['Ammonium', 4, 0], ['Hydronium', 3, 0],
-    ['Ethanol', 1, 1], ['Diethyl ether', 0, 1], ['Acetone', 0, 1], ['Acetonitrile', 0, 1], ['Acetic acid', 1, 2], ['Acetamide', 2, 1], ['Aniline', 2, 0], ['Pyridine', 0, 1],
+    ['Ethanol', 1, 1], ['Diethyl ether', 0, 1], ['Acetone', 0, 1], ['Acetonitrile', 0, 1], ['Acetic acid', 1, 2], ['Acetamide', 2, 1], ['Aniline', 2, 1], ['Paracetamol', 2, 2], ['Cytosine', 3, 2], ['Pyridine', 0, 1],
     ['L-Cysteine', 3, 3], ['Aspirin', 1, 4], ['Caffeine', 0, 3], ['β-D-Glucose', 5, 6], ['Adenine', 3, 3], ['Boron trifluoride', 0, 3]]) {
     equal(counts(example(name)).slice(0, 2), [donors, acceptors], name);
   }
@@ -55,6 +55,11 @@ await test('hydrogen bonds: distance and angle decide, and which atoms', () => {
   equal([facing('O', 'N', 2.0, 121), facing('O', 'N', 2.0, 119)], [1, 0], 'the angle at H');
   equal([facing('N', 'F', 2), facing('F', 'O', 2), facing('C', 'O', 2), facing('S', 'O', 2), facing('O', 'S', 2), facing('O', 'Cl', 2)], [1, 1, 0, 0, 0, 0], 'the elements');
   equal(facing('O', 'O', 2.59), 0, 'O and O more than 3.5 Å apart');
+  for (const x of [0, 14, -7.3]) {
+    const w = new Molecule(), [d, h, a] = [[8, -0.6, 0.75], [1, 0, 0], [8, 2.6, 0]].map(([el, px, py]) => w.addAtom(el, [px + x, py, 0]));
+    w.addBond(d, h); w.addBond(a, w.addAtom(1, [3.2 + x, 0.75, 0]));
+    equal(hydrogenBonds(w).length, 1, `2.6 Å itself, at x = ${x}`);
+  }
   const m = example('Water dimer'), O = m.atoms.filter((a) => a.el === 8);
   near(hydrogenBonds(m)[0].length, 1.953, 0.001);
   O[1].p[0] += 1; for (const h of neighbours(O[1])) h.p[0] += 1;
