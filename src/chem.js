@@ -316,7 +316,7 @@ export function polarityWords(mol) {
 
 /** The functional groups Vesper looks for, in the order they are told, and what each one is. */
 export const GROUP_KINDS = {
-  'Carboxylic acid': '–COOH', Carboxylate: '–COO⁻, a carboxylic acid that has lost its H⁺', 'Acid anhydride': '–CO–O–CO–', Ester: '–CO–O–C', Carbamate: 'N–CO–O–C',
+  'Carboxylic acid': '–COOH', Carboxylate: '–COO⁻, a carboxylic acid that has lost its H⁺', 'Acid anhydride': '–CO–O–CO–', Ester: '–CO–O–C', Carbamate: 'N–CO–O–C, or N–CO–O⁻ in a salt',
   Amide: '–CO–N', 'Acyl halide': '–CO–X, with F, Cl, Br or I as X', Thioester: '–CO–S–C', Aldehyde: '–CHO', Ketone: 'C–CO–C',
   Alcohol: '–OH on a carbon with single bonds only', Phenol: '–OH on an aromatic ring', Enol: '–OH on a C=C carbon', Thiol: '–SH',
   Amine: 'N with single bonds to carbon and hydrogen only', Ammonium: 'N⁺ with four single bonds, such as an amine that has taken up H⁺', Ether: 'C–O–C', Thioether: 'C–S–C',
@@ -349,19 +349,19 @@ export function functionalGroups(mol) {
     if (!o || used.has(c)) continue;
     const rest = neighbours(c).filter((x) => x !== o), of = (...els) => rest.filter((x) => els.includes(x.el));
     const os = of(8), ns = of(7), on = os.map((x) => carries(x, c));
-    if (os.length) {
+    if (of(...HALOGENS).length) { for (const x of rest) if (!carbon(x)) used.add(x); add('Acyl halide', [c, o, ...of(...HALOGENS)]); }      // also a chloroformate
+    else if (os.length) {
       const bridge = os.find((x, k) => on[k] === 'C' && oxo(neighbours(x).find((n) => n !== c)));
       if (bridge) {
         const far = neighbours(bridge).find((n) => n !== c);
         for (const x of [...rest, ...neighbours(far)]) if (!carbon(x)) used.add(x);
         add('Acid anhydride', [c, o, bridge, far, oxo(far)]);
-      } else if (on.includes('C')) add(ns.length ? 'Carbamate' : 'Ester', [c, o, ...withH([...os, ...ns])]);
+      } else if (on.includes('C') || (ns.length && on[0] === '-')) add(ns.length ? 'Carbamate' : 'Ester', [c, o, ...withH([...os, ...ns])]);
       else if (os.length === 1 && on[0]) { for (const n of ns) used.add(n); add(on[0] === 'H' ? 'Carboxylic acid' : 'Carboxylate', [c, o, ...withH(os)]); }
       else for (const x of rest) if (!carbon(x)) used.add(x);            // carbonic acid, a peroxy acid: none of these
     } else if (ns.length) {
       if (ns.every((n) => n.bonds.every((b) => b.order === 1 || carbon(other(b, n))))) add('Amide', [c, o, ...withH(ns)]);
-    } else if (of(...HALOGENS).length) add('Acyl halide', [c, o, ...of(...HALOGENS)]);
-    else if (of(16).some((s) => s.bonds.length === 2 && neighbours(s).every(carbon))) add('Thioester', [c, o, ...of(16)]);
+    } else if (of(16).some((s) => s.bonds.length === 2 && neighbours(s).every(carbon))) add('Thioester', [c, o, ...of(16)]);
     else if (rest.every((x) => x.el === 6 || x.el === 1)) add(of(1).length ? 'Aldehyde' : 'Ketone', [c, o, ...of(1)]);
   }
 
@@ -369,11 +369,13 @@ export function functionalGroups(mol) {
     const near = neighbours(a), os = near.filter((x) => x.el === 8);
     if (a.el === 7 && near.length === 3 && os.filter((x) => x.bonds.length === 1).length === 2 && near.some((x) => x.el === 6 || x.el === 7)) add('Nitro', [a, ...os]);
     else if (a.el === 15 && os.length === 4 && near.length === 4) add('Phosphate', [a, ...withH(os)]);
-    else if (a.el === 16 && near.length === 4 && a.bonds.filter((b) => b.order === 2 && other(b, a).el === 8).length === 2) {
-      const ns = near.filter((x) => x.el === 7), on = os.filter((x) => a.bonds.some((b) => b.order === 1 && other(b, a) === x)).map((x) => carries(x, a));
+    else if (a.el === 16 && near.length === 4) {
+      // an O that S alone holds: S=O, or S⁺–O⁻ in a drawing that keeps the octet
+      const ends = os.filter((x) => x.bonds.length === 1 && (x.bonds[0].order === 2 || x.q === -1)), more = os.filter((x) => !ends.includes(x)), ns = near.filter((x) => x.el === 7);
+      if (ends.length < 2) continue;
       if (os.length === 4) add('Sulfate', [a, ...withH(os)]);
       else if (ns.length) add('Sulfonamide', [a, ...withH([...os, ...ns])]);
-      else if (on.length) add(on[0] === 'H' ? 'Sulfonic acid' : 'Sulfonate', [a, ...withH(os)]);
+      else if (more.length || ends.length === 3) add(more.length && carries(more[0], a) === 'H' ? 'Sulfonic acid' : 'Sulfonate', [a, ...withH(os)]);
       else add('Sulfonyl', [a, ...os]);
     }
   }

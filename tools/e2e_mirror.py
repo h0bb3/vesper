@@ -111,8 +111,14 @@ def use(p, press, check, shot):
     # a chosen angle: in the middle of a turn, and while the rest settles around it
     twist = lambda: p.js('(() => { const m = vesper.state.mol, c = m.atoms.filter((a) => a.el === 6 && a.bonds.length === 4), v = vesper; v.setTool("twist"); const b = m.bonds.find((b) => b.a.el === 6 && b.b.el === 6 && [b.a, b.b].every((a) => a.bonds.filter((x) => x.a.el === 6 && x.b.el === 6).length === 2)), s = [b.a, b.b].map((a) => v.camera.project(a.p)); return [(s[0].x + s[1].x) / 2, (s[0].y + s[1].y) / 2]; })()')
     angle = lambda: p.js('(() => { const m = vesper.state.mol, c = window.chain.map((i) => m.atoms[i].p), s = (a, b) => a.map((x, k) => x - b[k]), x = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], d = (a, b) => a.reduce((t, v, k) => t + v * b[k], 0); const [p, q, r] = [s(c[1], c[0]), s(c[2], c[1]), s(c[3], c[2])], n = x(p, q), o = x(q, r); return Math.atan2(d(x(n, o), q) / Math.hypot(...q), d(n, o)) * 57.29578; })()')
+    def press_middle():
+        twist()                                          # the bars change with the tool, and the molecule moves
+        p.js('new Promise((done) => setTimeout(done, 60))')
+        p.wait('vesper.idle()')
+        press(*twist())
+
     example('Butane')
-    press(*twist())
+    press_middle()
     p.wait('vesper.state.twist && vesper.state.twist.scan.done && vesper.idle()')
     p.js('{ const t = vesper.state.twist; window.chain = [t.i, t.j, t.k, t.l].map((a) => a.i); } 0')
     r = p.rect('#curve')
@@ -126,7 +132,7 @@ def use(p, press, check, shot):
     undo()
     check('and undo brings that angle back', shape(), turned)
     p.js('vesper.setTool("twist")')
-    press(*twist())
+    press_middle()
     p.wait('vesper.state.twist && vesper.state.twist.scan.done && vesper.idle()')
     r = p.rect('#curve')
     p.js(f'''(() => {{ const c = document.querySelector('#curve'), at = {{ bubbles: true, clientX: {x}, clientY: {y}, pointerId: 7 }}; c.setPointerCapture = () => {{}};

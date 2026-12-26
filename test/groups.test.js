@@ -52,6 +52,9 @@ await test('functional groups: what is one group is not told as two', () => {
     ['acetate', 'C C O O-', '0-1 1=2 1-3', 'Carboxylate'],
     ['acetic anhydride', 'C C O O C O C', '0-1 1=2 1-3 3-4 4=5 4-6', 'Acid anhydride'],
     ['acetyl chloride', 'C C O Cl', '0-1 1=2 1-3', 'Acyl halide'],
+    ['ethyl chloroformate', 'C O C O Cl', '0-1 1-2 2=3 2-4', 'Acyl halide'],
+    ['carbamoyl chloride', 'N C O Cl', '0-1 1=2 1-3', 'Acyl halide'],
+    ['the ion of a carbamate salt', 'N C O O-', '0-1 1=2 1-3', 'Carbamate'],
     ['a carbamate', 'C O C O N', '0-1 1-2 2=3 2-4', 'Carbamate'],
     ['carbamic acid', 'O C O N', '0-1 1=2 1-3', 'Carboxylic acid'],
     ['carbonic acid', 'O C O O', '0-1 1=2 1-3', ''],
@@ -62,6 +65,7 @@ await test('functional groups: what is one group is not told as two', () => {
     ['ethylene oxide', 'C C O', '0-1 1-2 2-0', 'Ether'],
     ['dimethyl sulfone', 'C S O O C', '0-1 1=2 1=3 1-4', 'Sulfonyl'],
     ['methanesulfonamide', 'C S O O N', '0-1 1=2 1=3 1-4', 'Sulfonamide'],
+    ['mesylate', 'C S O O O-', '0-1 1=2 1=3 1-4', 'Sulfonate'],
     ['methyl mesylate', 'C S O O O C', '0-1 1=2 1=3 1-4 4-5', 'Sulfonate'],
     ['dimethyl sulfate', 'C O S O O O C', '0-1 1-2 2=3 2=4 2-5 5-6', 'Sulfate'],
     ['methyl nitrate', 'C O N+ O O-', '0-1 1-2 2=3 2-4', ''],
@@ -73,6 +77,11 @@ await test('functional groups: what is one group is not told as two', () => {
     ['hydrogen cyanide', 'C N', '0#1', ''],
   ]) equal(names(make(a, b)), groups, what);
   equal(names(make('C O P O O O P O O O', '0-1 1-2 2=3 2-4 2-5 5-6 6=7 6-8 6-9')), 'Phosphate 2', 'a diphosphate');
+});
+
+await test('functional groups: S drawn with charges instead of S=O', () => {
+  const s = (rest) => { const m = make(`C S O- O- ${rest}`, '0-1 1-2 1-3 1-4'); m.atoms[1].q = 2; m.touch(); return names(m); };
+  equal([s('C'), s('N'), s('O'), s('O-')], ['Sulfonyl', 'Sulfonamide', 'Sulfonic acid', 'Sulfonate']);
 });
 
 await test('functional groups: the atoms and the bonds of each', () => {

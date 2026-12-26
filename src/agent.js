@@ -187,6 +187,7 @@ export function createAgent(app, tools) {
       if (!Array.isArray(atoms) || atoms.length < 1 || atoms.length > 4) throw new Error('Give one to four atoms');
       const s = atoms.map(atomAt), p = s.map((a) => a.p);
       app.setTool('inspect');
+      state.groups = null;
       state.selected = s;
       app.refresh(); app.redraw();
       const elements = s.map((a) => EL[a.el].sym).join('–');

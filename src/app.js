@@ -393,6 +393,11 @@ function refresh() {
     if (held) twin(held)?.focus({ preventScroll: true });
   } else strip.innerHTML = '';
   $('#hint').textContent = hintText();
+  for (const b of document.querySelectorAll('#groups [data-group]')) {      // the open panel, when undo puts the marking out behind it
+    const on = litGroup()?.name === b.dataset.group;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
+  }
   showCard();
   layoutSoon();
 }
@@ -870,9 +875,8 @@ document.addEventListener('touchcancel', () => { pressing = null; }, true);
 
 
 function setTool(tool) {
-  if (tool !== state.tool) state.room = 0;
+  if (tool !== state.tool) { state.room = 0; state.groups = null; }
   state.tool = tool;
-  state.groups = null;
   if (tool !== 'twist') state.twist = null;
   if (tool !== 'inspect') state.selected = [];
   refresh();
