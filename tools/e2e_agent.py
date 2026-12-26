@@ -155,6 +155,7 @@ def main():
         got = agent.content('take_picture', path=str(png))['content']
         check('a picture comes back and is saved', [got[0]['mimeType'], base64.b64decode(got[0]['data'])[:4], png.read_bytes() == base64.b64decode(got[0]['data'])], ['image/png', b'\x89PNG', True])
         check('SMILES', use('export_molecule', format='smiles'), lambda t: t.count('C') == 6)
+        check('a 2D formula as SVG: benzene has nine strokes', use('export_molecule', format='svg'), lambda t: t.startswith('<svg xmlns=') and t.count('<path') == 9)
         check('a link leads to the published page', use('export_molecule', format='link'), lambda t: t.startswith('https://h0bb3.github.io/vesper/#m='))
         link = use('export_molecule', format='link')
         mol = Path(folder) / 'benzene.mol'

@@ -107,11 +107,11 @@
   {
     "name": "export_molecule",
     "title": "Export the molecule",
-    "description": "The molecule as text: a MOL file (V2000), an XYZ file, a SMILES, or a link that opens it in Vesper for anyone.",
+    "description": "The molecule as text: a MOL file (V2000), an XYZ file, a SMILES, an SVG drawing of its 2D skeletal formula (wedges at stereocentres), or a link that opens it in Vesper for anyone.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "format": { "type": "string", "enum": ["mol", "xyz", "smiles", "link"] }
+        "format": { "type": "string", "enum": ["mol", "xyz", "smiles", "svg", "link"] }
       },
       "required": ["format"]
     }

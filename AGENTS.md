@@ -80,3 +80,12 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 
 - `mirror` in `src/app.js` reflects left for right as the molecule is seen on the screen, through its centroid, not along the x of its coordinates: every mirror plane gives the same enantiomer, and this one leaves a long molecule lying as it lay.
 - A meso compound swaps its R and S and is still the same molecule. So the name goes only when `isOwnMirror` in `src/stereo.js` says that the molecule is another one. It does not go by the labels: chiro-inositol and allenes are chiral without any.
+
+## 2D formula
+
+- `depict` in `src/skeletal.js` makes the layout from the bonds, not by projecting the 3D shape: a folded molecule would lie on itself. The shape gives only E and Z, the wedges, and the starting points for bridged rings, which are eased into place from many views and the best one kept.
+- `centresOf` finds more centres than those with R or S: the ends of 1,4-dimethylcyclohexane have no label, but without wedges cis and trans would look the same. Bridgeheads that are alike (norbornane) are left out, since they can be put together in one way only.
+- A hydrogen is drawn only where the hand (all other bonds in rings) or E and Z (HN=C) would be lost. It gets its place after everything else.
+- Everything that moves a branch flips or turns it about a bond outside the rings, so E and Z stay. Wedges are chosen last, from the finished places. Where a large ring cannot show an E bond, "(E)" stands beside it.
+- `test/skeletal.test.js` reads every example's drawing back with `fromDrawing` and compares the hands. Do the same with names from PubChem after a change to the layout: the examples have no bridged rings.
+- The panel's drawing uses the page's variables (`--atom-n` …), so it follows light and dark by itself. The file has colours of its own on a white ground, since black on nothing disappears in a dark viewer. Letters are measured with a table of widths for Arial, not in the browser.

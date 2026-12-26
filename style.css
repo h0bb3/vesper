@@ -9,6 +9,7 @@
   --accent: #5a48d6; --accent-ink: #ffffff; --accent-soft: #e9e6ff;
   --edge: #252a33; --pair: #8f7cf2; --dot: #2a2060; --dipole: #0f8f86;
   --plus: #c9372c; --minus: #2f5fd0; --badge: #1c2028; --badge-ink: #ffffff;
+  --atom-n: #2447c4; --atom-o: #c4161c; --atom-hal: #1a7f2e; --atom-br: #9a3b12; --atom-i: #7a1fa2; --atom-p: #b35400; --atom-s: #7a6000;
   --shadow: 0 6px 24px rgba(30, 30, 60, .14), 0 1px 3px rgba(30, 30, 60, .10);
   --radius: 16px;
   font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -21,6 +22,7 @@
   --accent: #a596ff; --accent-ink: #14122e; --accent-soft: #343068;
   --edge: #05060f; --pair: #b9adff; --dot: #f4f1ff; --dipole: #35cfc0;
   --plus: #ff7a6b; --minus: #7da2ff; --badge: #eef0fb; --badge-ink: #14122e;
+  --atom-n: #8fb0ff; --atom-o: #ff8a80; --atom-hal: #6fd68a; --atom-br: #f0a07a; --atom-i: #d79cf5; --atom-p: #ffb057; --atom-s: #e8cf55;
   --shadow: 0 6px 24px rgba(0, 0, 0, .45), 0 1px 3px rgba(0, 0, 0, .3);
 }
 
@@ -259,6 +261,9 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 #filter-status, #keep-status, #find-text, #find-status { overflow-wrap: anywhere; }
 #find-text { min-height: 3em; }             /* two lines, so that the panel stays where it is between Name, SMILES and Formula */
 #filter-status:empty, #keep-status:empty, #sdf-status:empty, #find-status:empty { margin: 0; }
+/* the 2D formula over the facts: at its own size, or as small as the panel makes it */
+#skeletal { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 4px 4px 14px; }
+#skeletal > svg { display: block; max-width: 100%; height: auto; max-height: min(300px, 44dvh); }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 6px 4px; }
 .facts dt { color: var(--soft); }
 .facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }

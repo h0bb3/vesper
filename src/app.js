@@ -8,6 +8,7 @@ import { Renderer } from './renderer.js';
 import { Camera, Scene, pick, drawOverlay, dipoleArrow } from './view.js';
 import { stereoLabels, isOwnMirror } from './stereo.js';
 import { parseMol, records, writeMol, writeSdf, writeXyz, pack, unpack, toSmiles } from './formats.js';
+import { skeletalSvg } from './skeletal.js';
 import * as V from './vec.js';
 
 const ICON = {
@@ -30,6 +31,7 @@ const ICON = {
   save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   down: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/>',
+  hexagon: '<path d="M12 3.5 19.4 7.75v8.5L12 20.5l-7.4-4.25v-8.5z"/><path d="M12 6.8 16.5 9.4M16.5 14.6 12 17.2M7.4 9.4v5.2"/>',
   image: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 5-4.5 3.5 3 2.5-2 3.5 3.5"/>',
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.2"/>',
   agent: '<rect x="4.5" y="8" width="15" height="11" rx="3"/><path d="M12 8V4.5M2.5 12.5v3M21.5 12.5v3"/><circle cx="12" cy="3.6" r=".9"/><path d="M9.3 12.4v1.6M14.7 12.4v1.6"/>',
@@ -1036,6 +1038,10 @@ function download(name, data, type) {
 
 const fileName = () => (state.name || formulaText(state.mol)).replace(/[^\w\-₀-₉()+,. ]+/g, '').replace(/[₀-₉]/g, (d) => '₀₁₂₃₄₅₆₇₈₉'.indexOf(d)).trim() || 'molecule';
 
+function saveFormula() {
+  try { download(fileName() + '.svg', skeletalSvg(state.mol, { title: state.name || formulaText(state.mol) }), 'image/svg+xml'); } catch (e) { toast(e.message, 4000); }
+}
+
 /** A link that opens this molecule. From a copy on this computer it leads to the published page, which others can open. */
 function linkTo(mol) {
   const here = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? $('link[rel=canonical]').href : location.origin + location.pathname;
@@ -1219,6 +1225,7 @@ const sheets = {
       ${empty ? '<p>Nothing on the table yet.</p>' : `${item('link', 'link', 'Copy a link to it', 'anyone who opens the link sees this molecule')}
       ${item('mirror', 'mirror', 'Make mirror image', 'reflects it in 3D: R and S centres swap')}
       ${item('png', 'image', 'Save a picture')}
+      ${item('svg', 'hexagon', 'Save 2D SVG', 'the skeletal formula, sharp at any size')}
       ${item('mol', 'down', 'Save as a MOL file', 'opens in Avogadro, ChemDraw, PyMOL and others')}
       ${item('xyz', 'down', 'Save as an XYZ file', 'coordinates for a calculation')}`}
       </div><h3>Building</h3><div class="list">
@@ -1238,6 +1245,7 @@ const sheets = {
       else if (act === 'xyz') { download(fileName() + '.xyz', writeXyz(state.mol, state.name || formulaText(state.mol)), 'chemical/x-xyz'); closeSheet(); }
       else if (act === 'mirror') { closeSheet(); mirror(); }
       else if (act === 'png') { closeSheet(); savePicture(); }
+      else if (act === 'svg') { closeSheet(); saveFormula(); }
       else if (act === 'link') {
         const url = linkTo(state.mol);
         closeSheet();
@@ -1505,7 +1513,10 @@ const sheets = {
     const sum = share.reduce((s, [, [v]]) => s + Math.max(0, v), 0) || 1;
     const smiles = toSmiles(mol), marks = [...stereoLabels(mol).values()], at = state.at;
     const hands = marks.some((m) => m === 'R' || m === 'S') || isOwnMirror(mol) === false, polar = polarityWords(mol), kinds = groupKinds(mol);
-    const html = `<dl class="facts">
+    let drawing;
+    try { drawing = `${skeletalSvg(mol, { title: state.name || formulaText(mol), page: true })}<button class="btn" data-act="svg">${icon('down')}Save 2D SVG</button>`; } catch (e) { drawing = `<p class="note">${esc(e.message)}.</p>`; }
+    const html = `<div id="skeletal">${drawing}</div>
+      <dl class="facts">
       <dt>Formula</dt><dd>${f.parts.map(([s, n]) => s + (n > 1 ? `<sub>${n}</sub>` : '')).join('')}${f.charge ? `<sup>${Math.abs(f.charge) > 1 ? Math.abs(f.charge) : ''}${f.charge > 0 ? '+' : '−'}</sup>` : ''}</dd>
       <dt>Molar mass</dt><dd>${molarMass(mol).toFixed(3)} g/mol</dd>
       <dt>Atoms</dt><dd>${mol.atoms.length}, in ${mol.pieces().length === 1 ? 'one piece' : mol.pieces().length + ' pieces'}</dd>
@@ -1523,8 +1534,9 @@ const sheets = {
       <div class="legend">${share.map(([k, [v, c]]) => `<span><i style="background:${c}"></i>${k} ${(v * KJ).toFixed(1)}</span>`).join('')}</div>
       <p class="note">From Vesper's own small force field (springs for bonds and angles, a term for each rotation, contacts between atoms; no charges). Good for comparing shapes of the same molecule, such as conformers. Not a quantum calculation.</p>`;
     openSheet(state.name || 'This molecule', html, async (act, b) => {
-      if ((act === 'mirror' || act === 'group') && at !== state.at) return sheets.about();        // Ctrl+Z has brought up another one behind the panel
+      if ((act === 'mirror' || act === 'group' || act === 'svg') && at !== state.at) return sheets.about();        // Ctrl+Z has brought up another one behind the panel
       if (act === 'mirror') { closeSheet(); mirror(); }
+      if (act === 'svg') saveFormula();
       if (act === 'group') { closeSheet(); showGroups(b.dataset.group); }
       if (act === 'copy') { try { await navigator.clipboard.writeText(smiles); toast('SMILES copied'); } catch (e) { toast('Select the SMILES above and copy it'); } }
       if (act === 'name') {
@@ -1592,7 +1604,7 @@ const sheets = {
       <h3>Looking</h3>
       <p>One finger on the background turns the molecule, two fingers zoom, slide and roll it. With a mouse: drag, wheel, and right-drag to slide. The eye button changes the style and shows <b>lone pairs</b>, <b>R/S, E/Z</b> labels and <b>polarity</b>: δ+ and δ− on the atoms and an arrow for the dipole, whose crossed end is the positive one.</p>
       <h3>Learning from it</h3>
-      <p><b>Measure</b>: tap one atom for its hybridisation, shape (AXE notation) and formal charge; two, three or four atoms for a distance, angle or dihedral. <b>Twist</b>: tap a bond to see the energy of a full turn around it, and drag to the conformer you want: staggered and eclipsed ethane, anti and gauche butane. <b>Move</b>: pull an atom and feel a ring resist. Tap the formula for the molar mass, <b>functional groups</b> (tap one to light it up in the molecule), polarity, SMILES and the name from PubChem.</p>
+      <p><b>Measure</b>: tap one atom for its hybridisation, shape (AXE notation) and formal charge; two, three or four atoms for a distance, angle or dihedral. <b>Twist</b>: tap a bond to see the energy of a full turn around it, and drag to the conformer you want: staggered and eclipsed ethane, anti and gauche butane. <b>Move</b>: pull an atom and feel a ring resist. Tap the formula for the <b>2D skeletal formula</b>, the molar mass, <b>functional groups</b> (tap one to light it up in the molecule), polarity, SMILES and the name from PubChem.</p>
       <h3>With an AI agent</h3>
       <p>Claude Code, Codex, ChatGPT and other AI agents can work in Vesper: ask for a molecule and it comes up here. ${mayConnect ? 'Choose <b>Connect an AI agent</b> in the menu. ' : ''}<a href="https://github.com/h0bb3/vesper#let-an-ai-agent-drive-it" target="_blank" rel="noopener">What an agent can do</a>.</p>
       <h3>What it is not</h3>
