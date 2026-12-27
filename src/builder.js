@@ -4,6 +4,7 @@
 // Each returns { ok: true } or { ok: false, why: 'words for the person' }.
 import { Molecule, neighbours, other, hydrogens, heavyNeighbours } from './molecule.js';
 import { perceive, wantedHydrogens, roomFor, allowedValences, bondOrderSum } from './chem.js';
+import { stereoParts } from './stereo.js';
 import { ForceField, idealBondLength, spread, W_PAIR, W_DOUBLE } from './forcefield.js';
 import { EL, valenceElectrons } from './periodic.js';
 import * as V from './vec.js';
@@ -376,6 +377,51 @@ export function fromDrawing(mol, wedges, fill = false) {
     for (const w of bad) invert(w.centre);
   }
   return wrong().map((w) => w.centre);
+}
+
+/** What hangs on `b` when its bond to `a` is left out: `a` is among it when the two are in a ring. */
+function beyond(a, b) {
+  const seen = new Set([b]);
+  for (const todo = [b]; todo.length;) {
+    const x = todo.pop();
+    for (const y of neighbours(x)) if (!seen.has(y) && !(x === b && y === a)) { seen.add(y); todo.push(y); }
+  }
+  return seen;
+}
+
+/** PubChem's computed shapes do not always keep E and Z (fumaric acid comes as maleic acid): turns each double bond
+ *  of `mol` that lies otherwise than in `drawing`, the flat drawing of the same atoms (`either`: its bonds that say
+ *  neither E nor Z). Returns false, with nothing changed, when one of those is in a ring and cannot be turned. */
+export function matchDrawing(mol, drawing, either = []) {
+  const heavyBonds = (m) => m.bonds.filter((b) => b.a.el !== 1 && b.b.el !== 1)
+    .map((b) => [b.a.i, b.b.i].sort((x, y) => x - y).join('-')).sort().join();
+  // the hydrogens need not be numbered alike, everything else is
+  if (mol.atoms.length !== drawing.atoms.length || mol.atoms.some((a, i) => a.el !== drawing.atoms[i].el) || heavyBonds(mol) !== heavyBonds(drawing)) return true;
+  const turns = [];
+  for (const { bond, high } of stereoParts(mol).bonds) {
+    const ends = [bond.a, bond.b].map((a) => drawing.atoms[a.i]);
+    const flat = drawing.bondBetween(...ends);
+    if (!flat || either.includes(flat)) continue;
+    const along = V.sub(ends[1].p, ends[0].p);
+    const sides = high.map((x, k) => {
+      const there = x.el === 1 ? neighbours(ends[k]).find((n) => n.el === 1) : drawing.atoms[x.i];
+      if (!there) return 0;
+      const to = V.sub(there.p, ends[k].p), turn = along[0] * to[1] - along[1] * to[0];
+      return Math.abs(turn) < 0.1 * V.len(along) * V.len(to) ? 0 : Math.sign(turn);
+    });
+    if (!sides[0] || !sides[1]) continue;
+    const cis = Math.abs(V.dihedral(high[0].p, bond.a.p, bond.b.p, high[1].p)) < Math.PI / 2;
+    if (cis === (sides[0] === sides[1])) continue;
+    const far = beyond(bond.a, bond.b);
+    if (far.has(bond.a)) return false;
+    turns.push({ bond, far });
+  }
+  for (const { bond: { a, b }, far } of turns) {
+    const line = dirTo(a, b), from = [...a.p];
+    for (const x of far) x.p = V.rotateAbout(x.p, from, line, Math.PI);
+  }
+  if (turns.length) mol.touch();
+  return true;
 }
 
 export { perceive };

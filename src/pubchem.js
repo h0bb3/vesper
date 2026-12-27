@@ -2,7 +2,8 @@
 // name, a SMILES or a formula, and a name for a structure. These are the only requests the app makes about what you build,
 // and only when you ask.
 import { parseMol } from './formats.js';
-import { fromDrawing } from './builder.js';
+import { fromDrawing, matchDrawing } from './builder.js';
+import { stereoParts } from './stereo.js';
 import { hillOrder } from './periodic.js';
 
 const BASE = 'https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound';
@@ -51,12 +52,22 @@ const form = (smiles) => ({
 /** The 3D structure at an address of PubChem, or the drawing it has instead, made 3D here: { mol, drawn,
  *  unsure: the atoms whose R or S may not be what was asked for }. */
 async function structure(where, options) {
-  let r = await get(`${BASE}/${where}/SDF?record_type=3d`, options);
-  const drawn = !r.ok;
-  if (drawn) r = await get(`${BASE}/${where}/SDF`, options);
-  if (!r.ok) return null;
-  const { mol, wedges } = parseMol(await r.text());
-  return { mol, drawn, unsure: drawn ? fromDrawing(mol, wedges) : [] };
+  const r = await get(`${BASE}/${where}/SDF?record_type=3d`, options);
+  if (r.ok) {
+    const { mol } = parseMol(await r.text());
+    // the computed shape may have E where Z is meant: the drawing says which it is
+    if (!stereoParts(mol).bonds.length) return { mol, drawn: false, unsure: [] };
+    const flat = await get(`${BASE}/${where}/SDF`, options);
+    if (!flat.ok) throw new Error('PubChem did not send the drawing that tells E from Z: try again');
+    const drawing = parseMol(await flat.text());
+    if (matchDrawing(mol, drawing.mol, drawing.either)) return { mol, drawn: false, unsure: [] };
+    // in a large ring a double bond cannot be turned by itself: make the shape from the drawing instead
+    return { mol: drawing.mol, drawn: true, unsure: fromDrawing(drawing.mol, drawing.wedges) };
+  }
+  const flat = await get(`${BASE}/${where}/SDF`, options);
+  if (!flat.ok) return null;
+  const { mol, wedges } = parseMol(await flat.text());
+  return { mol, drawn: true, unsure: fromDrawing(mol, wedges) };
 }
 
 /** As findMolecule, but what has no 3D structure (salts, metals) is made from its drawing: { mol, name, cid, drawn, unsure }. */

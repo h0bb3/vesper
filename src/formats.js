@@ -43,7 +43,7 @@ export function parseMol(text, before = 0) {
   }
   const na = parseInt(lines[at].slice(0, 3), 10), nb = parseInt(lines[at].slice(3, 6), 10);
   if (!(na > 0)) throw new Error('The file has no atoms in it');
-  const mol = new Molecule(), aromatic = [], wedges = [];
+  const mol = new Molecule(), aromatic = [], wedges = [], either = [], wavy = [];
   for (let i = 0; i < na; i++) {
     const l = lines[at + 1 + i] || '';
     let x = parseFloat(l.slice(0, 10)), y = parseFloat(l.slice(10, 20)), z = parseFloat(l.slice(20, 30)), sym = l.slice(31, 34).trim(), code = parseInt(l.slice(36, 39), 10) || 0;
@@ -67,6 +67,8 @@ export function parseMol(text, before = 0) {
     if (t === 4) aromatic.push(bond);
     const wedge = parseInt(l.slice(9, 12), 10);
     if (t === 1 && (wedge === 1 || wedge === 6)) wedges.push([bond.a, bond.b, wedge === 1]);
+    if (t === 2 && wedge === 3) either.push(bond);
+    if (t === 1 && wedge === 4) wavy.push(bond);
   }
   let first = true;
   for (let i = at + 1 + na + nb; i < lines.length && !/^M {2}END/.test(lines[i]) && !/^\$\$\$\$/.test(lines[i]); i++) {
@@ -76,9 +78,11 @@ export function parseMol(text, before = 0) {
     for (let k = 0; k < f[0]; k++) if (mol.atoms[f[1 + 2 * k] - 1]) mol.atoms[f[1 + 2 * k] - 1].q = f[2 + 2 * k];
   }
   if (aromatic.length) kekulize(mol, aromatic);
+  // a crossed double bond, or a wavy bond beside it: the file does not say whether it is E or Z
+  for (const w of wavy) for (const a of [w.a, w.b]) either.push(...a.bonds.filter((b) => b.order === 2));
   mol.touch();
   const zs = mol.atoms.map((a) => a.p[2]), ours = (lines[at - 2] || '').padEnd(10).startsWith(PROGRAM);
-  return { mol, name: nameAt(lines, at), flat: !ours && Math.max(...zs) - Math.min(...zs) < 0.01, wedges };
+  return { mol, name: nameAt(lines, at), flat: !ours && Math.max(...zs) - Math.min(...zs) < 0.01, wedges, either };
 }
 
 /** Turns bonds marked aromatic into alternating single and double bonds. */

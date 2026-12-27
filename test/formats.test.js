@@ -3,7 +3,8 @@ import { test, ok, equal, near, note } from './harness.js';
 import { Molecule, neighbours } from '../src/molecule.js';
 import { perceive, formulaText, missingHydrogens } from '../src/chem.js';
 import { ForceField, KJ } from '../src/forcefield.js';
-import { place, grow, cycleBond, transmute, attach, fromCentre, fromDrawing, settle } from '../src/builder.js';
+import { place, grow, cycleBond, transmute, attach, fromCentre, fromDrawing, settle, matchDrawing } from '../src/builder.js';
+import { fromName } from '../src/pubchem.js';
 import { parseMol, records, writeMol, writeSdf, writeXyz, pack, unpack, toSmiles } from '../src/formats.js';
 import { stereoLabels, isOwnMirror } from '../src/stereo.js';
 import { GROUPS, EXAMPLES } from '../src/library.js';
@@ -315,4 +316,101 @@ await test('the turn about the middle bond of library butane costs what it shoul
   const i = neighbours(mid[0]).find((n) => ends.includes(n)), l = neighbours(mid[1]).find((n) => ends.includes(n));
   near(Math.abs(V.dihedral(i.p, mid[0].p, mid[1].p, l.p)) * 180 / Math.PI, 180, 3, 'it is anti');
   ok(new ForceField(m).energy() * KJ < 15, 'and nearly free of strain');
+});
+
+// fumaric acid as PubChem sends it (CID 444972): the computed shape is that of maleic acid
+const FUMARIC_3D = `444972
+  -OEChem-12272601023D
+
+ 12 11  0     0  0  0  0  0  0999 V2000
+    1.8166   -0.3326    1.1897 O   0  0  0  0  0  0  0  0  0  0  0  0
+   -2.7358   -0.0859    0.0215 O   0  0  0  0  0  0  0  0  0  0  0  0
+    1.8573   -0.4747   -1.0807 O   0  0  0  0  0  0  0  0  0  0  0  0
+   -0.7986   -1.2906    0.0077 O   0  0  0  0  0  0  0  0  0  0  0  0
+    0.5582    1.2264   -0.0555 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -0.7761    1.1186   -0.0301 C   0  0  0  0  0  0  0  0  0  0  0  0
+    1.4679    0.0629   -0.0541 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -1.3895   -0.2241    0.0014 C   0  0  0  0  0  0  0  0  0  0  0  0
+    1.0290    2.2034   -0.0772 H   0  0  0  0  0  0  0  0  0  0  0  0
+   -1.4105    1.9971   -0.0315 H   0  0  0  0  0  0  0  0  0  0  0  0
+    2.4203   -1.1057    1.1745 H   0  0  0  0  0  0  0  0  0  0  0  0
+   -3.1938   -0.9532    0.0425 H   0  0  0  0  0  0  0  0  0  0  0  0
+  1  7  1  0  0  0  0
+  1 11  1  0  0  0  0
+  2  8  1  0  0  0  0
+  2 12  1  0  0  0  0
+  3  7  2  0  0  0  0
+  4  8  2  0  0  0  0
+  5  6  2  0  0  0  0
+  5  7  1  0  0  0  0
+  5  9  1  0  0  0  0
+  6  8  1  0  0  0  0
+  6 10  1  0  0  0  0
+M  END
+`;
+const FUMARIC_2D = `444972
+  -OEChem-12272601022D
+
+ 12 11  0     0  0  0  0  0  0999 V2000
+    6.8671   -0.2500    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+    2.5369    0.2500    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+    6.0010    1.2500    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+    3.4030   -1.2500    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+    5.1350   -0.2500    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    4.2690    0.2500    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    6.0010    0.2500    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    3.4030   -0.2500    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    5.1350   -0.8700    0.0000 H   0  0  0  0  0  0  0  0  0  0  0  0
+    4.2690    0.8700    0.0000 H   0  0  0  0  0  0  0  0  0  0  0  0
+    7.4040    0.0600    0.0000 H   0  0  0  0  0  0  0  0  0  0  0  0
+    2.0000   -0.0600    0.0000 H   0  0  0  0  0  0  0  0  0  0  0  0
+  1  7  1  0  0  0  0
+  1 11  1  0  0  0  0
+  2  8  1  0  0  0  0
+  2 12  1  0  0  0  0
+  3  7  2  0  0  0  0
+  4  8  2  0  0  0  0
+  5  6  2  0  0  0  0
+  5  7  1  0  0  0  0
+  5  9  1  0  0  0  0
+  6  8  1  0  0  0  0
+  6 10  1  0  0  0  0
+M  END
+`;
+
+await test('a shape from PubChem with the wrong E or Z is turned as its drawing says', () => {
+  const shape = parseMol(FUMARIC_3D).mol, drawing = parseMol(FUMARIC_2D);
+  equal(labels(shape), 'Z', 'as it comes');
+  ok(matchDrawing(shape, drawing.mol, drawing.either), 'it can be turned');
+  equal(labels(shape), 'E', 'turned');
+  settle(shape);
+  equal(labels(shape), 'E', 'and it stays so');
+  equal(toSmiles(shape).includes('/'), true, 'the SMILES says which');
+  const same = parseMol(FUMARIC_3D).mol, before = same.atoms.map((a) => [...a.p]);
+  matchDrawing(same, drawing.mol, drawing.mol.bonds.filter((b) => b.order === 2));
+  equal(same.atoms.map((a) => [...a.p]), before, 'a drawing that says neither leaves the shape');
+});
+
+await test('a double bond in a ring is not turned by itself', () => {
+  const ring = () => {
+    const m = new Molecule(), at = Array.from({ length: 8 }, (_, i) => m.addAtom(6, [Math.cos(i * Math.PI / 4) * 2, Math.sin(i * Math.PI / 4) * 2, 0]));
+    at.forEach((a, i) => m.addBond(a, at[(i + 1) % 8], i === 0 ? 2 : 1));
+    for (const i of [0, 1]) m.addBond(at[i], m.addAtom(1, [at[i].p[0] * 1.5, at[i].p[1] * 1.5, 0]), 1);
+    return m;
+  };
+  const drawing = ring(), shape = ring();
+  shape.atoms[7].p = [3.5, 0.5, 0];                     // across from atom 2: E, where the drawing has Z
+  const before = shape.atoms.map((a) => [...a.p]);
+  equal(matchDrawing(shape, drawing), false);
+  equal(shape.atoms.map((a) => [...a.p]), before);
+});
+
+await test('a molecule opened from PubChem has the E or Z of its drawing', async () => {
+  const real = window.fetch;
+  window.fetch = async (url) => new Response(String(url).includes('/property/') ? JSON.stringify({ PropertyTable: { Properties: [{ CID: 444972, Title: 'Fumaric Acid' }] } })
+    : String(url).includes('record_type=3d') ? FUMARIC_3D : FUMARIC_2D);
+  try {
+    const found = await fromName('fumaric acid');
+    equal([labels(found.mol), found.drawn, found.name], ['E', false, 'Fumaric Acid']);
+  } finally { window.fetch = real; }
 });

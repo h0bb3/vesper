@@ -47,7 +47,7 @@ ASK = '''(async () => {
 
 ASK_MORE = '''(async () => {
   const lib = await import('./src/library.js'), { Molecule } = await import('./src/molecule.js');
-  const { toSmiles, parseMol } = await import('./src/formats.js'), { identify, fromSmiles, fromFormula } = await import('./src/pubchem.js');
+  const { toSmiles, parseMol } = await import('./src/formats.js'), { identify, fromName, fromSmiles, fromFormula } = await import('./src/pubchem.js');
   const { settle, fromDrawing } = await import('./src/builder.js'), { formulaText } = await import('./src/chem.js');
   const asked = [], kept = [], pause = () => new Promise((r) => setTimeout(r, 250));
   for (const [how, text] of [
@@ -68,6 +68,15 @@ ASK_MORE = '''(async () => {
     await pause();
     const b = await identify(toSmiles(mol));
     kept.push([name, !!a && !!b && a.cid === b.cid, toSmiles(mol)]);
+    await pause();
+  }
+  // PubChem's own 3D shapes of these have E and Z wrong: what is opened must still be the same compound
+  for (const name of ['fumaric acid', 'mesaconic acid', 'squalene', 'maleic acid', 'oleic acid']) {
+    const f = await fromName(name);
+    settle(f.mol);
+    await pause();
+    const a = await identify(toSmiles(f.mol));
+    kept.push([name + ', opened by name', !!a && a.cid === f.cid, toSmiles(f.mol)]);
     await pause();
   }
   return { asked, kept };
@@ -105,7 +114,7 @@ def main():
         for row in got['asked']:
             print('ask  ', ' | '.join(row))
         for name, good, smiles in got['kept']:
-            print(f"{'ok   ' if good else 'LOOK '} the drawing of {name}, made 3D: {smiles}")
+            print(f"{'ok   ' if good else 'LOOK '} kept: {name}: {smiles}")
 
 
 if __name__ == '__main__':
