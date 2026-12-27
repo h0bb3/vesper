@@ -118,15 +118,27 @@
     "inputSchema": { "type": "object", "properties": {} }
   },
   {
-    "name": "export_molecule",
-    "title": "Export the molecule",
-    "description": "The molecule as text: a MOL file (V2000), an XYZ file, a SMILES, an SVG drawing of its 2D skeletal formula (wedges at stereocentres), an SVG drawing of the Newman projection along a bond in the present shape, an SVG chart of the estimated infrared spectrum with its bands listed, an STL model for a 3D printer (ASCII, 12 mm to an angstrom, in the style and with the hydrogens that set_view shows; hundreds of kB, a few MB for a large molecule), or a link that opens it in Vesper for anyone.",
+    "name": "nmr_spectrum",
+    "title": "Read the NMR spectrum",
+    "description": "The estimated ¹H and proton-decoupled ¹³C NMR spectra of the molecule on the table: one signal for each kind of chemically equivalent atoms, from high shift to low, each with its chemical shift (shift_ppm, from TMS), the range where such a signal is usually found, its surroundings in words, and the indices of its atoms. For ¹H also the integration (how many H), the multiplicity by the n + 1 rule (s, d, t, q, dd or m), why it is split so, and the couplings (j_hz, and to how many H); H on O, N and S are broad singlets that change places. For ¹³C the kind of carbon (CH₃, CH₂, CH or C). Read from tables of typical shifts and what hangs next to each atom, not calculated for the molecule: often within 0.3 ppm for H on carbon and 5 to 10 ppm for ¹³C. It changes nothing. export_molecule draws the chart.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "format": { "type": "string", "enum": ["mol", "xyz", "smiles", "svg", "newman", "ir", "stl", "link"] },
+        "nucleus": { "type": "string", "enum": ["1H", "13C"], "description": "Only this spectrum. Left out: both" }
+      }
+    }
+  },
+  {
+    "name": "export_molecule",
+    "title": "Export the molecule",
+    "description": "The molecule as text: a MOL file (V2000), an XYZ file, a SMILES, an SVG drawing of its 2D skeletal formula (wedges at stereocentres), an SVG drawing of the Newman projection along a bond in the present shape, an SVG chart of the estimated infrared spectrum with its bands listed, an SVG chart of the estimated ¹H or ¹³C NMR spectrum with its signals listed, an STL model for a 3D printer (ASCII, 12 mm to an angstrom, in the style and with the hydrogens that set_view shows; hundreds of kB, a few MB for a large molecule), or a link that opens it in Vesper for anyone.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "format": { "type": "string", "enum": ["mol", "xyz", "smiles", "svg", "newman", "ir", "nmr", "stl", "link"] },
         "bond": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2, "description": "For newman: the indices of the two bonded atoms, the front one first. Left out, it is the bond twist_bond turned last, if it is still shown" },
-        "dilute": { "type": "boolean", "description": "For ir: as in a dilute solution, where O–H and N–H give sharp bands of their own, instead of the pure compound, where hydrogen bonds to their neighbours make them broad" }
+        "dilute": { "type": "boolean", "description": "For ir: as in a dilute solution, where O–H and N–H give sharp bands of their own, instead of the pure compound, where hydrogen bonds to their neighbours make them broad" },
+        "nucleus": { "type": "string", "enum": ["1H", "13C"], "description": "For nmr: which spectrum. Left out: 1H" }
       },
       "required": ["format"]
     }

@@ -75,7 +75,7 @@ def main():
 
         check('the server says what it is', [agent.hello['serverInfo']['name'], agent.hello['protocolVersion']], ['vesper', '2025-06-18'])
         tools = [t['name'] for t in agent.ask('tools/list')['tools']]
-        check('it lists its tools', len(tools), 14)
+        check('it lists its tools', len(tools), 15)
         check('an unknown method is an error', agent.ask('nonsense').get('code'), -32601)
 
         # opening
@@ -191,7 +191,14 @@ def main():
         use('load_molecule', name='Ethanol')
         got = [use('export_molecule', format='ir'), use('export_molecule', format='ir', dilute=True)]
         check('ethanol has a broad O–H, and a sharp one in a dilute solution', ['3340  O–H stretch, alcohol (strong, broad)' in got[0], '3620  O–H stretch, alcohol, free (medium, sharp)' in got[1]], [True, True])
+        got = use('nmr_spectrum')
+        check('the NMR spectra are read out', [[[s['shift_ppm'], s['integration'], s['multiplicity'], s.get('broad'), len(s['atoms'])] for s in got['1H']['signals']], [[s['shift_ppm'], s['carbon_type'], s['equivalent_carbons']] for s in got['13C']['signals']]],
+              [[[3.6, 2, 'q', None, 2], [2.5, 1, 's', True, 1], [1.3, 3, 't', None, 3]], [[58, 'CH₂', 1], [17, 'CH₃', 1]]])
+        check('with the couplings', [got['1H']['signals'][0]['couplings'], 'n + 1 = 4' in got['1H']['signals'][0]['why']], [[{'j_hz': 7, 'to': 3}], True])
+        got = [use('nmr_spectrum', nucleus='13C'), use('nmr_spectrum', nucleus='2H'), use('export_molecule', format='nmr'), use('export_molecule', format='nmr', nucleus='13C')]
+        check('one of them, a nucleus that is none, and both as SVG', [list(got[0]), 'nucleus is 1H or 13C' in got[1], 'Ethanol: estimated ¹H NMR spectrum</title>' in got[2], 'Ethanol: estimated ¹³C NMR spectrum</title>' in got[3]], [['13C'], True, True, True])
         use('load_molecule', name='Sulfur hexafluoride')
+        check('without H there is no NMR chart, but the reason', [use('export_molecule', format='nmr'), use('nmr_spectrum', nucleus='1H')['1H']], lambda v: 'There is no hydrogen' in v[0] and v[1]['signals'] == [] and 'no hydrogen' in v[1]['note'])
         check('without a band there is no chart, but the reason', [use('export_molecule', format='ir'), use('get_molecule')['infrared']], lambda v: 'nothing on the bonds' in v[0] and v[1] == {'bands': [], 'bonds_not_in_the_table': ['S–F']})
         use('load_molecule', name='Ethanol')
         got = use('get_molecule')['infrared']['bands'][0]

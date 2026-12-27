@@ -142,6 +142,18 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 - It is drawn at the width it is shown in, so that letters keep their size. `redrawIr` draws only the charts again when the window changes, or the focus would be lost.
 - The card is that of functional groups (`state.groups`, with `ir: true`) and keeps the band's key, not the band. Rows and dips carry the key too, never their number in the list: the list can change under an open panel.
 
+## NMR spectra
+
+- `nmrSignals` in `src/nmr.js` puts each kind of atom where such atoms usually lie and adds what each neighbour gives (`ALKYL_H`, `ALKENE_H`, `RING_H` and their ¹³C twins), as students do by hand. The page, the file and the tool say "estimated", and ¹H is told with one decimal, ¹³C with none. `test/nmr.test.js` holds about a hundred measured shifts and notes how far off the mean is: look at that line after a change to a table.
+- The names of neighbours come from `kindOf`, not from `functionalGroups`: that has no name for many of them, and says nothing of which side of an ester an atom is on. A new kind is a row in all six tables, and in `CALLED`.
+- `equivalence` starts from `classes` in `src/skeletal.js` and adds the sides of a C=C: the H of =CH₂ and the methyls of =C(CH₃)₂ are two kinds when the other end is not alike on both sides. Next to a stereocentre they are taken as one kind, and the panel says so.
+- Which side is read from the shape, so the kept answer has the sides in its key, as the infrared one does. A signal's key is its first atom's number: the card lives no longer than the `version` it was made for.
+- A ring that `perceive` calls aromatic but has a C=O in it (uracil, caffeine) is read by its C=C (`ringFor` gives null), since its H lie far from those of benzene.
+- At the scale of the shifts a triplet is one line. So the splitting is drawn wider (`HZ`), and the heights are not to scale: the file and the panel say both.
+- The atoms are lit, not their bonds: exactly those that are equivalent. With the H on carbon hidden, `litSignal` in `src/app.js` lights their carbons too, or nothing would be seen.
+- Signals in the same place share one zone to press, which opens the first. The rows and the arrows reach the others.
+- An agent reads it with a tool of its own (`nmr_spectrum`), not in `get_molecule`: that answer comes after every edit, and is long already.
+
 ## Acids and bases
 
 - `acidSites` in `src/acidbase.js` is a table of typical pKa, as in textbooks, with the strongest neighbour effects. The page says "estimated". A site and its pKa must not depend on whether its H⁺ is there now, or a second pH would find other groups: every rule looks at heavy atoms, and takes –COOH and –COO⁻, –NH₂ and –NH₃⁺ as one. The test drives every example through seven pH and back. A new group is an `add` in `find`, and a test.

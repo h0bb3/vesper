@@ -11,6 +11,7 @@ import { records, writeMol, writeXyz, toSmiles, unpack } from './formats.js';
 import { skeletalSvg } from './skeletal.js';
 import { newman, newmanSvg } from './newman.js';
 import { irBands, irMissing, irNone, irSvg } from './ir.js';
+import { nmrMissing, nmrNone, nmrSignals, nmrSvg, NUCLEI } from './nmr.js';
 import { acidSites, acidNone, formAt, formNow, formText, isoelectric, LOW, HIGH } from './acidbase.js';
 import { textStl } from './stl.js';
 import { symmetry, symmetryWords } from './symmetry.js';
@@ -95,6 +96,29 @@ export function createAgent(app, tools) {
       bands: list.map((b) => ({ wavenumbers: b.peaks, range: [b.from, b.to], is: `${b.name}, ${b.of}`, strength: b.strength, shape: b.shape, atoms: b.atoms.map((a) => a.i) })),
       bonds_not_in_the_table: missing.length ? missing : undefined,
     };
+  }
+
+  const ppm = (s, at) => +(at.toFixed(NUCLEI[s.nucleus].places)) || 0;
+  /** The signals of one estimated NMR spectrum. */
+  function nmrOf(mol, nucleus) {
+    const list = nmrSignals(mol, nucleus), H = nucleus === 'H';
+    return {
+      signals: list.map((s) => ({
+        shift_ppm: ppm(s, s.at), range_ppm: s.range.map((x) => ppm(s, x)), is: s.of, carbon_type: H ? undefined : s.type, [H ? 'integration' : 'equivalent_carbons']: s.count,
+        multiplicity: H ? s.split : undefined, broad: s.broad || undefined, why: s.why || undefined, couplings: s.js.length ? s.js.map(([j, n]) => ({ j_hz: j, to: n })) : undefined, atoms: s.atoms.map((a) => a.i),
+      })),
+      note: [nmrNone(mol, nucleus), list.length ? nmrMissing(mol, nucleus) : ''].filter(Boolean).join(' ') || undefined,
+    };
+  }
+
+  const NUCLEUS = { '1H': 'H', '13C': 'C' };
+  /** The chart of an NMR spectrum. */
+  function nmrDrawing(asked = '1H', title) {
+    const nucleus = NUCLEUS[asked];
+    if (!nucleus) throw new Error('nucleus is 1H or 13C');
+    const none = nmrNone(state.mol, nucleus);
+    if (none) throw new Error(none);
+    return nmrSvg(nmrSignals(state.mol, nucleus), nucleus, { title, missing: nmrMissing(state.mol, nucleus) });
   }
 
   /** The groups that give off or take up H⁺, with estimated pKa values, and the net charge they make at three pH. */
@@ -314,13 +338,19 @@ export function createAgent(app, tools) {
       return Object.fromEntries(Object.entries(names).map(([k, key]) => [k, settings[key]]));
     },
 
+    nmr_spectrum({ nucleus } = {}) {
+      filled();
+      if (nucleus != null && !NUCLEUS[nucleus]) throw new Error('nucleus is 1H or 13C, or left out for both');
+      return Object.fromEntries(Object.entries(NUCLEUS).filter(([k]) => nucleus == null || k === nucleus).map(([k, n]) => [k, nmrOf(state.mol, n)]));
+    },
+
     take_picture: () => ({ image: app.picture().toDataURL('image/png').split(',')[1] }),
 
-    export_molecule({ format, bond, dilute }) {
+    export_molecule({ format, bond, dilute, nucleus }) {
       filled();
       const title = state.name || formulaText(state.mol);
-      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), newman: () => newmanDrawing(bond, title), ir: () => irDrawing(!!dilute, title), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
-      if (!write) throw new Error('format is mol, xyz, smiles, svg, newman, ir, stl or link');
+      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), newman: () => newmanDrawing(bond, title), ir: () => irDrawing(!!dilute, title), nmr: () => nmrDrawing(nucleus, title), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
+      if (!write) throw new Error('format is mol, xyz, smiles, svg, newman, ir, nmr, stl or link');
       return { text: write() };
     },
 

@@ -1,9 +1,9 @@
 """Opens the published site as a phone would and checks that it works there: the page loads, nothing covers anything else, a molecule can be
-built with a finger, files dropped on it open, mirror images are made, dipoles are shown, the electrostatic surface, hydrogen bonds and symmetry are drawn, functional groups light up, 2D formulas, Newman projections and infrared spectra are drawn and saved, the pH is set, STL models are saved, the examples and PubChem answer, an AI agent reaches the page through the relay, and the files a
+built with a finger, files dropped on it open, mirror images are made, dipoles are shown, the electrostatic surface, hydrogen bonds and symmetry are drawn, functional groups light up, 2D formulas, Newman projections, infrared and NMR spectra are drawn and saved, the pH is set, STL models are saved, the examples and PubChem answer, an AI agent reaches the page through the relay, and the files a
 link preview or a home screen needs exist.
 Visits by this script are not counted.
 
-    python tools/check_live.py [url] [part ...]     a part: layout, drop, mirror, polarity, surface, hbonds, symmetry, groups, skeletal, newman, ir, acidbase, stl or page; without any, all
+    python tools/check_live.py [url] [part ...]     a part: layout, drop, mirror, polarity, surface, hbonds, symmetry, groups, skeletal, newman, ir, nmr, acidbase, stl or page; without any, all
 """
 import json
 import sys
@@ -22,6 +22,7 @@ import e2e_hbonds  # noqa: E402
 import e2e_ir  # noqa: E402
 import e2e_mirror  # noqa: E402
 import e2e_newman  # noqa: E402
+import e2e_nmr  # noqa: E402
 import e2e_polarity  # noqa: E402
 import e2e_skeletal  # noqa: E402
 import e2e_stl  # noqa: E402
@@ -88,7 +89,7 @@ def wide():
 
 def main():
     parts = {'layout': lambda: run_all([s for s in SIZES if s[0] in ((390, 844), (844, 390), (1440, 900))], visit=first_visit)}
-    for name, script in (('drop', e2e_drop), ('mirror', e2e_mirror), ('polarity', e2e_polarity), ('surface', e2e_surface), ('hbonds', e2e_hbonds), ('symmetry', e2e_symmetry), ('groups', e2e_groups), ('skeletal', e2e_skeletal), ('newman', e2e_newman), ('ir', e2e_ir), ('acidbase', e2e_acidbase), ('stl', e2e_stl)):
+    for name, script in (('drop', e2e_drop), ('mirror', e2e_mirror), ('polarity', e2e_polarity), ('surface', e2e_surface), ('hbonds', e2e_hbonds), ('symmetry', e2e_symmetry), ('groups', e2e_groups), ('skeletal', e2e_skeletal), ('newman', e2e_newman), ('ir', e2e_ir), ('nmr', e2e_nmr), ('acidbase', e2e_acidbase), ('stl', e2e_stl)):
         parts[name] = lambda script=script: script.run_all(visit=first_visit)
     chosen = [a for a in sys.argv[1:] if '://' not in a] or [*parts, 'page']
     if set(chosen) - {*parts, 'page'}:
@@ -146,7 +147,7 @@ def page():
         address = p.js('[...document.querySelectorAll("#sheet .code pre")].at(-1).textContent')
         hello = ask(address, 'initialize', protocolVersion='2025-06-18', capabilities={}, clientInfo={'name': 'check', 'version': '1'})
         check('the relay answers an agent as Vesper', [hello['serverInfo']['name'], hello['instructions'][:9]], ['vesper', 'Vesper is'])
-        check('with the tools of the page', len(ask(address, 'tools/list')['tools']), 15)
+        check('with the tools of the page', len(ask(address, 'tools/list')['tools']), 16)
         got = ask(address, 'tools/call', name='load_molecule', arguments={'name': 'Benzene'})
         check('and brings up a molecule in it', [json.loads(got['content'][0]['text'])['formula'], formula()], ['C₆H₆', 'C₆H₆'])
         got = ask(address, 'tools/call', name='export_molecule', arguments={'format': 'svg'})
@@ -155,6 +156,8 @@ def page():
         check('and a Newman projection along one of its bonds', got['content'][0]['text'], lambda t: t.startswith('<svg xmlns=') and 'Benzene: Newman projection' in t)
         got = ask(address, 'tools/call', name='export_molecule', arguments={'format': 'ir'})
         check('and its infrared spectrum', got['content'][0]['text'], lambda t: t.startswith('<svg xmlns=') and 'Benzene: estimated infrared spectrum' in t)
+        got = json.loads(ask(address, 'tools/call', name='nmr_spectrum', arguments={})['content'][0]['text'])
+        check('and reads its NMR spectra', [[s['shift_ppm'], s['multiplicity']] for s in got['1H']['signals']] + [s['shift_ppm'] for s in got['13C']['signals']], [[7.3, 's'], 129])
         got = ask(address, 'tools/call', name='export_molecule', arguments={'format': 'stl'})
         check('and a model of it for a 3D printer', got['content'][0]['text'], lambda t: t.startswith('solid Vesper Benzene\nfacet normal ') and t.endswith('endsolid Vesper Benzene\n'))
         ask(address, 'tools/call', name='load_molecule', arguments={'name': 'Glycine'})
