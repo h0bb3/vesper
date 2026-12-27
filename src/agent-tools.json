@@ -20,7 +20,7 @@
   {
     "name": "get_molecule",
     "title": "Read the molecule",
-    "description": "What is on the table now, also after the user has built by hand: name, formula, molar mass (g/mol), SMILES, rings, functional groups (functional_groups: each one found, with its name and the indices of its atoms), strain energy in Vesper's force field, whether it is polar (dipole_direction points from δ+ to δ−, estimated from electronegativities, formal charges and shape), hydrogen bonding (hydrogen_bonding: how many donors, which are H on N, O or F, and acceptors, which are N, O and F with a free lone pair, and the hydrogen bonds of the present shape by atom index, with the distance from H to acceptor; they are read from the geometry and are not in the force field), symmetry of the present shape (symmetry: the point group, what follows from it, and its elements: rotation axes Cn, mirror planes σ, centre of inversion i and improper axes Sn, all through the point middle, with the direction of each axis and the normal of each plane), and every atom. Each atom has its index (used by edit_molecule, measure and twist_bond), position in ångström, formal charge, hybridisation, VSEPR shape, lone pairs, R/S label and bonds. Hydrogens are listed by index on the atom that carries them.",
+    "description": "What is on the table now, also after the user has built by hand: name, formula, molar mass (g/mol), SMILES, rings, functional groups (functional_groups: each one found, with its name and the indices of its atoms), strain energy in Vesper's force field, whether it is polar (dipole_direction points from δ+ to δ−, estimated from electronegativities, formal charges and shape), hydrogen bonding (hydrogen_bonding: how many donors, which are H on N, O or F, and acceptors, which are N, O and F with a free lone pair, and the hydrogen bonds of the present shape by atom index, with the distance from H to acceptor; they are read from the geometry and are not in the force field), symmetry of the present shape (symmetry: the point group, what follows from it, and its elements: rotation axes Cn, mirror planes σ, centre of inversion i and improper axes Sn, all through the point middle, with the direction of each axis and the normal of each plane), an estimated infrared spectrum (infrared: the characteristic bands from 4000 to 400 cm⁻¹, each with the wavenumbers of its dips, the range where such a band is usually found, which bond stretches or bends in which group, strength, shape and the indices of its atoms; read from a table of typical values for the pure compound, not calculated for the molecule, and a measured spectrum has more bands), and every atom. Each atom has its index (used by edit_molecule, measure and twist_bond), position in ångström, formal charge, hybridisation, VSEPR shape, lone pairs, R/S label and bonds. Hydrogens are listed by index on the atom that carries them.",
     "inputSchema": { "type": "object", "properties": {} }
   },
   {
@@ -110,12 +110,13 @@
   {
     "name": "export_molecule",
     "title": "Export the molecule",
-    "description": "The molecule as text: a MOL file (V2000), an XYZ file, a SMILES, an SVG drawing of its 2D skeletal formula (wedges at stereocentres), an SVG drawing of the Newman projection along a bond in the present shape, an STL model for a 3D printer (ASCII, 12 mm to an angstrom, in the style and with the hydrogens that set_view shows; hundreds of kB, a few MB for a large molecule), or a link that opens it in Vesper for anyone.",
+    "description": "The molecule as text: a MOL file (V2000), an XYZ file, a SMILES, an SVG drawing of its 2D skeletal formula (wedges at stereocentres), an SVG drawing of the Newman projection along a bond in the present shape, an SVG chart of the estimated infrared spectrum with its bands listed, an STL model for a 3D printer (ASCII, 12 mm to an angstrom, in the style and with the hydrogens that set_view shows; hundreds of kB, a few MB for a large molecule), or a link that opens it in Vesper for anyone.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "format": { "type": "string", "enum": ["mol", "xyz", "smiles", "svg", "newman", "stl", "link"] },
-        "bond": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2, "description": "For newman: the indices of the two bonded atoms, the front one first. Left out, it is the bond twist_bond turned last, if it is still shown" }
+        "format": { "type": "string", "enum": ["mol", "xyz", "smiles", "svg", "newman", "ir", "stl", "link"] },
+        "bond": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2, "description": "For newman: the indices of the two bonded atoms, the front one first. Left out, it is the bond twist_bond turned last, if it is still shown" },
+        "dilute": { "type": "boolean", "description": "For ir: as in a dilute solution, where O–H and N–H give sharp bands of their own, instead of the pure compound, where hydrogen bonds to their neighbours make them broad" }
       },
       "required": ["format"]
     }

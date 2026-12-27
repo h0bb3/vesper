@@ -10,6 +10,7 @@ import { stereoLabels } from './stereo.js';
 import { records, writeMol, writeXyz, toSmiles, unpack } from './formats.js';
 import { skeletalSvg } from './skeletal.js';
 import { newman, newmanSvg } from './newman.js';
+import { irBands, irMissing, irSvg } from './ir.js';
 import { textStl } from './stl.js';
 import { symmetry, symmetryWords } from './symmetry.js';
 import * as V from './vec.js';
@@ -54,6 +55,7 @@ export function createAgent(app, tools) {
       strain_energy_kj_mol: round(energy, 1),
       polarity: { is: polar.title, why: polar.why, dipole_direction: polarity(mol).dir?.map((x) => round(x, 3)) },
       symmetry: symmetryOf(mol),
+      infrared: infraredOf(mol),
       hydrogen_bonding: {
         donors: hb.donors, acceptors: hb.acceptors,
         bonds: hydrogenBonds(mol).map((b) => ({ donor: b.d.i, hydrogen: b.h.i, acceptor: b.a.i, distance: round(b.length, 3) })),
@@ -81,6 +83,15 @@ export function createAgent(app, tools) {
         symbol: k.key, is: of[k.what], count: k.count === Infinity ? 'infinitely many, two of them given' : k.count,
         [k.what === 'plane' ? 'normals' : 'directions']: k.what === 'centre' ? undefined : k.items.map(({ dir }) => dir.map((x) => round(x, 3))),
       })),
+    };
+  }
+
+  /** The bands of the estimated infrared spectrum, as of the pure compound. */
+  function infraredOf(mol) {
+    const list = irBands(mol), missing = irMissing(mol, list);
+    return {
+      bands: list.map((b) => ({ wavenumbers: b.peaks, range: [b.from, b.to], is: `${b.name}, ${b.of}`, strength: b.strength, shape: b.shape, atoms: b.atoms.map((a) => a.i) })),
+      bonds_not_in_the_table: missing.length ? missing : undefined,
     };
   }
 
@@ -275,11 +286,11 @@ export function createAgent(app, tools) {
 
     take_picture: () => ({ image: app.picture().toDataURL('image/png').split(',')[1] }),
 
-    export_molecule({ format, bond }) {
+    export_molecule({ format, bond, dilute }) {
       filled();
       const title = state.name || formulaText(state.mol);
-      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), newman: () => newmanDrawing(bond, title), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
-      if (!write) throw new Error('format is mol, xyz, smiles, svg, newman, stl or link');
+      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), newman: () => newmanDrawing(bond, title), ir: () => irSvg(irBands(state.mol, { dilute: !!dilute }), { title, dilute: !!dilute }), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
+      if (!write) throw new Error('format is mol, xyz, smiles, svg, newman, ir, stl or link');
       return { text: write() };
     },
 

@@ -186,6 +186,14 @@ def main():
         check('a picture comes back and is saved', [got[0]['mimeType'], base64.b64decode(got[0]['data'])[:4], png.read_bytes() == base64.b64decode(got[0]['data'])], ['image/png', b'\x89PNG', True])
         check('SMILES', use('export_molecule', format='smiles'), lambda t: t.count('C') == 6)
         check('a 2D formula as SVG: benzene has nine strokes', use('export_molecule', format='svg'), lambda t: t.startswith('<svg xmlns=') and t.count('<path') == 9)
+        check('its infrared bands', [b['wavenumbers'] for b in use('get_molecule')['infrared']['bands']], [[3040], [1495], [674]])
+        check('and the spectrum as SVG', use('export_molecule', format='ir'), lambda t: t.startswith('<svg xmlns=') and 'Benzene: estimated infrared spectrum</title>' in t and t.count('class="row"') == 3)
+        use('load_molecule', name='Ethanol')
+        got = [use('export_molecule', format='ir'), use('export_molecule', format='ir', dilute=True)]
+        check('ethanol has a broad O–H, and a sharp one in a dilute solution', ['3340  O–H stretch, alcohol (strong, broad)' in got[0], '3620  O–H stretch, alcohol, free (medium, sharp)' in got[1]], [True, True])
+        got = use('get_molecule')['infrared']['bands'][0]
+        check('told with its range and its atoms', [got['range'], got['is'], got['strength'], got['shape'], len(got['atoms'])], [[3550, 3200], 'O–H stretch, alcohol', 'strong', 'broad', 2])
+        use('load_molecule', name='Benzene')
         use('set_view', style='fill', hydrogens=False)
         stl = Path(folder) / 'benzene.stl'
         use('export_molecule', format='stl', path=str(stl))

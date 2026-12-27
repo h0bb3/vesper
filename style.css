@@ -177,6 +177,22 @@ sub { font-size: .72em; line-height: 0; }
   #newman svg { height: 156px; max-width: 210px; }
   #card .turn canvas { grid-column: 2; }
 }
+/* the infrared spectrum, in the panel and on the card. Each dip can be pressed */
+.ir { padding: 4px 6px; border-radius: 10px; background: var(--raised); }
+.ir svg { display: block; width: 100%; height: auto; }
+.ir .band { cursor: pointer; }
+.ir .band:hover rect { fill: var(--accent); opacity: .12; }
+#card .ir { margin: 2px 0 6px; }
+#card .head .step { margin-left: auto; }
+#card .head .step output { min-width: 64px; }
+#card h3 small { font-size: 12.5px; font-weight: 500; color: var(--soft); }
+.bands { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 8px; }
+.bands button { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 10px; border-radius: 10px; text-align: left; }
+.bands button:hover { background: var(--raised); }
+.bands button.on { background: var(--accent-soft); }
+.bands b { flex: none; width: 38px; text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--accent); }
+.bands span { min-width: 0; }
+.bands small { display: block; font-size: 12.5px; color: var(--soft); }
 .btn { height: 38px; padding: 0 14px; border-radius: 10px; background: var(--raised); font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
 .btn.main { background: var(--accent); color: var(--accent-ink); }
 .btn:disabled { opacity: .45; }
