@@ -160,7 +160,7 @@ def page():
         got = json.loads(ask(address, 'tools/call', name='nmr_spectrum', arguments={})['content'][0]['text'])
         check('and reads its NMR spectra', [[s['shift_ppm'], s['multiplicity']] for s in got['1H']['signals']] + [s['shift_ppm'] for s in got['13C']['signals']], [[7.3, 's'], 129])
         got = json.loads(ask(address, 'tools/call', name='mass_spectrum', arguments={})['content'][0]['text'])
-        check('and its mass spectrum', [got['monoisotopic_mass'], [p['peak'] for p in got['isotope_pattern']], [f['mz'] for f in got['fragments']]], [78.047, ['M', 'M+1', 'M+2'], [77, 52]])
+        check('and its mass spectrum', [got['monoisotopic_mass'], [p['peak'] for p in got['isotope_pattern']], [f['mz'] for f in got['fragments']]], [78.0469, ['M', 'M+1', 'M+2'], [77, 52]])
         got = ask(address, 'tools/call', name='export_molecule', arguments={'format': 'stl'})
         check('and a model of it for a 3D printer', got['content'][0]['text'], lambda t: t.startswith('solid Vesper Benzene\nfacet normal ') and t.endswith('endsolid Vesper Benzene\n'))
         ask(address, 'tools/call', name='load_molecule', arguments={'name': 'Glycine'})

@@ -180,6 +180,7 @@ def use(p, press, check, shot):
     check('the α-cleavage of ethanol: CH₂OH stays, CH₃ leaves', [p.js(LIT), p.js(FAINT), 'α-cleavage' in p.js('document.querySelector("#card").textContent')], [['1 1 1 6 8', 4], '1 1 1 6', True])
     about()
     view('ion')
+    settle()
     check('Isotopes of M puts out a fragment, which is not in that chart', [p.js(LIT), p.js(FAINT)], [dark, ''])
     row('FCH₃O')
     press('#tools [data-tool=inspect]')
