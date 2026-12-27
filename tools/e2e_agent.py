@@ -75,7 +75,7 @@ def main():
 
         check('the server says what it is', [agent.hello['serverInfo']['name'], agent.hello['protocolVersion']], ['vesper', '2025-06-18'])
         tools = [t['name'] for t in agent.ask('tools/list')['tools']]
-        check('it lists its tools', len(tools), 13)
+        check('it lists its tools', len(tools), 14)
         check('an unknown method is an error', agent.ask('nonsense').get('code'), -32601)
 
         # opening
