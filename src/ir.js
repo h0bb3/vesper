@@ -429,7 +429,7 @@ ${frame}
 <path class="leaders" d="${dips.map((l) => `M${n1(l.at)} ${top - 24}L${n1(l.x)} ${top - 8}V${n1(Math.max(top - 8, y(transmittance(bands, l.p)) - 4))}`).join('')}" fill="none" stroke="#b9bec8" stroke-width="0.8"/>
 ${curve}
 <g fill="${hue.line}" ${font}>
-${text(left, 22, `${title ? `${title}: ` : ''}infrared spectrum${dilute ? ' in dilute solution' : ''}`, ' font-size="17"')}
+${text(left, 22, `${title ? `${title}: ` : ''}estimated infrared spectrum${dilute ? ', dilute solution' : ''}`, ' font-size="17"')}
 ${dips.map((l) => text(0, 0, l.p, ` class="dip" transform="translate(${n1(l.at + 4.5)} ${top - 27}) rotate(-90)" font-size="12"`)).join('\n')}
 ${ticks.map((t) => text(x(t), bottom + 17, t, ' text-anchor="middle"')).join('')}
 ${[0, 50, 100].map((t) => text(left - 7, y(t / 100) + 4.5, t, ' text-anchor="end"')).join('')}
