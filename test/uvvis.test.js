@@ -94,7 +94,19 @@ await test('UV: known colours', () => {
     ['chlorine', make('Cl Cl', '0-1'), /pale (yellow|green)/i],
   ];
   for (const [name, m, re] of want) ok(re.test(colour(m)), `${name}: ${colour(m)}`);
-  for (const e of examples) { const c = uvVis(example(e.name)).colour; ok(!c || c.seen === bands(example(e.name)).some((b) => b.at >= VISIBLE), e.name); }
+  for (const e of examples) { const c = uvVis(example(e.name)).colour; ok(!c || c.seen === bands(example(e.name)).some((b) => b.at >= VISIBLE || b.tail), e.name); }
+});
+
+await test('UV: what the review found', () => {
+  for (const m of [make('N- N+ O', '0=1 1=2'), make('N N+ O-', '0#1 1-2')]) equal([at(m), colour(m)], [[], 'Colourless'], 'nitrous oxide is no diazo compound');
+  equal(at(make('C N+ N-', '0=1 1=2')), [420], 'diazomethane');
+  const ring = '0=1 1-2 2=3 3-4 4=5 5-0';
+  for (const m of [make('N+ C C C C C', ring), make('N+ C C C C C C', `${ring} 0-6`)]) equal(bands(m).map((b) => [b.at, b.type, b.of]), [[257, 'π→π*', 'pyridine, as its cation']], 'its N has no lone pair');
+  equal(at(make('N C C C C C', ring)), [257, 270], 'pyridine');
+  const chromate = make('Cr O O O- O-', '0=1 0=2 0-3 0-4');
+  ok(/yellow/i.test(colour(chromate)) && uvVis(chromate).colour.seen, colour(chromate)); ok(!/may look/.test(uvNotes(chromate)));
+  for (const [extra, no] of [['N+ O O- N', '0-6 6=7 6-8 3-9'], ['N+ O- O N', '0-6 6-7 6=8 3-9'], ['C O O-', '0-6 6=7 6-8']])
+    for (const b of bands(arene(extra, no))) if (b.type === 'π→π*') { const O = b.atoms.filter((a) => a.el === 8).length; equal(O, 2, `${extra} ${b.at}: both O`); equal(b.bonds.filter((x) => [x.a, x.b].some((a) => a.el === 8)).length, 2); }
 });
 
 await test('UV: no colour is told where it cannot be', () => {

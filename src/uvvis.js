@@ -150,6 +150,7 @@ const KNOWN = [
   ['c1ccc2c(c1)c(O)c(n2)c1nc2ccccc2c1O', 'indigo', [[285, 4.3], [335, 3.8], [610, 4.3]]],
   ['c1ccc2c(c1)c(O)c(n2)c1nc2ccccc2c1D', 'indigo', [[285, 4.3], [335, 3.8], [610, 4.3]]],      // as PubChem draws it
   ['c1ccc2c(O)cc(D)c(O)c2c1', '2-hydroxy-1,4-naphthoquinone', [[250, 4.2], [334, 3.4], [452, 3.0]]],
+  ['c1ccc2c(D)cc(O)c(O)c2c1', '4-hydroxy-1,2-naphthoquinone', [[250, 4.2], [334, 3.4], [452, 3.0]]],      // the same substance, as PubChem draws it
   ['c(D)c(D)c(O)o', 'ascorbic acid', [[245, 4.0]]],
   ['c1cc(O)ccc1(O)', 'p-benzoquinone', [[242, 4.3], [281, 2.6], [434, 1.3, N_PI]]],
   ['c1ccc2c(O)ccc(O)c2c1', '1,4-naphthoquinone', [[246, 4.3], [330, 3.4], [425, 1.7, N_PI]]],
@@ -189,12 +190,12 @@ function known(mol, { core, donors }) {
 
 // ---- where the bands are
 
-/** Small molecules and ions without a carbon frame, by formula: [name, bands]. */
+/** Small molecules and ions without a carbon frame, by formula: [name, bands, true when the tail of a band under 380 nm gives it its colour]. */
 const SMALL = {
   'Cl₂': ['chlorine', [[330, 1.8, 'π*→σ*', 3000], [395, 0.6, 'π*→σ*', 2500]]], 'Br₂': ['bromine', [[415, 2.2, 'π*→σ*', 2600], [480, 1.9, 'π*→σ*', 2000]]], 'I₂': ['iodine', [[520, 2.9, 'π*→σ*', 1700]]], 'I₃⁻': ['triiodide', [[288, 4.6, 'σ→σ*'], [353, 4.4, 'σ→σ*'], [440, 3.0, 'σ→σ*', 3000]]],
   'O₃': ['ozone', [[254, 3.5], [600, 0.1, N_PI, 1700]]], 'O₂S': ['sulfur dioxide', [[284, 2.5, N_PI]]], 'NO₂': ['nitrogen dioxide', [[400, 2.2, N_PI, 3300], [480, 1.7, N_PI, 2500]]], 'CS₂': ['carbon disulfide', [[207, 4.8], [318, 1.8, N_PI]]],
   'NO₃⁻': ['nitrate', [[201, 4.0], [302, 0.9, N_PI]]], 'NO₂⁻': ['nitrite', [[210, 3.7], [354, 1.4, N_PI]]], 'HNO₃': ['nitric acid', [[302, 0.9, N_PI]]], HI: ['hydrogen iodide', [[220, 2.3, N_SIGMA]]],
-  'MnO₄⁻': ['permanganate', [[310, 3.2, 'O→Mn', 2500], [526, 3.4, 'O→Mn', 1700]]], 'CrO₄²⁻': ['chromate', [[273, 3.6, 'O→Cr'], [372, 3.7, 'O→Cr']]], 'Cr₂O₇²⁻': ['dichromate', [[257, 3.6, 'O→Cr'], [350, 3.5, 'O→Cr'], [440, 2.9, 'O→Cr']]],
+  'MnO₄⁻': ['permanganate', [[310, 3.2, 'O→Mn', 2500], [526, 3.4, 'O→Mn', 1700]]], 'CrO₄²⁻': ['chromate', [[273, 3.6, 'O→Cr'], [372, 3.7, 'O→Cr']], true], 'Cr₂O₇²⁻': ['dichromate', [[257, 3.6, 'O→Cr'], [350, 3.5, 'O→Cr'], [440, 2.9, 'O→Cr']]],
 };
 const TRANSFER = 'The light moves an electron from the O to the metal, which has none in its d orbitals.';
 
@@ -239,6 +240,7 @@ function find(mol) {
     if (!hit) continue;
     for (const a of piece) done.add(a);
     for (const [at, log, type = PI, width] of hit[1]) add(type, hit[0], at, log, piece, { off: 5, width, note: type.startsWith('O→') ? TRANSFER : '' });
+    if (hit[2]) for (const b of out.values()) if (b.of === hit[0]) b.tail = true;
   }
   for (const a of mol.atoms) {
     if (done.has(a)) continue;
@@ -273,7 +275,7 @@ function find(mol) {
     if (done.has(y) || doubles(y).length !== 2 || y.bonds.length !== 2 || ![6, 7].includes(y.el)) continue;
     const ends = neighbours(y), n = ends.filter((e) => e.el === 7).length;
     if (y.el === 7 && n === 2) add(N_PI, 'azide', 285, 1.4, [ends[0], y, ends[1]]);
-    else if (y.el === 7 && n === 1) add(N_PI, 'diazo compound', 420, 1.0, [ends[0], y, ends[1]], { off: 30 });
+    else if (y.el === 7 && n === 1 && ends.some(carbon)) add(N_PI, 'diazo compound', 420, 1.0, [ends[0], y, ends[1]], { off: 30 });
     if (ends.some((e) => neighbours(e).some((x) => x !== y && inPi(mol, x)))) gap('Two double bonds side by side on one atom next to a conjugated system are not in the rules.');
   }
 
@@ -339,8 +341,9 @@ function find(mol) {
   function fromTable(system) {
     const hit = known(mol, system);
     if (!hit) return false;
-    const all = [...system.core, ...system.donors], lone = system.core.filter(isOxo), azo = system.core.filter((a) => a.el === 7);
-    for (const [at, log, type = PI] of hit.bands) add(type, hit.name, at, log, type === PI ? all : lone.length ? lone.flatMap((o) => [o, neighbours(o)[0]]) : azo, { off: 6, width: at > 450 && log > 3 ? 1500 : 1900 });
+    const all = [...system.core, ...system.donors], lone = system.core.filter(isOxo), azo = system.core.filter((a) => a.el === 7 && !a.q && a.bonds.length === 2), cation = system.core.some((a) => a.el === 7 && a.q > 0);
+    if (cation && system.core.length > 10) return false;      // H⁺ moves the bands of acridine far, those of pyridine and quinoline little
+    for (const [at, log, type = PI] of hit.bands) if (type === PI || lone.length || azo.length) add(type, `${hit.name}${cation ? ', as its cation' : ''}`, at, log, type === PI ? all : lone.length ? lone.flatMap((o) => [o, neighbours(o)[0]]) : azo, { off: 6, width: at > 450 && log > 3 ? 1500 : 1900 });
     return true;
   }
 
@@ -386,7 +389,8 @@ function find(mol) {
     const told = new Set(ring.atoms.flatMap((c) => [c, ...neighbours(c)]).flatMap((x) => (ring.atoms.includes(x) ? [x] : [x, ...neighbours(x)])));
     if (list.some((a) => !told.has(a))) return false;
     const groups = at.map((name, k) => ({ name, k })).filter((g) => g.name !== 'H'), away = (p, q) => { const d = Math.abs(p.k - q.k); return Math.min(d, 6 - d) - 1; };
-    const all = [...list, ...donors.filter((x) => neighbours(x).some((y) => ring.atoms.includes(y)))], acceptors = groups.filter((g) => ACCEPT.includes(g.name)), others = groups.filter((g) => !ACCEPT.includes(g.name));
+    const second = (x) => x.q < 0 && x.el === 8 && neighbours(x).some((y) => !ring.atoms.includes(y) && core.has(y) && (oxo(y) || isNitro(y)));      // the other O of a nitro group or a carboxylate: which one is drawn with the double bond means nothing
+    const all = [...new Set([...list, ...donors.filter((x) => neighbours(x).some((y) => ring.atoms.includes(y))), ...mol.atoms.filter(second)])], acceptors = groups.filter((g) => ACCEPT.includes(g.name)), others = groups.filter((g) => !ACCEPT.includes(g.name));
     const of = groups.length ? `benzene ring with ${[...new Set(groups.map((g) => g.name))].map((n) => nth(groups.filter((g) => g.name === n).length, GROUP[n])).join(', ')}` : 'benzene', ringOnly = groups.length ? all : ring.atoms;
     const words = (start, list) => (list.length ? `${start}${list.map(([by, what]) => ` + ${by} (${what})`).join('')}` : '');
     // the primary band
@@ -592,10 +596,10 @@ export function uvNone(mol) {
 
 /** What the reader should know about this very molecule, in words, or ''. */
 export function uvNotes(mol) {
-  const { bands, gaps } = uvVis(mol), words = [...gaps];
+  const { bands, gaps, colour } = uvVis(mol), words = [...gaps];
   if (bands.some((b) => b.how === 'calculated')) words.push('No rule covers a system like the one marked “calculated”: its bands come from a small calculation of its π electrons, taken as flat. They are often within 50 nm, at times 100 off.');
   const tail = bands.filter((b) => b.at < VISIBLE && b.at >= 345 && b.log >= 3.3).pop();
-  if (!bands.some((b) => b.at >= VISIBLE) && !gaps.length && tail) words.push(`The band at ${tail.at} nm ends close to the visible, so the real substance may look pale yellow.`);
+  if (colour && !colour.seen && tail) words.push(`The band at ${tail.at} nm ends close to the visible, so the real substance may look pale yellow.`);
   return words.join(' ');
 }
 
@@ -619,7 +623,7 @@ const HUES = [[16, 'red'], [48, 'orange'], [66, 'yellow'], [90, 'yellow-green'],
 
 /** The colour that is left of white light: what is not absorbed. Weak bands are taken as in a stronger solution, yet stay paler. */
 function colourOf(bands) {
-  if (!bands.some((b) => b.at >= VISIBLE)) return { name: bands.length ? 'Colourless (UV only)' : 'Colourless', css: '#ffffff', seen: false };
+  if (!bands.some((b) => b.at >= VISIBLE || b.tail)) return { name: bands.length ? 'Colourless (UV only)' : 'Colourless', css: '#ffffff', seen: false };
   let most = 0;
   for (let nm = 420; nm <= TO; nm += 5) most = Math.max(most, absorption(bands, nm));
   const depth = most > 3000 ? 1.3 : most > 100 ? 0.8 : 0.35;
