@@ -707,7 +707,7 @@ const signals = () => nmrSignals(state.mol, nucleus);
 /** The signal that is lit. With the H on carbon hidden the carbons that carry them stand in for them. */
 function litSignal() {
   const s = openGroups()?.nmr && signals().find((x) => x.key === state.groups.on);
-  return s ? { ...s, atoms: settings.hydrogens ? s.atoms : [...s.atoms, ...s.holders], bonds: [] } : null;
+  return s ? { ...s, atoms: settings.hydrogens ? s.atoms : [...s.atoms, ...s.holders.filter((a) => a.el === 6)], bonds: [] } : null;
 }
 const shiftOf = (s) => `δ ${shiftText(s)} ppm`;
 
@@ -748,7 +748,7 @@ function nmrPart(mol) {
     <p class="note">Tap a signal or a row to see its atoms in 3D.</p>
     <div class="bands">${list.map((s) => `<button data-act="signal" data-key="${s.key}" aria-pressed="${lit === s.key}"${lit === s.key ? ' class="on"' : ''}><b>${shiftText(s)}</b><span>${signalText(s)}<small>${s.of}</small></span></button>`).join('')}</div>
     <div class="row"><button class="btn" data-act="nmr-svg">${icon('down')}Save NMR SVG</button></div>
-    <p class="note">Estimated: each kind of ${H ? 'H' : 'C'} is put where it usually lies, in ppm from TMS, moved by what hangs next to it. ${H ? 'Often right within 0.3 ppm for H on carbon; O–H and N–H can lie anywhere in a wide range. s, d, t, q: one, two, three, four lines, by the n + 1 rule; dd: a doublet of doublets; m: a multiplet. The splitting is drawn wider than it is, and heights are not to scale. The two H of a CH₂ are counted as equivalent, also beside a stereocentre, where a measured spectrum may tell them apart.' : 'Often right within 5 to 10 ppm. Without coupling to H, as it is usually measured: one line for each kind of carbon. A C without H gives a lower line.'}${missing ? ` ${missing}` : ''}</p>`}`;
+    <p class="note">Estimated: each kind of ${H ? 'H' : 'C'} is put where it usually lies, in ppm from TMS, moved by what hangs next to it. ${H ? 'Often right within 0.3 ppm for H on carbon; O–H and N–H can lie anywhere in a wide range. s, d, t, q: one, two, three, four lines, by the n + 1 rule; dd: a doublet of doublets; m: a multiplet. The splitting is drawn wider than it is, and heights are not to scale. The two H of a CH₂ with four single bonds are counted as equivalent, also beside a stereocentre, where a measured spectrum may tell them apart. Only H on neighbouring carbons are counted as splitting each other.' : 'Often right within 5 to 10 ppm. Without coupling to H, as it is usually measured: one line for each kind of carbon. A C without H gives a lower line.'}${missing ? ` ${missing}` : ''}</p>`}`;
 }
 
 // ---- acids and bases

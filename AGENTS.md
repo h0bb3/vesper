@@ -151,7 +151,9 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 - A ring that `perceive` calls aromatic but has a C=O in it (uracil, caffeine) is read by its C=C (`ringFor` gives null), since its H lie far from those of benzene.
 - At the scale of the shifts a triplet is one line. So the splitting is drawn wider (`HZ`), and the heights are not to scale: the file and the panel say both.
 - The atoms are lit, not their bonds: exactly those that are equivalent. With the H on carbon hidden, `litSignal` in `src/app.js` lights their carbons too, or nothing would be seen.
-- Signals in the same place share one zone to press, which opens the first. The rows and the arrows reach the others.
+- A press goes to the nearest *line*, not the nearest shift: the splitting is drawn wide, so the lines of two signals can stand in between each other (propene's =CH₂). Lines in the same place open the first signal; the rows and the arrows reach the others.
+- The N of guanidinium, amidinium and imidazolium are alike whichever carries the double bond (`sharing`). Equivalent atoms can thus be drawn unlike, so a signal lies at the mean of theirs.
+- What the model leaves out is told where it matters, on the signal (`note`): the slow turn of an amide's C–N, the small splitting between the two H of a =CH₂.
 - An agent reads it with a tool of its own (`nmr_spectrum`), not in `get_molecule`: that answer comes after every edit, and is long already.
 
 ## Acids and bases

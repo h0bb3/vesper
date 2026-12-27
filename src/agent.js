@@ -105,7 +105,7 @@ export function createAgent(app, tools) {
     return {
       signals: list.map((s) => ({
         shift_ppm: ppm(s, s.at), range_ppm: s.range.map((x) => ppm(s, x)), is: s.of, carbon_type: H ? undefined : s.type, [H ? 'integration' : 'equivalent_carbons']: s.count,
-        multiplicity: H ? s.split : undefined, broad: s.broad || undefined, why: s.why || undefined, couplings: s.js.length ? s.js.map(([j, n]) => ({ j_hz: j, to: n })) : undefined, atoms: s.atoms.map((a) => a.i),
+        multiplicity: H ? s.split : undefined, broad: s.broad || undefined, why: s.why || undefined, couplings: s.js.length ? s.js.map(([j, n]) => ({ j_hz: j, to: n })) : undefined, atoms: s.atoms.map((a) => a.i), note: s.note || undefined,
       })),
       note: [nmrNone(mol, nucleus), list.length ? nmrMissing(mol, nucleus) : ''].filter(Boolean).join(' ') || undefined,
     };
@@ -395,7 +395,7 @@ export function createAgent(app, tools) {
     return describe();
   }
 
-  const QUIET = ['get_molecule', 'list_examples', 'take_picture', 'export_molecule'];      // these change nothing on the screen
+  const QUIET = ['get_molecule', 'list_examples', 'take_picture', 'nmr_spectrum', 'export_molecule'];      // these change nothing on the screen
 
   async function command(name, args) {
     const tool = tools.find((t) => t.name === name);

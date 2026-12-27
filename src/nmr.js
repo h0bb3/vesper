@@ -89,6 +89,7 @@ const carbon = (a) => a.el === 6;
 const double = (a) => a.bonds.filter((b) => b.order === 2);
 const triple = (a) => a.bonds.find((b) => b.order === 3);
 const oxo = (c) => { const b = c.bonds.find((x) => x.order === 2 && other(x, c).el === 8 && other(x, c).bonds.length === 1); return b ? other(b, c) : null; };
+const ketene = (c) => !!oxo(c) && double(c).length === 2 && double(c).some((b) => carbon(other(b, c)));
 const sp3 = (a) => carbon(a) && a.bonds.length === 4;
 
 /** The kind of a C=O carbon, by what it carries besides its O and `from`. */
@@ -139,13 +140,19 @@ function kindOf(mol, x, from) {
 
 /** Whether p and q, on either end of the double bond x=y, are on the same side of it. */
 const sameSide = (p, x, y, q) => Math.abs(V.dihedral(p.p, x.p, y.p, q.p)) < Math.PI / 2;
-const alkenes = (mol) => { const info = perceive(mol).bond; return mol.bonds.filter((b) => b.order === 2 && carbon(b.a) && carbon(b.b) && !info.get(b).aromatic); };
+const alkenes = (mol) => { const info = perceive(mol).bond; return mol.bonds.filter((b) => b.order === 2 && carbon(b.a) && carbon(b.b) && !info.get(b).aromatic && double(b.a).length + double(b.b).length === 2); };
+
+/** The N of N–C=N⁺, as in guanidinium, amidinium and imidazolium: they share the double bond and the charge, whichever is drawn with them. */
+const sharing = (mol) => new Set(mol.atoms.filter(carbon).flatMap((c) => {
+  const ns = neighbours(c).filter((x) => x.el === 7 && x.bonds.length === 3), plus = ns.find((x) => x.q > 0 && mol.bondBetween(c, x).order === 2);
+  return plus ? ns.filter((x) => x === plus || (!x.q && x.bonds.every((b) => b.order === 1))) : [];
+}));
 
 /** A name for each atom, the same for atoms that are chemically equivalent: the bonds cannot tell them apart, nor the sides
  *  of a C=C. The two H of a CH₂ beside a stereocentre are taken as equivalent, which a measured spectrum need not agree to. */
 function equivalence(mol) {
-  const labels = stereoLabels(mol), sides = new Map(), list = alkenes(mol);
-  let number = classes(mol, sides, labels);
+  const labels = stereoLabels(mol), sides = new Map(), list = alkenes(mol), alike = sharing(mol);
+  let number = classes(mol, sides, labels, alike);
   const place = (x) => number.get(x) ?? -1;
   /** The end of the double bond at y that tells its sides apart, or null when both are alike. */
   const mark = (y, x) => { const two = neighbours(y).filter((n) => n !== x); return two.length === 2 && place(two[0]) !== place(two[1]) ? two.sort((p, q) => place(q) - place(p))[0] : two.length === 1 ? two[0] : null; };
@@ -158,7 +165,7 @@ function equivalence(mol) {
       for (const n of two) sides.set(n, sameSide(n, x, y, by) ? 1 : 2);
       more = true;
     }
-    if (more) number = classes(mol, sides, labels);
+    if (more) number = classes(mol, sides, labels, alike);
   }
   const name = new Map(mol.atoms.map((a) => [a, `${place(a)}`]));
   for (const h of mol.atoms) if (h.el === 1 && h.bonds.length === 1) name.set(h, `${place(neighbours(h)[0])}H`);
@@ -224,7 +231,7 @@ function placeH(mol, h) {
     return { at: next && ['aryl', 'vinyl'].includes(kindOf(mol, next, y)) ? 3.05 : 1.9, of: '≡CH', note: 'Far to the right for an H on a multiple bond: the electrons circling round the triple bond shield it.' };
   }
   if (oxo(x)) {
-    if (cs.length + n < x.bonds.length - 1) return { at: 8.05, of: 'H on the C=O of a formic acid group' };
+    if (cs.length + n < x.bonds.length - 1) return { at: 8.05, of: near.some((y) => y.el === 7) ? 'H on the C=O of a formamide' : `H on the C=O of ${near.some((y) => y.el === 8 && y !== oxo(x) && heavyNeighbours(y).length > 1) ? 'a formic ester' : 'formic acid'}` };
     const beside = cs[0] && kindOf(mol, cs[0], x);
     return { at: beside === 'aryl' ? 9.95 : beside === 'vinyl' ? 9.5 : cs.length ? 9.7 : 9.6, of: 'aldehyde, –CHO', note: 'Hardly anything else lies between 9 and 10 ppm: a sign of an aldehyde.' };
   }
@@ -245,7 +252,7 @@ function placeH(mol, h) {
   if (double(x).length) {
     const y = other(double(x)[0], x);
     if (!carbon(y)) return y.el === 7 ? { at: info[x.i].aromatic ? 8.1 : 7.8, of: 'H on a C=N' } : null;
-    if (double(y).length > 1) return { at: n === 2 ? 4.7 : 5.2, of: `=CH${SUB[n]} of an allene` };
+    if (double(y).length > 1) return ketene(y) ? (n === 2 ? { at: 2.4, of: '=CH₂ of a ketene' } : null) : double(y).every((b) => carbon(other(b, y))) ? { at: n === 2 ? 4.7 : 5.2, of: `=CH${SUB[n]} of an allene` } : null;
     let sum = 5.25;
     const ringed = (a, b) => { const r = perceive(mol).bond.get(mol.bondBetween(a, b)).ring; return r > 0; };
     const add = (end, z, k) => {
@@ -271,6 +278,7 @@ function placeH(mol, h) {
 /** H on O, N and S: they change places with those of other molecules, so their signals are broad and lie anywhere in a wide range. */
 function placeMobile(mol, x, n, near, cs) {
   const info = perceive(mol).atom, c = cs[0], kind = c && kindOf(mol, c, x), set = (at, to, from, of, note = '') => ({ at, of, range: [from, to], mobile: true, note });
+  if (info[x.i].radical) return null;
   if (x.el === 16) return x.bonds.length === 2 && !x.q ? (kind === 'aryl' ? set(3.4, 3, 4, 'S–H on an aromatic ring') : set(1.5, 1, 2, 'S–H')) : null;
   if (x.q < 0) return null;
   if (x.el === 8) {
@@ -287,6 +295,8 @@ function placeMobile(mol, x, n, near, cs) {
     return cs.length ? set(2.5, 0.5, 5, 'O–H of an alcohol') : null;
   }
   const acyl = near.some((y) => (carbon(y) && oxo(y))), sulfonyl = near.some((y) => y.el === 16 && y.bonds.length > 2);
+  if (info[x.i].aromatic && (x.q > 0 || sharing(mol).has(x))) return set(12, 10, 14, 'N⁺–H in an aromatic ring');
+  if (sharing(mol).has(x)) return set(7.2, 6, 9, 'N–H beside a C=N⁺');
   if (x.q > 0) return set(7.5, 6, 9, 'N⁺–H');
   if (info[x.i].aromatic) return acyl ? set(10, 8, 12, 'N–H in a flat ring, beside a C=O') : set(9, 8, 12, 'N–H in an aromatic ring');
   if (acyl) return near.filter((y) => carbon(y) && oxo(y)).length > 1 ? set(9, 8, 11, 'N–H of an imide') : set(6.5, 5, 9, 'N–H of an amide');
@@ -336,7 +346,7 @@ function placeC(mol, c) {
     if (y.el === 7) return put(near.filter((x) => x.el === 7).length > 1 ? 157 : 160, 'C=N');
     if (y.el === 16) return put(near.some((x) => x.el === 7) ? 200 : 230, 'C=S');
     if (!carbon(y)) return null;
-    if (double(y).length > 1) return put(n === 2 ? 74 : 85, `${what} of an allene`);
+    if (double(y).length > 1) return ketene(y) ? put(n === 2 ? 3 : 20, `${what} of a ketene`) : double(y).every((b) => carbon(other(b, y))) ? put(n === 2 ? 74 : 85, `${what} of an allene`) : null;
     let sum = 123.3;
     const add = (end, k) => {
       let chains = 0;
@@ -409,7 +419,7 @@ function couplings(mol, h, name) {
     for (const g of hydrogens(y)) {
       if (name.get(g) === name.get(h)) continue;
       const { aromatic, ring } = info.get(b);
-      const j = aromatic ? (ring === 5 ? 3 : 8) : b.order === 2 ? (sameSide(h, c, y, g) ? 10 : 17) : oxo(c) || oxo(y) ? 3 : sp3(c) || sp3(y) ? 7 : 10;
+      const j = aromatic ? (ring === 5 ? 3 : 8) : b.order === 2 ? (sameSide(h, c, y, g) ? 10 : 17) : (oxo(c) && double(y).length) || (oxo(y) && double(c).length) ? 8 : oxo(c) || oxo(y) ? 3 : sp3(c) || sp3(y) ? 7 : 10;
       out.set(j, (out.get(j) || 0) + 1);
     }
   }
@@ -443,20 +453,34 @@ function splitting(js) {
  *  A signal is one kind of equivalent atoms. `¹³C` is as measured with the couplings to H taken away: one line each. */
 export function nmrSignals(mol, nucleus) { return read(mol)[nucleus].signals; }
 
+/** The atoms that are equivalent only when the C–N bond of an amide turns freely: those on its N, or one carbon further out. */
+function turning(mol, name) {
+  const out = new Set();
+  for (const n of mol.atoms) {
+    if (n.el !== 7 || n.q || n.bonds.length !== 3 || perceive(mol).atom[n.i].aromatic) continue;
+    const near = neighbours(n), [p, q] = near.filter((x) => !(carbon(x) && oxo(x)));
+    if (!q || near.length !== 3 || !near.some((x) => carbon(x) && oxo(x)) || name.get(p) !== name.get(q)) continue;
+    for (const x of [p, q]) for (const y of [x, ...neighbours(x)]) if (y !== n) for (const z of [y, ...hydrogens(y)]) out.add(z);
+  }
+  return out;
+}
+
 function read(mol) {
   // kept until the bonds change, or which side of a C=C something is on: the shape decides that
   const d = perceive(mol), key = alkenes(mol).map((b) => { const [p, q] = [neighbours(b.a).find((x) => x !== b.b), neighbours(b.b).find((x) => x !== b.a)]; return p && q && sameSide(p, b.a, b.b, q) ? 'c' : 't'; }).join('');
   if (d.nmr?.key === key) return d.nmr;
-  const name = equivalence(mol), out = { key };
+  const name = equivalence(mol), slow = turning(mol, name), out = { key }, free = (a) => (a.q > 0 ? 'H⁺' : a.q < 0 ? 'H⁻' : 'H');
   for (const nucleus of ['H', 'C']) {
     const kinds = new Map(), missing = new Set(), signals = [], el = nucleus === 'H' ? 1 : 6, { spread } = NUCLEI[nucleus];
     for (const a of mol.atoms) if (a.el === el) kinds.set(name.get(a), [...(kinds.get(name.get(a)) || []), a]);
     for (const atoms of kinds.values()) {
-      const a = atoms[0], found = (el === 6 || a.bonds.length === 1) ? (el === 1 ? placeH(mol, a) : placeC(mol, a)) : null, holder = el === 1 ? neighbours(a)[0] : a;
-      if (!found || !Number.isFinite(found.at)) { missing.add(el === 6 ? 'C' : holder ? `${EL[holder.el].sym}–H` : 'H⁺'); continue; }
+      const a = atoms[0], all = atoms.map((x) => (el === 6 ? placeC(mol, x) : x.bonds.length === 1 ? placeH(mol, x) : null)).filter((f) => f && Number.isFinite(f.at)), holder = el === 1 ? neighbours(a)[0] : a;
+      if (!all.length) { missing.add(el === 6 ? 'C' : holder ? `${EL[holder.el].sym}–H` : free(a)); continue; }
+      const found = { ...all[0], at: all.reduce((s, f) => s + f.at, 0) / all.length };      // equivalent atoms can be drawn unlike
       const js = el === 1 ? couplings(mol, a, name) : new Map(), [split, why] = el === 6 ? ['', ''] : found.mobile ? ['s', 'broad singlet: this H changes places with those of other molecules, so it neither splits nor is split'] : splitting(js);
       const at = +found.at.toFixed(2), hs = hydrogens(holder).length, notes = [found.note];
-      if (found.shared && /[ct]$/.test(name.get(a))) notes.push('The two H of this =CH₂ have signals of their own: they lie on different sides of the C=C.');
+      if (found.shared && /[ct]$/.test(name.get(a))) notes.push('The two H of this =CH₂ have signals of their own: they lie on different sides of the C=C. They also split each other by 1 to 3 Hz, which is not shown.');
+      if (atoms.some((x) => slow.has(x))) notes.push('The C–N bond of an amide turns slowly, so at room temperature this is often seen as two signals.');
       signals.push({
         key: `${nucleus}${a.i}`, nucleus, at, range: found.range || [at + spread, at - spread], of: found.of, type: holder.el === 6 ? (hs ? `CH${SUB[hs]}` : 'C') : `${EL[holder.el].sym}H${SUB[hs]}`,
         count: atoms.length, atoms, holders: el === 1 ? [...new Set(atoms.map((h) => neighbours(h)[0]))] : atoms, split, why, js: [...js].sort((p, q) => q[0] - p[0]), lines: linesOf(js), broad: !!found.mobile, note: notes.filter(Boolean).join(' '),
@@ -473,6 +497,7 @@ export function nmrMissing(mol, nucleus) {
   const words = [];
   if (list.length) words.push(nucleus === 'C' ? 'Some carbons here are not in the tables, and so not shown.' : `Not in the tables, and so not shown: ${list.join(', ')}.`);
   if (split && read(mol)[nucleus].signals.length) words.push(`${split} split${split.includes(' ') ? '' : 's'} the signals of atoms nearby too, which is not shown.`);
+  if (mol.atoms.some((a) => perceive(mol).atom[a.i].radical) && read(mol)[nucleus].signals.length) words.push('An unpaired electron moves and broadens the signals of atoms nearby, which is not shown.');
   return words.join(' ');
 }
 
@@ -493,12 +518,17 @@ export const signalText = (s) => (s.nucleus === 'H' ? `${s.count}H, ${s.broad ? 
 const HZ = { page: 0.42, paper: 0.7 };                // pixels to a hertz: wider than on the scale of the shifts, where a triplet would look like one line
 const INK = { paper: { line: '#111111', soft: '#5b6270', grid: '#dddddd' }, page: { line: 'var(--ink)', soft: 'var(--soft)', grid: 'var(--line)' } };
 
-/** Where the parts of the chart are, in pixels: { left, right, top, bottom, x(ppm), zones: [[from, to] or null…] }. A zone is where a press
- *  means that signal: up to halfway to the next one; of several in one place the first has it. What lies outside the chart stands at its end. */
-export function layNmr(signals, nucleus, { width, height, top = 20, left = 10, right = 10, foot = 18 }) {
+/** Where the parts of the chart are, in pixels: { left, right, top, bottom, x(ppm), zones: [[[from, to]…]…] }. A signal's zones are where a
+ *  press means it: around each of its lines, up to halfway to the next line, since the lines of two signals can stand in between each other.
+ *  Of several lines in one place the first has it. What lies outside the chart stands at its end. */
+export function layNmr(signals, nucleus, { width, height, top = 20, left = 10, right = 10, foot = 18, hz = HZ.page }) {
   const { from, to } = NUCLEI[nucleus], x = (at) => left + (from - Math.max(to, Math.min(from, at))) / (from - to) * (width - left - right);
-  const own = [], first = signals.map((s) => { const at = x(s.at); return own.length && at - own[own.length - 1] < 0.5 ? null : own.push(at) - 1; });
-  const zones = first.map((k) => (k == null ? null : [Math.max(0, own[k] - 18, k ? (own[k - 1] + own[k]) / 2 : 0), Math.min(width, own[k] + 18, k < own.length - 1 ? (own[k + 1] + own[k]) / 2 : width)]));
+  const zones = signals.map(() => []), all = signals.flatMap((s, k) => s.lines.map(([at]) => ({ k, at: x(s.at) + at * hz }))).sort((p, q) => p.at - q.at || p.k - q.k), own = [];
+  for (const line of all) if (!own.length || line.at - own[own.length - 1].at >= 0.5) own.push(line);
+  own.forEach(({ k, at }, m) => {
+    const from = Math.max(0, at - 18, m ? (own[m - 1].at + at) / 2 : 0), end = Math.min(width, at + 18, m < own.length - 1 ? (own[m + 1].at + at) / 2 : width), last = zones[k][zones[k].length - 1];
+    if (last && from - last[1] < 0.01) last[1] = end; else zones[k].push([from, end]);
+  });
   return { left, right: width - right, top, bottom: height - foot, x, zones };
 }
 
@@ -540,7 +570,7 @@ function heading(title, rest, room, size) {
  *  marked. `missing`: what the tables have nothing on, told in the file. */
 export function nmrSvg(signals, nucleus, { title = '', page = false, width = 960, height = page ? 190 : 400, on = null, missing = '' } = {}) {
   const hue = INK[page ? 'page' : 'paper'], small = page ? 11 : 13, { sign, from, to } = NUCLEI[nucleus], what = `estimated ${sign} NMR spectrum`, name = `${title ? `${title}: ` : ''}${what}`;
-  const lay = layNmr(signals, nucleus, page ? { width, height } : { width, height, top: 100, left: 30, right: 30, foot: 50 }), { left, right, top, bottom, x, zones } = lay, hz = HZ[page ? 'page' : 'paper'], high = heights(signals);
+  const lay = layNmr(signals, nucleus, page ? { width, height } : { width, height, top: 100, left: 30, right: 30, foot: 50, hz: HZ.paper }), { left, right, top, bottom, x, zones } = lay, hz = HZ[page ? 'page' : 'paper'], high = heights(signals);
   const step = nucleus === 'H' ? (page && width < 430 ? 2 : 1) : page && width < 430 ? 40 : 20, ticks = [];
   for (let t = to; t <= from; t += step) ticks.push(t);
   const text = (tx, ty, words, more = '') => `<text x="${n1(tx)}" y="${n1(ty)}"${more}>${esc(words)}</text>`;
@@ -568,7 +598,7 @@ ${curve}
 ${lit ? `<path class="lit" d="${path(trace([lit], lay, hz, [high[k]], ...span))}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linejoin="round"/>` : ''}
 <g fill="${hue.soft}" ${font}>${labels}
 ${ticks.map((t) => text(x(t), height - 3, t === to ? 'ppm' : t, t === to ? ' text-anchor="end" dx="8"' : t === from ? ' text-anchor="start" dx="-8"' : ' text-anchor="middle"')).join('')}</g>
-${signals.map((s, m) => (zones[m] ? `<g class="band" data-act="signal" data-key="${s.key}"><title>${esc(`${shiftText(s)} ppm: ${signalText(s)}, ${s.of}`)}</title><rect x="${n1(zones[m][0])}" y="0" width="${n1(zones[m][1] - zones[m][0])}" height="${n1(bottom)}" fill="transparent"/></g>` : '')).join('\n')}`);
+${signals.map((s, m) => (zones[m].length ? `<g class="band" data-act="signal" data-key="${s.key}"><title>${esc(`${shiftText(s)} ppm: ${signalText(s)}, ${s.of}`)}</title>${zones[m].map(([a, z]) => `<rect x="${a.toFixed(2)}" y="0" width="${(z - a).toFixed(2)}" height="${n1(bottom)}" fill="transparent"/>`).join('')}</g>` : '')).join('\n')}`);
   }
   // a shift over each signal, stepping aside where they would meet
   const marks = signals.map((s, k) => ({ words: shiftText(s), x: x(s.at), at: x(s.at), y: bottom - 1 - high[k] * (bottom - 1 - top) })), gap = Math.min(15, (right - left) / Math.max(1, marks.length - 1));

@@ -129,6 +129,8 @@ def use(p, press, check, shot):
     about()
     row(5)
     check('with H on carbon hidden the light can still be seen', [p.js(LIT)[0], p.js(GLOW)], lambda v: v[0] == '1 1 1 6' and v[1] > 80)
+    signal('#card', 'H', 11.5)
+    check('but the H on O can be seen itself', p.js(LIT), ['1', 0])
     p.js('document.querySelector("#look").click(); document.querySelector("#sheet [data-act=hydrogens]").click(); document.querySelector("#sheet-close").click()')
     settle()
 

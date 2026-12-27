@@ -45,11 +45,11 @@ function inside(p, polygon) {
 
 /** A number for each atom that is no plain hydrogen: the same for atoms the bonds cannot tell apart. `hands`: what is known
  *  of the centres, which then counts too, with E and Z. */
-export function classes(mol, hands = new Map(), labels = new Map()) {
+export function classes(mol, hands = new Map(), labels = new Map(), alike = []) {
   // the bare ends of a phosphate or sulfonate, =O and –O⁻, share their charge
   const end = (a) => (a.el === 8 || a.el === 16) && a.bonds.length === 1;
   const shares = (a) => { if (!end(a)) return false; const same = neighbours(neighbours(a)[0]).filter((x) => x.el === a.el && end(x)); return new Set(same.map((x) => x.bonds[0].order)).size > 1; };
-  const shared = new Set(mol.atoms.filter(shares)), kind = (b) => (shared.has(b.a) || shared.has(b.b) ? 's' : info.get(b).aromatic ? 'a' : `${b.order}${labels.get(b) || ''}`);
+  const shared = new Set([...mol.atoms.filter(shares), ...alike]), kind = (b) => (shared.has(b.a) || shared.has(b.b) ? 's' : info.get(b).aromatic ? 'a' : `${b.order}${labels.get(b) || ''}`);
   const info = perceive(mol).bond, atoms = mol.atoms.filter((a) => !plainH(a));
   let number = new Map(), count = 0;
   const sort = (key) => {

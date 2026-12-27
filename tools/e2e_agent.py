@@ -194,6 +194,10 @@ def main():
         got = use('nmr_spectrum')
         check('the NMR spectra are read out', [[[s['shift_ppm'], s['integration'], s['multiplicity'], s.get('broad'), len(s['atoms'])] for s in got['1H']['signals']], [[s['shift_ppm'], s['carbon_type'], s['equivalent_carbons']] for s in got['13C']['signals']]],
               [[[3.6, 2, 'q', None, 2], [2.5, 1, 's', True, 1], [1.3, 3, 't', None, 3]], [[58, 'CH₂', 1], [17, 'CH₃', 1]]])
+        p.js('document.querySelector("#formula").click()')
+        use('nmr_spectrum')
+        check('an open panel stays', p.js('[document.querySelector("#sheet").hidden, document.querySelector("#sheet").contains(document.activeElement)]'), [False, True])
+        p.js('document.querySelector("#sheet-close").click()')
         check('with the couplings', [got['1H']['signals'][0]['couplings'], 'n + 1 = 4' in got['1H']['signals'][0]['why']], [[{'j_hz': 7, 'to': 3}], True])
         got = [use('nmr_spectrum', nucleus='13C'), use('nmr_spectrum', nucleus='2H'), use('export_molecule', format='nmr'), use('export_molecule', format='nmr', nucleus='13C')]
         check('one of them, a nucleus that is none, and both as SVG', [list(got[0]), 'nucleus is 1H or 13C' in got[1], 'Ethanol: estimated ¹H NMR spectrum</title>' in got[2], 'Ethanol: estimated ¹³C NMR spectrum</title>' in got[3]], [['13C'], True, True, True])

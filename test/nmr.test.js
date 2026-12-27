@@ -95,6 +95,38 @@ await test('NMR: what is not in the tables is told', () => {
   equal([nmrMissing(example('Aspirin'), 'H'), nmrNone(example('Aspirin'), 'H')], ['', '']);
 });
 
+await test('NMR: ions, radicals, ketenes, amides', () => {
+  const H = (m) => nmrSignals(m, 'H').map((s) => `${s.count}H ${s.at.toFixed(1)}`), C = (m) => nmrSignals(m, 'C').map((s) => `${s.count} ${s.at.toFixed(0)}`);
+  const words = (m) => [...nmrSignals(m, 'H'), ...nmrSignals(m, 'C')].map((s) => s.of).join('; ');
+  equal(H(make('N+ C N N', '0=1 1-2 1-3')), ['6H 7.2'], 'guanidinium: the three NH₂ are alike');
+  equal(H(make('C C N N+', '0-1 1-2 1=3')).length, 2, 'acetamidinium: one kind of N–H, and the methyl');
+  const ring = make('N C N+ C C', '0-1 1=2 2-3 3=4 4-0', [[0, 1.1], [1.05, 0.34], [0.65, -0.9], [-0.65, -0.9], [-1.05, 0.34]]);
+  equal(say(ring), ['2H s', '1H s', '2H s'], 'imidazolium: both N and the two carbons between them are alike');
+  equal([say(ring, 'C').sort()], [['1 CH', '2 CH']]);
+  for (const [atoms, bonds] of [['O', ''], ['N', '']]) {
+    const m = make(atoms, bonds);
+    m.removeAtom(m.atoms.find((a) => a.el === 1));
+    equal(nmrSignals(m, 'H'), [], `${atoms} short of an H is a radical, not water or ammonia`);
+    ok(/have nothing/.test(nmrNone(m, 'H')));
+  }
+  const ketene = make('C C O', '0=1 1=2', [[0, 0], [1.3, 0.001], [2.46, 0]]);
+  equal([H(ketene), C(ketene), /allene/.test(words(ketene))], [['2H 2.4'], ['1 195', '1 3'], false], 'ketene: two H alike');
+  const allene = make('C C C C', '0=1 1=2 2-3', [[0, 0], [1.3, 0.001], [2.6, 0], [3.4, 1.2]]);
+  equal(nmrSignals(allene, 'H').map((s) => s.count).sort(), [1, 2, 3], 'an allene has no sides');
+  const dmf = make('C N C C O', '0-1 1-2 1-3 3=4'), notes = (m, n) => nmrSignals(m, n).map((s) => /turns slowly/.test(s.note));
+  ok(/formamide/.test(words(dmf)) && !/formic/.test(words(dmf)), 'DMF is a formamide');
+  equal([notes(dmf, 'H'), notes(dmf, 'C'), notes(example('Ethanol'), 'H')], [[false, true], [false, true], [false, false, false]], 'and its methyls are told of');
+  const enal = make('C C C O', '0=1 1-2 2=3', [[0, 0], [1.2, 0.7], [2.4, 0], [3.5, 0.7]]), cho = nmrSignals(enal, 'H')[0];
+  equal([cho.at > 9, cho.split, cho.js], [true, 'd', [[8, 1]]], 'an aldehyde beside a C=C');
+  const loose = (q) => { const m = make('C'); m.addAtom(1, [4, 0, 0], q); return nmrMissing(m, 'H'); };
+  equal([1, -1, 0].map((q) => /shown: (H.?)\./.exec(loose(q))[1]), ['H⁺', 'H⁻', 'H']);
+  // the lines of two signals in between each other: each point goes to the nearest line
+  const propene = make('C C C', '0=1 1-2', [[0, 0], [1.2, 0.7], [2.4, 0]]), list = nmrSignals(propene, 'H'), { zones, x } = layNmr(list, 'H', { width: 530, height: 132 });
+  equal(list.map((s) => s.count), [1, 1, 1, 3]);
+  const at = (px) => zones.findIndex((z) => z.some(([a, b]) => px >= a && px < b));
+  for (const k of [1, 2]) equal(list[k].lines.map(([hz]) => at(x(list[k].at) + hz * 0.42)), list[k].lines.map(() => k), `propene: both lines of signal ${k + 1} are its own`);
+});
+
 await test('NMR: every H and C of the examples once', () => {
   for (const e of examples) {
     const m = example(e.name);
@@ -126,9 +158,9 @@ await test('NMR: the drawing', () => {
     ok(line.every(([x, y], k) => (!k || x >= line[k - 1][0]) && y >= 99 && y <= 351), `${name}: the curve stays inside the frame`);
     const page = read(nmrSvg(list, n, { page: true, width: 330, height: 130, on: list[0].key }));
     equal(page.querySelectorAll('.lit').length, 1);
-    const { zones, x } = layNmr(list, n, { width: 330, height: 130 }), all = zones.filter(Boolean);
-    equal(page.querySelectorAll('.band').length, all.length);
-    ok(list.every((s, k) => zones[k] || list.some((o, j) => j < k && zones[j] && Math.abs(x(o.at) - x(s.at)) < 0.5)), `${name}: each can be pressed, or lies with one that can`);
+    const { zones, x } = layNmr(list, n, { width: 330, height: 130 }), own = zones.filter((z) => z.length), all = own.flat().sort((p, q) => p[0] - q[0]);
+    equal(page.querySelectorAll('.band').length, own.length);
+    ok(list.every((s, k) => zones[k].length || list.some((o, j) => j !== k && zones[j].length && Math.abs(x(o.at) - x(s.at)) < 4)), `${name}: each can be pressed, or lies with one that can`);
     ok(all.every((z, k) => z[1] > z[0] && (!k || z[0] >= all[k - 1][1] - 0.01)), 'and no two in the same place');
   }
   const { x } = layNmr([], 'H', { width: 500, height: 100 });
