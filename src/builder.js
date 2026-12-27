@@ -390,18 +390,19 @@ function beyond(a, b) {
 }
 
 /** PubChem's computed shapes do not always keep E and Z (fumaric acid comes as maleic acid): turns each double bond
- *  of `mol` that lies otherwise than in `drawing`, the flat drawing of the same atoms (`either`: its bonds that say
- *  neither E nor Z). Returns false, with nothing changed, when one of those is in a ring and cannot be turned. */
+ *  of `mol` that lies otherwise than in `drawing`, the flat drawing of the same atoms. `either`: the bonds, of one or
+ *  the other, that say neither E nor Z. Returns false, with nothing changed, when one to turn is in a ring. */
 export function matchDrawing(mol, drawing, either = []) {
   const heavyBonds = (m) => m.bonds.filter((b) => b.a.el !== 1 && b.b.el !== 1)
     .map((b) => [b.a.i, b.b.i].sort((x, y) => x - y).join('-')).sort().join();
   // the hydrogens need not be numbered alike, everything else is
   if (mol.atoms.length !== drawing.atoms.length || mol.atoms.some((a, i) => a.el !== drawing.atoms[i].el) || heavyBonds(mol) !== heavyBonds(drawing)) return true;
+  const key = (b) => [b.a.i, b.b.i].sort((x, y) => x - y).join('-'), open = new Set(either.map(key));
   const turns = [];
   for (const { bond, high } of stereoParts(mol).bonds) {
     const ends = [bond.a, bond.b].map((a) => drawing.atoms[a.i]);
     const flat = drawing.bondBetween(...ends);
-    if (!flat || either.includes(flat)) continue;
+    if (!flat || open.has(key(bond))) continue;
     const along = V.sub(ends[1].p, ends[0].p);
     const sides = high.map((x, k) => {
       const there = x.el === 1 ? neighbours(ends[k]).find((n) => n.el === 1) : drawing.atoms[x.i];

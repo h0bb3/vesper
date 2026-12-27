@@ -54,13 +54,14 @@ const form = (smiles) => ({
 async function structure(where, options) {
   const r = await get(`${BASE}/${where}/SDF?record_type=3d`, options);
   if (r.ok) {
-    const { mol } = parseMol(await r.text());
+    const { mol, either } = parseMol(await r.text());
     // the computed shape may have E where Z is meant: the drawing says which it is
     if (!stereoParts(mol).bonds.length) return { mol, drawn: false, unsure: [] };
     const flat = await get(`${BASE}/${where}/SDF`, options);
     if (!flat.ok) throw new Error('PubChem did not send the drawing that tells E from Z: try again');
     const drawing = parseMol(await flat.text());
-    if (matchDrawing(mol, drawing.mol, drawing.either)) return { mol, drawn: false, unsure: [] };
+    // (a symmetric molecule may be numbered from the other end there, so what either of the two leaves open stays)
+    if (matchDrawing(mol, drawing.mol, [...drawing.either, ...either])) return { mol, drawn: false, unsure: [] };
     // in a large ring a double bond cannot be turned by itself: make the shape from the drawing instead
     return { mol: drawing.mol, drawn: true, unsure: fromDrawing(drawing.mol, drawing.wedges) };
   }

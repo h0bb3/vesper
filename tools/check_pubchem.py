@@ -50,6 +50,10 @@ ASK_MORE = '''(async () => {
   const { toSmiles, parseMol } = await import('./src/formats.js'), { identify, fromName, fromSmiles, fromFormula } = await import('./src/pubchem.js');
   const { settle, fromDrawing } = await import('./src/builder.js'), { formulaText } = await import('./src/chem.js');
   const asked = [], kept = [], pause = () => new Promise((r) => setTimeout(r, 250));
+  // no more than five requests a second, also those that one call of the app makes in a row
+  const real = window.fetch;
+  let free = 0;
+  window.fetch = async (...args) => { const at = Math.max(Date.now(), free); free = at + 220; await new Promise((r) => setTimeout(r, at - Date.now())); return real(...args); };
   for (const [how, text] of [
     [fromSmiles, 'CC(=O)Oc1ccccc1C(=O)O'], [fromSmiles, '[Na+].[Cl-]'], [fromSmiles, 'F/C(Cl)=C(/Br)[C@H](I)C'], [fromSmiles, 'C1CC'],
     [fromFormula, 'C2H6O'], [fromFormula, 'SO₄²⁻'], [fromFormula, 'SO4-2'], [fromFormula, 'NH4+'], [fromFormula, 'IF7'], [fromFormula, 'hello'],
