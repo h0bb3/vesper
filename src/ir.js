@@ -19,9 +19,18 @@ const TIED = 'Broad because these groups hold on to each other by hydrogen bonds
  *  from and to are where the band is usually found, the higher first. As in the spectrum of the pure compound, where O–H and
  *  N–H are hydrogen-bonded to their neighbours; `dilute`: as in a dilute solution, where only those of the shape itself are. */
 export function irBands(mol, { dilute = false } = {}) {
-  const held = hydrogenBonds(mol), d = perceive(mol), key = `${dilute}|${held.map((b) => `${b.h.i}-${b.a.i}`)}`;
-  if (d.ir?.key !== key) d.ir = { key, bands: find(mol, dilute, new Set(held.map((b) => b.h))) };
-  return d.ir.bands;
+  // kept until the bonds change, or what the shape says of them: its hydrogen bonds, and which side the H of a C=C are on
+  const held = hydrogenBonds(mol), d = perceive(mol), labels = stereoLabels(mol);
+  const key = `${held.map((b) => `${b.h.i}-${b.a.i}`)}|${mol.bonds.filter((b) => b.order === 2 && b.a.el === 6 && b.b.el === 6).map((b) => `${labels.get(b) || ''}${acrossH(b) ? 't' : ''}`)}`;
+  d.ir = d.ir || {};
+  if (d.ir[dilute]?.key !== key) d.ir[dilute] = { key, bands: find(mol, dilute, new Set(held.flatMap((b) => [b.h, b.a]))) };
+  return d.ir[dilute].bands;
+}
+
+/** Whether a C=C has one H on each carbon, on opposite sides. */
+function acrossH(b) {
+  const [p, q] = [hydrogens(b.a), hydrogens(b.b)];
+  return p.length === 1 && q.length === 1 && Math.abs(V.dihedral(p[0].p, b.a.p, b.b.p, q[0].p)) > Math.PI / 2;
 }
 
 function find(mol, dilute, held) {
@@ -84,7 +93,7 @@ function find(mol, dilute, held) {
         else add('N–H stretch', `${of}, NH`, free ? 3440 : 3300, free ? [3460, 3400] : [3350, 3270], 'medium', all, { ...wide, width: free ? 15 : 45 });
         if (g === 'Sulfonamide') add('N–H bend', `${of}, N–H`, 1555, [1570, 1530], 'weak', all, { width: 18 });
         else if (two) add('N–H bend', `${of}, NH₂`, 1625, [1650, 1590], 'medium', all, { width: 18 });
-        else if (smallest(x) > 8) add('N–H bend', `${of}, NH`, 1540, [1570, 1515], 'strong', all, { width: 18, note: 'The amide II band: the N–H bend together with the C–N stretch.' });
+        else if (smallest(x) > 8) add('N–H bend', `${of}, with its C–N stretch`, 1540, [1570, 1515], 'strong', [...all, ...cs.filter((c) => doubleTo(c, 8)).slice(0, 1)], { width: 18, note: 'The amide II band: the N–H bend together with the C–N stretch.' });
       } else if (n === 3) {
         add('N–H stretch', 'ammonia', free ? [3337, 3444] : [3380, 3220], [3450, 3200], 'medium', all, wide);
         add('N–H bend', 'ammonia', 1628, [1650, 1600], 'medium', all, { width: 25 });
@@ -132,6 +141,7 @@ function find(mol, dilute, held) {
     add('C–H bend', acyl ? 'CH₃ on a C=O' : 'CH₃', acyl ? 1365 : 1378, acyl ? [1375, 1350] : [1390, 1370], acyl && share >= 0.4 ? 'medium' : 'weak', all, { width: 11 });
   });
 
+  const CYANATE = ['cyanate ion', 2165, [2225, 2150]], THIOCYANATE = ['thiocyanate ion', 2055, [2100, 2040]];
   // ---- triple bonds, and two double bonds in line
   for (const b of mol.bonds) {
     if (b.order !== 3) continue;
@@ -143,23 +153,35 @@ function find(mol, dilute, held) {
       const [c, n] = a.el === 6 ? [a, z] : [z, a], more = neighbours(c).filter((x) => x !== n);
       if (n.bonds.length > 1) add('N≡C stretch', 'isocyanide', 2145, [2165, 2110], 'strong', pair);
       else if (!more.length || more[0].el === 1) add('C≡N stretch', more.length ? 'hydrogen cyanide' : 'cyanide', more.length ? 2095 : 2080, [2200, 2070], more.length ? 'weak' : 'medium', pair);
+      else if (more[0].q < 0 && (more[0].el === 8 || more[0].el === 16)) add('C≡N stretch', ...(more[0].el === 8 ? CYANATE : THIOCYANATE), 'strong', pair, { width: 18 });
+      else if (more[0].el === 16) add('C≡N stretch', 'thiocyanate', 2155, [2170, 2130], 'medium', pair);
+      else if (more[0].el === 7) add('C≡N stretch', 'cyanamide', 2225, [2260, 2200], 'strong', pair);
       else add('C≡N stretch', more.some(pi) ? 'conjugated nitrile' : 'nitrile', more.some(pi) ? 2228 : 2250, more.some(pi) ? [2240, 2215] : [2260, 2240], 'medium', pair);
     } else if (els === '6,8') add('C≡O stretch', 'carbon monoxide', 2143, [2150, 2130], 'strong', pair);
-    else if (els === '7,7' && pair.some((x) => x.q > 0) && pair.every((x) => x.bonds.length === 1 || !neighbours(x).some((n) => n.el === 7 && n.q < 0))) add('N≡N stretch', 'diazonium', 2280, [2300, 2240], 'strong', pair);
+    else if (els === '7,7' && pair.some((x) => x.q > 0) && !pair.some((x) => neighbours(x).some((n) => n.q < 0))) add('N≡N stretch', 'diazonium', 2280, [2300, 2240], 'strong', pair);
   }
   for (const y of mol.atoms) {
     if (y.bonds.length !== 2 || y.bonds.reduce((s, b) => s + b.order, 0) !== 4 || !(carbon(y) || (y.el === 7 && y.q > 0))) continue;
     const ends = neighbours(y), all = [ends[0], y, ends[1]], name = ends.map((e) => EL[e.el].sym).sort(), is = y.bonds.map((b) => b.order);
     if (is.includes(3) && !(y.el === 7 && ends.some((e) => e.q < 0))) continue;      // an alkyne or a nitrile, told above
-    const text = `${EL[ends[0].el].sym}=${EL[y.el].sym}=${EL[ends[1].el].sym}`, [at, range, of, strength = 'strong'] = {
+    const text = `${EL[ends[0].el].sym}=${EL[y.el].sym}=${EL[ends[1].el].sym}`, ion = ends.some((e) => e.q < 0) && !y.q, alike = number.get(ends[0]) === number.get(ends[1]);
+    const [at, range, of, strength = 'strong'] = (ion && { 'N,O': [CYANATE[1], CYANATE[2], CYANATE[0]], 'N,S': [THIOCYANATE[1], THIOCYANATE[2], THIOCYANATE[0]] }[`${name}`]) || (alike && y.el === 7 && `${name}` === 'N,N' && [2040, [2060, 2010], 'azide ion']) || {
       'C|O,O': [2349, [2360, 2330], 'carbon dioxide'], 'C|S,S': [1530, [1540, 1510], 'carbon disulfide'], 'C|N,O': [2270, [2285, 2250], 'isocyanate'], 'C|N,S': [2100, [2140, 1990], 'isothiocyanate'],
       'C|C,O': [2130, [2155, 2100], 'ketene'], 'C|C,C': [1950, [1980, 1930], 'allene', 'medium'], 'C|N,N': [2130, [2145, 2100], 'carbodiimide'], 'C|O,S': [2060, [2075, 2045], 'carbonyl sulfide'],
       'N|N,N': [2110, [2160, 2090], 'azide'], 'N|N,O': [2224, [2240, 2210], 'nitrous oxide'], 'N|O,O': [2360, [2390, 2340], 'nitronium ion'], 'N|C,N': [2080, [2120, 2010], 'diazo compound'],
     }[`${EL[y.el].sym}|${name}`] || [2150, [2300, 1900], 'two double bonds in line'];
     for (const b of y.bonds) told.add(b);
-    add(`${text} stretch`, of, at, range, strength, all, { width: 20, note: name[0] === name[1] ? 'The two ends move the same way, against the middle. When they move apart together no charge shifts, and that stretch gives no band.' : '' });
+    add(`${text} stretch`, of, at, range, strength, all, { width: 20, note: alike ? 'The two ends move the same way, against the middle. When they move apart together no charge shifts, and that stretch gives no band.' : '' });
     if (`${name}` === 'O,O' && carbon(y)) add(`${text} bend`, of, 667, [670, 660], 'strong', all);
-    if (`${name}` === 'N,O' && y.el === 7) add('N–O stretch', of, 1285, [1300, 1270], 'medium', all);
+    if (`${name}` === 'N,O' && y.el === 7) add('N–O stretch', of, 1285, [1300, 1270], 'medium', [y, ends.find((e) => e.el === 8)]);
+    if (`${name}` === 'N,N' && y.el === 7 && !alike) add('N=N=N stretch', 'azide, in step', 1270, [1340, 1180], 'medium', all, { width: 18 });
+  }
+
+  for (const o of mol.atoms) {
+    const ends = neighbours(o);
+    if (o.el !== 8 || o.q !== 1 || ends.length !== 2 || ends.some((x) => x.el !== 8 || x.bonds.length !== 1)) continue;
+    add('O–O stretch', 'ozone', 1042, [1060, 1030], 'strong', [o, ...ends], { note: 'The two bonds are alike and stretch against each other.' });
+    add('O–O–O bend', 'ozone', 701, [710, 690], 'weak', [o, ...ends]);
   }
 
   // ---- C=O, from the groups; what hangs on the C moves the band
@@ -190,15 +212,16 @@ function find(mol, dilute, held) {
       set(at - down, small ? [at - down + 15, at - down - 15] : conj ? [1700, 1650] : [1725, 1705], `${conj ? 'conjugated ' : ''}ketone${small ? ' in a small ring' : ''}`, { note: conj ? lower : small ? strained : '' });
     } else if (g.name === 'Amide') {
       const ns = neighbours(c).filter((x) => x.el === 7), imide = ns.some((n) => neighbours(n).some((x) => x !== c && carbon(x) && x.bonds.length === 3 && doubleTo(x, 8)));
-      const h = hydrogens(ns[0]).length, free = dilute && !mol.atoms.some((x) => x.el === 1 && held.has(x));
+      const h = hydrogens(ns[0]).length, free = dilute && ![o, ...ns.flatMap(hydrogens)].some((x) => held.has(x));
       if (ring === 4) set(1765, [1775, 1730], 'β-lactam', { note: strained });
+      else if (imide && aromatic(c)) set([1700, 1655], [1760, 1630], 'two C=O on a flat ring', { note: 'As in uracil and caffeine: two C=O on one N, lowered since they share electrons with the ring.' });
       else if (imide) set([1705, 1760], [1780, 1680], 'imide', { note: 'Two C=O on one N stretch in step and against each other.' });
       else if (ring === 5) set(1700, [1720, 1680], 'amide in a small ring', { note: strained });
       else set(ns.length > 1 ? 1665 : h && free ? 1690 : h === 2 ? 1660 : h ? 1655 : 1650, [1695, 1630], ns.length > 1 ? 'urea' : 'amide', { note: 'Lower than other C=O: the N shares its lone pair with it. Also called amide I.' });
     } else if (g.name === 'Acid anhydride') {
       const at = ring === 5 ? [1780, 1860] : [1760, 1820];
       set(at, ring === 5 ? [1870, 1770] : [1830, 1740], 'acid anhydride', { atoms: [c, o, g.atoms[3], g.atoms[4]], note: 'Two C=O on one O stretch in step and against each other.' });
-    } else if (g.name === 'Acyl halide') set(neighbours(c).some((x) => x.el === 9) ? 1840 : conj ? 1770 : 1800, conj ? [1800, 1750] : [1850, 1770], 'acyl halide', { note: 'Higher than usual: the halogen draws electrons from the C=O.' });
+    } else if (g.name === 'Acyl halide') set(...(neighbours(c).some((x) => x.el === 9) ? (conj ? [1810, [1825, 1790]] : [1845, [1870, 1830]]) : conj ? [1770, [1800, 1750]] : [1800, [1820, 1780]]), 'acyl halide', { note: 'Higher than usual: the halogen draws electrons from the C=O.' });
     else if (g.name === 'Thioester') set(conj ? 1665 : 1690, [1710, 1640], 'thioester');
     else if (g.name === 'Carbamate') set(1710, [1740, 1680], 'carbamate');
     else continue;
@@ -239,7 +262,11 @@ function find(mol, dilute, held) {
       } else add('S=O stretch', near.filter(carbon).length === 2 ? 'sulfoxide' : 'S=O', near.filter(carbon).length === 2 ? 1050 : 1200, near.filter(carbon).length === 2 ? [1070, 1030] : [1250, 1100], 'strong', all, { width: 20 });
     } else if (x.el === 15) {
       if (n === 4) { add('P–O stretch', 'phosphate ion', 1010, [1100, 980], 'strong', all, { ...broad, width: 45 }); add('O–P–O bend', 'phosphate ion', 560, [600, 540], 'medium', all, { width: 18 }); }
-      else add('P=O stretch', near.filter((y) => y.el === 8).length > 1 ? 'phosphate' : 'P=O', near.filter((y) => y.el === 8).length > 1 ? 1240 : 1190, [1300, 1140], 'strong', all, { width: 28 });
+      else if (n > 1 && os.some((o) => o.q < 0)) {
+        const of = n === 3 ? 'PO₃²⁻' : 'PO₂⁻', note = 'These P–O bonds are alike and share the double bond.';
+        add('P–O stretch', `${of}, against each other`, n === 3 ? 1080 : 1230, n === 3 ? [1130, 1050] : [1260, 1150], 'strong', all, { width: 28, note });
+        add('P–O stretch', `${of}, in step`, n === 3 ? 985 : 1085, n === 3 ? [1010, 960] : [1100, 1060], 'strong', all, { width: 20 });
+      } else add('P=O stretch', near.filter((y) => y.el === 8).length > 1 ? 'phosphate' : 'P=O', near.filter((y) => y.el === 8).length > 1 ? 1240 : 1190, [1300, 1140], 'strong', all, { width: 28 });
     }
   }
 
@@ -253,8 +280,7 @@ function find(mol, dilute, held) {
       if (!silent(b)) add('C=C stretch', conj ? 'conjugated alkene' : 'alkene', conj ? 1625 : 1650, conj ? [1650, 1600] : [1680, 1620], conj || polar ? 'medium' : 'weak', pair, { note: conj ? 'Lower than usual: it shares its electrons with the double bonds next to it.' : '' });
       const hs = pair.flatMap(hydrogens), n = ends[0] + ends[1];
       if (!n) continue;
-      const across = ends[0] === 1 && ends[1] === 1 && Math.abs(V.dihedral(hydrogens(b.a)[0].p, b.a.p, b.b.p, hydrogens(b.b)[0].p)) > Math.PI / 2;
-      const [of, at, range] = n === 4 ? ['ethene', 949, [955, 940]] : n === 3 ? ['–CH=CH₂', [910, 990], [1000, 900]] : ends.includes(2) ? ['C=CH₂', 890, [900, 880]] : n === 1 ? ['C=CH–', 815, [840, 790]] : across ? ['trans –CH=CH–', 965, [980, 960]] : ['cis –CH=CH–', 700, [730, 665]];
+      const [of, at, range] = n === 4 ? ['ethene', 949, [955, 940]] : n === 3 ? ['–CH=CH₂', [910, 990], [1000, 900]] : ends.includes(2) ? ['C=CH₂', 890, [900, 880]] : n === 1 ? ['C=CH–', 815, [840, 790]] : acrossH(b) ? ['trans –CH=CH–', 965, [980, 960]] : ['cis –CH=CH–', 700, [730, 665]];
       add('=C–H bend', of, at, range, n === 1 ? 'medium' : 'strong', [...pair, ...hs], { width: 13, note: 'The H move out of the plane of the C=C. Where this band lies tells how many H there are and on which side.' });
     } else if (els === '6,7') add('C=N stretch', 'C=N', 1655, [1690, 1620], 'medium', pair, { width: 16 });
     else if (els === '7,7' && !silent(b) && !pair.some((x) => x.q > 0)) add('N=N stretch', 'N=N', 1580, [1630, 1550], 'weak', pair);
@@ -262,36 +288,49 @@ function find(mol, dilute, held) {
   }
   for (const r of rings) {
     if (!r.aromatic) continue;
-    const n = r.atoms.length, bonds = r.atoms.map((a, k) => mol.bondBetween(a, r.atoms[(k + 1) % n])), whole = { bonds };
-    if (n === 6) {
+    if (!r.atoms.some(carbon)) continue;
+    const n = r.atoms.length, bonds = r.atoms.map((a, k) => mol.bondBetween(a, r.atoms[(k + 1) % n])), whole = { bonds }, CC = bonds.some((b) => carbon(b.a) && carbon(b.b));
+    const name = r.atoms.every(carbon) ? 'C=C stretch' : r.atoms.some((a) => !carbon(a) && a.el !== 7) ? 'Ring stretch' : CC ? 'C=C and C=N stretch' : 'C=N stretch';
+    if (n === 6 && !CC) {
+      add(name, 'aromatic ring', 1555, [1580, 1520], 'strong', r.atoms, { ...whole, width: 16 });
+      add(name, 'aromatic ring, second band', 1410, [1450, 1380], 'strong', r.atoms, { ...whole, width: 14 });
+    } else if (n === 6) {
       const even = r.atoms.every((a, k) => number.get(a) === number.get(r.atoms[(k + 3) % 6]));
-      if (!even) add('C=C stretch', 'aromatic ring', 1600, [1620, 1580], 'medium', r.atoms, { ...whole, note: 'With the band near 1500 cm⁻¹ a sign of an aromatic ring.' });
-      add('C=C stretch', 'aromatic ring, second band', 1495, [1525, 1470], 'medium', r.atoms, { ...whole, width: 11, note: even ? 'The band near 1600 cm⁻¹ is missing: the two halves of this ring are alike, and no charge shifts.' : '' });
+      if (!even) add(name, 'aromatic ring', 1600, [1620, 1580], 'medium', r.atoms, { ...whole, note: 'With the band near 1500 cm⁻¹ a sign of an aromatic ring.' });
+      add(name, 'aromatic ring, second band', 1495, [1525, 1470], 'medium', r.atoms, { ...whole, width: 11, note: even ? 'The band near 1600 cm⁻¹ is missing: the two halves of this ring are alike, and no charge shifts.' : '' });
     } else add('Ring stretch', 'aromatic ring of five', [1500, 1560], [1610, 1380], 'medium', r.atoms, whole);
     // the H out of the plane of the ring: it counts how many stand side by side
     const has = r.atoms.map((a) => carbon(a) && hydrogens(a).length === 1), hs = r.atoms.filter((a, k) => has[k]).flatMap(hydrogens);
     if (!hs.length) continue;
-    const off = has.indexOf(false), runs = off < 0 ? [n] : has.map((_, k) => has[(off + k) % n]).join().split('false').map((t) => (t.match(/true/g) || []).length);
-    const row = Math.max(...runs), all = [...r.atoms, ...hs];
-    const [of, at, range] = n !== 6 ? ['H on an aromatic ring of five', 740, [840, 700]] : row === 6 ? ['benzene', 674, [680, 670]] : { 5: ['five H side by side', [750, 695], [770, 690]], 4: ['four H side by side', 750, [770, 735]], 3: ['three H side by side', 780, [810, 750]], 2: ['two H side by side', 825, [860, 800]], 1: ['an H on its own', 870, [900, 860]] }[row].map((x, k) => (k ? x : `aromatic, ${x}`));
-    add('=C–H bend', of, at, range, 'strong', all, { width: 13, bonds: bondsOf(all).filter((b) => b.a.el === 1 || b.b.el === 1), note: 'The H move out of the plane of the ring. Where this band lies tells how many stand side by side.' });
+    const bend = (atoms, of, at, range, strength) => add('=C–H bend', of, at, range, strength, atoms, { width: 13, bonds: bondsOf(atoms).filter((b) => b.a.el === 1 || b.b.el === 1), note: 'The H move out of the plane of the ring. Where this band lies tells how many stand side by side.' });
+    if (n !== 6) { bend([...r.atoms.filter((_, k) => has[k]), ...hs], 'H on an aromatic ring of five', 740, [840, 700], 'strong'); continue; }
+    const off = has.indexOf(false), runs = [[]];      // the carbons with an H, as they stand side by side round the ring
+    for (let k = 0; k < n; k++) { const at = (Math.max(off, 0) + k) % n; if (has[at]) runs[runs.length - 1].push(r.atoms[at]); else runs.push([]); }
+    const most = Math.max(...runs.map((run) => run.length));
+    for (const run of runs) {
+      if (!run.length) continue;
+      const [of, at, range] = { 6: ['benzene', 674, [680, 670]], 5: ['five H side by side', [750, 695], [770, 690]], 4: ['four H side by side', 750, [770, 735]], 3: ['three H side by side', 780, [810, 750]], 2: ['two H side by side', 825, [860, 800]], 1: ['an H on its own', 870, [900, 860]] }[run.length];
+      bend([...run, ...run.flatMap(hydrogens)], run.length === 6 ? of : `aromatic, ${of}`, at, range, run.length === most ? 'strong' : 'medium');
+    }
   }
 
   // ---- single bonds from C to O, N and halogens
   for (const x of mol.atoms) {
     if (x.el === 8 && !x.q && x.bonds.length === 2 && x.bonds.every((b) => b.order === 1) && !aromatic(x)) {
       const cs = neighbours(x).filter(carbon), g = kind.get(x), phosphorus = neighbours(x).some((y) => y.el === 15);
-      if (phosphorus) { if (cs.length || neighbours(x).some((y) => y.el === 1)) add('P–O stretch', 'P–O', 1030, [1100, 950], 'strong', [x, ...neighbours(x).filter((y) => y.el !== 1)], { width: 32 }); continue; }
+      if (phosphorus) { const bare = !cs.length && terminalO(neighbours(x).find((y) => y.el === 15)).length > 1; if (cs.length || hydrogens(x).length) add('P–O stretch', bare ? 'P–OH' : 'P–O', bare ? 870 : 1030, bare ? [950, 840] : [1100, 950], 'strong', [x, ...neighbours(x).filter((y) => y.el !== 1)], { width: 32 }); continue; }
       if (!cs.length) continue;
       const C_O = (of, at, range, width = 20, to = cs) => add('C–O stretch', of, at, range, 'strong', [x, ...to], { width, bonds: x.bonds.filter((b) => to.includes(other(b, x))) });
       const acyl = cs.find((c) => doubleTo(c, 8));
       if (g === 'Carboxylic acid') C_O('carboxylic acid', 1280, [1320, 1210], 25);
       else if (g === 'Acid anhydride') C_O('acid anhydride', 1050, [1300, 900], 35);
+      else if (acyl && hydrogens(x).length) { if (terminalO(acyl).some((o) => o.q < 0)) C_O('hydrogen carbonate', 1005, [1040, 980]); }
       else if (acyl) {
+        if (cs.length < 2) continue;                    // a peroxy acid
         const y = cs.find((c) => c !== acyl), conj = allyl(acyl);
         if (y && pi(y)) C_O('ester of a phenol or enol', 1200, [1230, 1180], 24);
         else {
-          const of = conj ? 'conjugated ester' : 'ester';
+          const of = g === 'Carbamate' ? 'carbamate' : conj ? 'conjugated ester' : 'ester';
           C_O(`${of}, on the C=O side`, conj ? 1280 : 1240, conj ? [1310, 1250] : [1260, 1160], 24, [acyl]);
           if (y) C_O(`${of}, on the other side`, conj ? 1110 : 1050, conj ? [1130, 1100] : [1100, 1030], 20, [y]);
         }
@@ -304,7 +343,7 @@ function find(mol, dilute, held) {
         else C_O('ether', 1115, [1150, 1070], 24);
       } else if (g === 'Phenol') C_O('phenol', 1230, [1260, 1180], 24);
       else if (g === 'Enol') C_O('enol', 1200, [1260, 1150], 24);
-      else {
+      else if (hydrogens(x).length) {                 // not the C–O of a nitrate or sulfate ester, or of a peroxide
         const more = neighbours(cs[0]).filter(carbon).length;
         if (neighbours(cs[0]).filter((y) => y.el === 8).length > 1) C_O('hemiacetal', 1080, [1140, 1020], 24);
         else C_O(['methanol', 'primary alcohol', 'secondary alcohol', 'tertiary alcohol'][more], [1030, 1050, 1105, 1155][more], [[1040, 1020], [1085, 1030], [1125, 1085], [1205, 1125]][more], 22);
@@ -339,7 +378,7 @@ export function irMissing(mol, bands) {
 export function irNone(mol, bands) {
   if (bands.length) return '';
   if (!mol.bonds.length) return 'Without a bond there is nothing to stretch or bend, so there is no spectrum here.';
-  if (mol.bonds.every((b) => b.a.el === b.b.el)) return 'Infrared light passes straight through: stretching a bond between two equal atoms shifts no charge.';
+  if (mol.bonds.every((b) => b.a.el === b.b.el && b.a.bonds.length === 1 && b.b.bonds.length === 1)) return 'Infrared light passes straight through: stretching a bond between two equal atoms shifts no charge.';
   return 'The table of typical bands has nothing on the bonds of this molecule.';
 }
 
@@ -386,12 +425,21 @@ function points(bands, lay, from = FROM, to = TO) {
   return [...at].filter((v) => v <= from + 1e-6 && v >= to - 1e-6).sort((p, q) => q - p).map((v) => `${n1(lay.x(v))} ${n1(lay.y(transmittance(bands, v)))}`);
 }
 
+/** The heading of the file. A long name is cut, so that what the chart is stays in sight. */
+function heading(title, rest, room, size) {
+  const letters = [...title];
+  if (!title) return rest;
+  while (letters.length && widthOf(`${letters.join('')}…: ${rest}`, size) > room) letters.pop();
+  return `${letters.length < [...title].length && widthOf(`${title}: ${rest}`, size) > room ? `${letters.join('').trim()}…` : title}: ${rest}`;
+}
+
 /** The words for each band under the chart of the file, in columns. */
 const line = (b) => `${b.peaks.slice().sort((p, q) => q - p).join(', ')}  ${b.name}, ${b.of} (${strengthText(b)})`;
 
 /** The spectrum as the text of an SVG file, on white, with a wavenumber over each dip and the bands listed under it. `page`: for
- *  Vesper's own page instead, `width` by `height` pixels in its colours, each band to be pressed (data-band) and the one with the key `on` marked. */
-export function irSvg(bands, { title = '', page = false, width = 960, height = page ? 200 : 420, on = null, dilute = false } = {}) {
+ *  Vesper's own page instead, `width` by `height` pixels in its colours, each band to be pressed (data-key) and the one with the key `on` marked. `missing`: the bonds
+ *  the table has nothing on, told in the file. */
+export function irSvg(bands, { title = '', page = false, width = 960, height = page ? 200 : 420, on = null, dilute = false, missing = [] } = {}) {
   const hue = INK[page ? 'page' : 'paper'], small = page ? 11 : 13, name = `${title ? `${title}: ` : ''}estimated infrared spectrum${dilute ? ', dilute solution' : ''}`;
   const lay = layIr(bands, page ? { width, height } : { width, height, top: 100, left: 62, right: 24, foot: 50 }), { left, right, top, bottom, x, y } = lay;
   const ticks = page && width < 430 ? [4000, 3000, 2000, 1500, 1000, 500] : [4000, 3500, 3000, 2500, 2000, 1800, 1600, 1400, 1200, 1000, 800, 600, 400];
@@ -414,14 +462,14 @@ ${curve}
 ${lit ? `<path class="lit" d="M${points(bands, lay, ...span).join('L')}" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>${lit.peaks.map((p) => `<circle cx="${n1(x(p))}" cy="${n1(y(transmittance(bands, p)))}" r="4" fill="var(--accent)" stroke="var(--panel-solid)" stroke-width="2"/>`).join('')}` : ''}
 <g fill="${hue.soft}" ${font}>${ticks.map((t) => text(x(t), height - 4, t, label(t))).join('')}
 ${text(0, 0, 'Transmittance', ` transform="translate(12 ${n1((top + bottom) / 2)}) rotate(-90)" text-anchor="middle"`)}</g>
-${bands.map((b, k) => `<g class="band" data-act="band" data-band="${k}"><title>${esc(`${b.name}, ${b.of}: ${b.peaks.join(' and ')} cm⁻¹`)}</title>${lay.zones[k].map(([a, z]) => `<rect x="${n1(a)}" y="${top}" width="${n1(z - a)}" height="${n1(bottom - top)}" fill="transparent"/>`).join('')}</g>`).join('\n')}`);
+${bands.map((b, k) => `<g class="band" data-act="band" data-key="${esc(b.key)}"><title>${esc(`${b.name}, ${b.of}: ${b.peaks.join(' and ')} cm⁻¹`)}</title>${lay.zones[k].map(([a, z]) => `<rect x="${n1(a)}" y="${top}" width="${n1(z - a)}" height="${n1(bottom - top)}" fill="transparent"/>`).join('')}</g>`).join('\n')}`);
   }
   // a number over each dip, stepping aside where they would meet
   const dips = bands.flatMap((b) => b.peaks).filter((p, k, all) => all.indexOf(p) === k).sort((p, q) => q - p).map((p) => ({ p, x: x(p), at: x(p) })), gap = 15;
   const step = Math.min(gap, (right - left) / Math.max(1, dips.length - 1));
   for (let n = 1; n < dips.length; n++) dips[n].at = Math.max(dips[n].at, dips[n - 1].at + step);
   for (let n = dips.length - 1, end = right; n >= 0; n--) { dips[n].at = Math.min(dips[n].at, end); end = dips[n].at - step; }
-  const rows = bands.map(line), widest = Math.max(0, ...rows.map((r) => widthOf(r, small))), columns = widest * 2 + 30 < right - left ? 2 : 1, per = Math.ceil(rows.length / columns), list = height + 20, tall = list + per * 19 + 34;
+  const rows = bands.map(line), widest = Math.max(0, ...rows.map((r) => widthOf(r, small))), columns = widest * 2 + 30 < right - left ? 2 : 1, per = Math.ceil(rows.length / columns), list = height + 20, tall = list + per * 19 + 34 + (missing.length ? 17 : 0);
   return open(tall, `
 <title>${esc(name)}</title>
 <rect width="${n1(width)}" height="${n1(tall)}" fill="#ffffff"/>
@@ -429,13 +477,14 @@ ${frame}
 <path class="leaders" d="${dips.map((l) => `M${n1(l.at)} ${top - 24}L${n1(l.x)} ${top - 8}V${n1(Math.max(top - 8, y(transmittance(bands, l.p)) - 4))}`).join('')}" fill="none" stroke="#b9bec8" stroke-width="0.8"/>
 ${curve}
 <g fill="${hue.line}" ${font}>
-${text(left, 22, `${title ? `${title}: ` : ''}estimated infrared spectrum${dilute ? ', dilute solution' : ''}`, ' font-size="17"')}
+${text(left, 22, heading(title, `estimated infrared spectrum${dilute ? ', dilute solution' : ''}`, right - left, 17), ' font-size="17"')}
 ${dips.map((l) => text(0, 0, l.p, ` class="dip" transform="translate(${n1(l.at + 4.5)} ${top - 27}) rotate(-90)" font-size="12"`)).join('\n')}
 ${ticks.map((t) => text(x(t), bottom + 17, t, ' text-anchor="middle"')).join('')}
 ${[0, 50, 100].map((t) => text(left - 7, y(t / 100) + 4.5, t, ' text-anchor="end"')).join('')}
 ${text((left + right) / 2, bottom + 38, 'Wavenumber (cm⁻¹)', ' text-anchor="middle"')}
 ${text(0, 0, 'Transmittance (%)', ` transform="translate(18 ${n1((top + bottom) / 2)}) rotate(-90)" text-anchor="middle"`)}
 ${rows.map((r, k) => text(left + Math.floor(k / per) * (right - left + 10) / 2, list + (k % per) * 19, r, ' class="row"')).join('\n')}
-${text(left, tall - 12, 'Drawn by Vesper from typical positions of each kind of bond. Not measured, and not calculated for this molecule.', ` font-size="12" fill="${hue.soft}"`)}
+${missing.length ? `${text(left, tall - 29, `Bonds that are not in the table, and so not in the chart: ${missing.join(', ')}.`, ' class="missing" font-size="12"')}
+` : ''}${text(left, tall - 12, 'Drawn by Vesper from typical positions of each kind of bond. Not measured, and not calculated for this molecule.', ` font-size="12" fill="${hue.soft}"`)}
 </g>`);
 }

@@ -10,7 +10,7 @@ import { stereoLabels } from './stereo.js';
 import { records, writeMol, writeXyz, toSmiles, unpack } from './formats.js';
 import { skeletalSvg } from './skeletal.js';
 import { newman, newmanSvg } from './newman.js';
-import { irBands, irMissing, irSvg } from './ir.js';
+import { irBands, irMissing, irNone, irSvg } from './ir.js';
 import { textStl } from './stl.js';
 import { symmetry, symmetryWords } from './symmetry.js';
 import * as V from './vec.js';
@@ -110,6 +110,13 @@ export function createAgent(app, tools) {
     const tw = state.twist;
     if (!bond && !tw) throw new Error('Give bond, the two bonded atoms with the front one first: no bond is being turned');
     return newmanSvg(bond ? newman(state.mol, ...bond.map(atomAt)) : newman(state.mol, tw.j, tw.k, tw), { title });
+  }
+
+  /** The chart of the infrared spectrum. Without a band there is none: a flat line would say that nothing is absorbed. */
+  function irDrawing(dilute, title) {
+    const list = irBands(state.mol, { dilute }), none = irNone(state.mol, list);
+    if (none) throw new Error(none);
+    return irSvg(list, { title, dilute, missing: irMissing(state.mol, list) });
   }
 
   const atomAt = (i) => {
@@ -289,7 +296,7 @@ export function createAgent(app, tools) {
     export_molecule({ format, bond, dilute }) {
       filled();
       const title = state.name || formulaText(state.mol);
-      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), newman: () => newmanDrawing(bond, title), ir: () => irSvg(irBands(state.mol, { dilute: !!dilute }), { title, dilute: !!dilute }), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
+      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), newman: () => newmanDrawing(bond, title), ir: () => irDrawing(!!dilute, title), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
       if (!write) throw new Error('format is mol, xyz, smiles, svg, newman, ir, stl or link');
       return { text: write() };
     },

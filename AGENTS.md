@@ -133,13 +133,13 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 
 - `irBands` in `src/ir.js` is a table of typical bands, as in textbooks, put on the bonds that are there. No force constants: the force field's are not made for frequencies, and a calculated number would look more certain than it is. The page and the file say "estimated".
 - The groups come from `functionalGroups`. An atom that a group has taken (`kind`) decides which O–H, N–H or C–O it is. A bond to O whose band is told goes in `told`, or the generic S=O, N=O and C=O at the end would tell it again.
-- "O–H, free or hydrogen-bonded" cannot be read from one molecule on the table: ethanol there has no neighbour, yet every textbook spectrum shows it broad. So the default is the pure compound, where O–H and N–H are bonded to neighbours, and `dilute` is the other choice, where only the hydrogen bonds of the shape itself (`hydrogenBonds`) count. The kept answer (`d.ir`) therefore has those bonds in its key.
+- "O–H, free or hydrogen-bonded" cannot be read from one molecule on the table: ethanol there has no neighbour, yet every textbook spectrum shows it broad. So the default is the pure compound, where O–H and N–H are bonded to neighbours, and `dilute` is the other choice, where only the hydrogen bonds of the shape itself (`hydrogenBonds`) count. The kept answer (`d.ir`) therefore has those bonds in its key, and which side the H of each C=C are on: Twist and Move change both without a new `version`.
 - Bands that shift no charge are left out by `silent` (equal ends by `classes` from `src/skeletal.js`, and not Z or in a ring) and, for the 1600 band, by a ring whose opposite atoms are alike. It does not look for a centre of symmetry elsewhere.
 - Dips far apart are bands of their own, also when they come from the same group: `from`–`to` is shaded, and would otherwise cover half the chart. `peaks` is for pairs close together (NH₂, an aldehyde's C–H, imides).
 - Bonds without a band are told by `irMissing`: say so rather than guess a number. A new kind of bond is a line in `find`, and a test.
 - The chart is linear on each side of 2000 cm⁻¹, with 40 % of the width above it. A press goes to the nearest dip (`zones`), since many are a few pixels wide on a phone. The chart itself takes no keyboard focus: the rows in the panel and the arrows on the card do.
-- It is drawn at the width it is shown in, so that letters keep their size: `resized` draws the card's again.
-- The card is that of functional groups (`state.groups`, with `ir: true`) and keeps the band's key, not the band.
+- It is drawn at the width it is shown in, so that letters keep their size. `redrawIr` draws only the charts again when the window changes, or the focus would be lost.
+- The card is that of functional groups (`state.groups`, with `ir: true`) and keeps the band's key, not the band. Rows and dips carry the key too, never their number in the list: the list can change under an open panel.
 
 ## 3D printing (STL)
 

@@ -32,7 +32,7 @@ await test('infrared: the bands a student looks for', () => {
     Acetonitrile: { 'C≡N stretch': [2250] }, Aniline: { 'N–H stretch': [3355], 'C–N stretch': [1280] },
     Vanillin: { 'C=O stretch': [1695], 'C–H stretch': [2960, 2720], 'C–O stretch': [1245, 1230, 1040] },
     Aspirin: { 'C=O stretch': [1765, 1690], 'O–H stretch': [3000], 'C=C stretch': [1600, 1495], '=C–H bend': [750] },
-    'Penicillin G': { 'C=O stretch': [1765, 1710, 1655] }, Caffeine: { 'C=O stretch': [1705] }, 'L-Cysteine': { 'S–H stretch': [2560] },
+    'Penicillin G': { 'C=O stretch': [1765, 1710, 1655] }, Caffeine: { 'C=O stretch': [1700] }, 'L-Cysteine': { 'S–H stretch': [2560] },
     'Carbon dioxide': { 'O=C=O stretch': [2349], 'O=C=O bend': [667] }, Water: { 'O–H stretch': [3400], 'H–O–H bend': [1640] },
   })) for (const [kind, want] of Object.entries(bands)) equal(at(example(name), kind), want, `${name}, ${kind}`);
 });
@@ -52,7 +52,7 @@ await test('infrared: other groups, and what moves a C=O', () => {
     ['bromobenzene', 'C C C C C C Br', '0=1 1-2 2=3 3-4 4=5 5-0 0-6', 'C–Br stretch', [1070]],
     ['methyl isocyanate', 'C N C O', '0-1 1=2 2=3', 'N=C=O stretch', [2270]],
     ['its C=O is not told twice', 'C N C O', '0-1 1=2 2=3', 'C=O stretch', []],
-    ['methyl azide', 'C N N+ N-', '0-1 1=2 2=3', 'N=N=N stretch', [2110]],
+    ['methyl azide', 'C N N+ N-', '0-1 1=2 2=3', 'N=N=N stretch', [2110, 1270]],
     ['anisole, on both sides of its O', 'C C C C C C O C', '0=1 1-2 2=3 3-4 4=5 5-0 0-6 6-7', 'C–O stretch', [1245, 1040]],
   ]) equal(at(make(a, b), kind), want, what);
   const both = irBands(make('C C C C C C O C', '0=1 1-2 2=3 3-4 4=5 5-0 0-6 6-7')).filter((b) => b.name === 'C–O stretch');
@@ -67,6 +67,8 @@ await test('infrared: what shifts no charge gives no band', () => {
   const n2 = make('N N', '0#1');
   equal(irBands(n2).length, 0);
   ok(/straight through/.test(irNone(n2, [])) && /Without a bond/.test(irNone(make('Na+'), [])), 'and the reason is told');
+  equal(irBands(make('O O+ O-', '0=1 1-2')).map((b) => b.at), [1042, 701], 'ozone');
+  ok(/nothing on the bonds/.test(irNone(make('S S S', '0-1 1-2 2-0'), [])), 'equal atoms in a ring are not told as N₂ is');
   const sf6 = example('Sulfur hexafluoride');
   equal([irBands(sf6).length, irMissing(sf6, [])], [0, ['S–F']]);
   ok(/nothing on the bonds/.test(irNone(sf6, [])));
@@ -74,7 +76,7 @@ await test('infrared: what shifts no charge gives no band', () => {
 
 await test('infrared: the H on a double bond and round a ring', () => {
   const ring = (...on) => make(`C C C C C C${' C'.repeat(on.length)}`, `0=1 1-2 2=3 3-4 4=5 5-0${on.map((k, n) => ` ${k}-${6 + n}`).join('')}`);
-  equal([[], [0], [0, 1], [0, 2], [0, 3], [0, 2, 4]].map((on) => at(ring(...on), '=C–H bend')), [[674], [750], [750], [780], [825], [870]]);
+  equal([[], [0], [0, 1], [0, 2], [0, 3], [0, 2, 4]].map((on) => at(ring(...on), '=C–H bend')), [[674], [750], [750], [870, 780], [825], [870]]);
   equal(['Ethene', '(Z)-2-Butene', '(E)-2-Butene', '(R)-Limonene'].map((n) => at(example(n), '=C–H bend')), [[949], [700], [965], [890, 815]]);
 });
 
@@ -90,9 +92,43 @@ await test('infrared: the pure compound and a dilute solution', () => {
   equal([before, bonded()], [1, 0]);
 });
 
+await test('infrared: what the review found', () => {
+  const all = (a, b, more) => irBands(make(a, b), more).map((x) => [x.at, x.of]);
+  const has = (a, b, name) => at(make(a, b), name);
+  // the same bonds turned from Z to E
+  const m = example('(Z)-2-Butene'), db = m.bonds.find((b) => b.order === 2), before = at(m, '=C–H bend'), other = example('(E)-2-Butene');
+  const far = new Set([db.b]); for (const x of far) for (const b of x.bonds) for (const y of [b.a, b.b]) if (y !== db.a) far.add(y);
+  const u = db.b.p.map((x, k) => x - db.a.p[k]), len = Math.hypot(...u), n = u.map((x) => x / len);
+  for (const a of far) { const v = a.p.map((x, k) => x - db.a.p[k]), along = v.reduce((s, x, k) => s + x * n[k], 0); a.p = v.map((x, k) => db.a.p[k] + 2 * along * n[k] - x); }      // half a turn
+  equal([before, at(m, '=C–H bend'), at(m, 'C=C stretch')], [[700], at(other, '=C–H bend'), []], 'butene');
+  equal([all('N N+ O-', '0#1 1-2'), all('N- N+ O', '0=1 1=2')], [[[2224, 'nitrous oxide'], [1285, 'nitrous oxide']], [[2224, 'nitrous oxide'], [1285, 'nitrous oxide']]], 'N₂O, drawn either way');
+  equal(symbols(irBands(make('N N+ O-', '0#1 1-2'))[1]), 'N O');
+  equal(all('C N C N C N', '0=1 1-2 2=3 3-4 4=5 5-0').filter(([, of]) => /ring/.test(of)).length, 3, 'triazine: its C–H and two of the ring');
+  equal([has('C N C N C N', '0=1 1-2 2=3 3-4 4=5 5-0', 'C=C stretch'), has('C N C N C N', '0=1 1-2 2=3 3-4 4=5 5-0', 'C=N stretch')], [[], [1555, 1410]]);
+  const azide = irBands(make('C N N+ N-', '0-1 1=2 2=3')).filter((b) => b.name === 'N=N=N stretch');
+  equal([azide.map((b) => b.at), azide[0].note], [[2110, 1270], '']);
+  equal([all('O- C N', '0-1 1#2'), all('O C N-', '0=1 1=2'), all('S- C N', '0-1 1#2')].map((x) => x[0][0]), [2165, 2165, 2055], 'cyanate and thiocyanate');
+  equal(irBands(make('P O O- O- O', '0=1 0-2 0-3 0-4')).filter((b) => b.name[0] === 'P').map((b) => [b.at, b.count]), [[1080, 1], [985, 1], [870, 1]], 'hydrogen phosphate');
+  equal(has('C O O- O', '0=1 0-2 0-3', 'C–O stretch'), [1005], 'hydrogen carbonate');
+  equal([has('C O N+ O O-', '0-1 1-2 2=3 2-4', 'C–O stretch'), has('C O S O O O C', '0-1 1-2 2=3 2=4 2-5 5-6', 'C–O stretch')], [[], []], 'no alcohol without an O–H');
+  equal(at(make('C C C C C C C O F', '0=1 1-2 2=3 3-4 4=5 5-0 0-6 6=7 6-8'), 'C=O stretch'), [1810], 'benzoyl fluoride');
+  const amide = irBands(make('C C O N C', '0-1 1=2 1-3 3-4')).find((b) => b.at === 1540);
+  equal([symbols(amide), amide.bonds.length], ['C H N', 2], 'amide II is the C–N too');
+  const xylene = irBands(make('C C C C C C C C', '0=1 1-2 2=3 3-4 4=5 5-0 0-6 2-7')).filter((b) => b.name === '=C–H bend');
+  equal(xylene.map((b) => symbols(b)), ['C H', 'C C C H H H'], 'm-xylene');
+  // a hydrogen bond somewhere else on the table does not count
+  const two = example('Acetamide'), water = example('Water dimer'), map = new Map();
+  for (const a of water.atoms) map.set(a, two.addAtom(a.el, [a.p[0] + 30, a.p[1], a.p[2]]));
+  for (const b of water.bonds) two.addBond(map.get(b.a), map.get(b.b), b.order);
+  equal(at(two, 'C=O stretch', { dilute: true }), [1690]);
+  for (const [a, b] of [['C C C C C C C O F', '0=1 1-2 2=3 3-4 4=5 5-0 0-6 6=7 6-8'], ['C C O F', '0-1 1=2 1-3'], ['C C O Cl', '0-1 1=2 1-3'], ['C C C C C O O', '0-1 1-2 2-3 3-4 4-5 5-0 0=6'], ['C C S', '0-1 1-2'], ['C C N C', '0-1 1=2 2-3'], ['C C C', '0=1 1=2'], ['C C N+ O O-', '0-1 1-2 2=3 2-4'], ['N+ C C O O-', '0-1 1-2 2=3 2-4'],
+    ['C O P O O O', '0-1 1-2 2=3 2-4 2-5'], ['Na+ Cl-', ''], ['C S C N', '0-1 1-2 2#3'], ['O O', '0-1'], ['C O O', '0-1 1-2']])
+    for (const x of irBands(make(a, b))) ok(x.peaks.every((p) => p <= x.from && p >= x.to) && x.bonds.length, `${a}: ${x.key}`);
+});
+
 await test('infrared: the atoms and bonds of each band', () => {
   const aspirin = example('Aspirin');
-  equal([1765, 1690, 1600, 3000, 750].map((n) => [symbols(find(aspirin, n)), find(aspirin, n).bonds.length]), [['C O', 1], ['C O', 1], ['C C C C C C', 6], ['H O', 1], ['C C C C C C H H H H', 4]]);
+  equal([1765, 1690, 1600, 3000, 750].map((n) => [symbols(find(aspirin, n)), find(aspirin, n).bonds.length]), [['C O', 1], ['C O', 1], ['C C C C C C', 6], ['H O', 1], ['C C C C H H H H', 4]]);
   ok(find(aspirin, 1765).atoms[0] !== find(aspirin, 1690).atoms[0], 'the ester and the acid are apart');
   equal([symbols(find(example('Acetonitrile'), 2250)), find(example('Acetone'), 2960).count, symbols(find(example('Ethanol'), 1050))], ['C N', 2, 'C O']);
   for (const e of examples) {
@@ -143,5 +179,8 @@ await test('infrared: the drawing', () => {
   }
   const { x } = layIr([], { width: 500, height: 100 });
   ok(x(4000) < x(3000) && x(3000) < x(2000) && x(2000) < x(400), 'high wavenumbers to the left');
+  const long = irSvg(irBands(example('Acetone')), { title: 'x'.repeat(200), missing: ['S–F', 'C–N'] }), top = [...read(long).querySelectorAll('text')].find((t) => t.getAttribute('font-size') === '17').textContent;
+  ok(top.length < 130 && /…: estimated infrared spectrum$/.test(top), 'a long name is cut, not what the chart is');
+  ok(/not in the chart: S–F, C–N\./.test(long), 'what the table does not have is told');
   ok(/a &lt;b&gt;/.test(irSvg([], { title: 'a <b>' })));
 });

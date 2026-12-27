@@ -405,7 +405,7 @@ function refresh() {
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', on);
   }
-  for (const b of document.querySelectorAll('#ir [data-key]')) {
+  for (const b of document.querySelectorAll('#ir button[data-key]')) {
     const on = litBand()?.key === b.dataset.key;
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', on);
@@ -614,17 +614,35 @@ function seeElement() {
 
 // ---- the infrared spectrum
 
-let dilute = false;                                   // the spectrum of a dilute solution, not of the pure compound: chosen in the panel
-const bands = () => irBands(state.mol, { dilute });
+let wantDilute = false;                               // the spectrum of a dilute solution, not of the pure compound: chosen in the panel
+const keysOf = (more) => irBands(state.mol, more).map((b) => b.key).join();
+/** Whether there is a choice: a molecule without O–H and N–H has one spectrum, and is not called dilute. */
+const sampleMatters = () => keysOf({ dilute: false }) !== keysOf({ dilute: true });
+const isDilute = () => wantDilute && sampleMatters();
+const bands = () => irBands(state.mol, { dilute: isDilute() });
 const litBand = () => (openGroups()?.ir && bands().find((b) => b.key === state.groups.on)) || null;
 const lowScreen = matchMedia('(max-height: 500px) and (min-width: 560px)');      // where the card stands beside the molecule (style.css)
 const peaksText = (b) => b.peaks.slice().sort((p, q) => q - p).join(' and ');
 
+/** The chart, drawn for the width it has on the card or in the panel, so that its letters keep their size. */
+function irChart(place) {
+  const low = lowScreen.matches, w = innerWidth, card = place === 'card';
+  const width = !card ? Math.min(620, w) - 36 : low ? Math.min(350, w * 0.46) - 24 : Math.min(560, w - 16) - 28;
+  return irSvg(bands(), { page: true, width, height: !card ? 190 : low ? 104 : 132, on: litBand()?.key, title: state.name || formulaText(state.mol), dilute: isDilute() });
+}
+
+/** The window has another size: only the charts are drawn again, so that the focus stays where it is. */
+function redrawIr() {
+  const inCard = openGroups()?.ir && $('#card .ir'), inPanel = !$('#sheet').hidden && $('#ir .ir');
+  if (inCard) { inCard.innerHTML = irChart('card'); shownCard = cardHtml(); }
+  if (inPanel && panelAt === state.at) inPanel.innerHTML = irChart('panel');
+}
+let panelAt = -1;                                     // the step of the history that the open panel is about
+
 function bandCard() {
-  const list = bands(), lit = litBand(), at = lit ? list.indexOf(lit) : -1, low = lowScreen.matches, w = innerWidth;
-  const width = low ? Math.min(350, w * 0.46) - 24 : Math.min(560, w - 16) - 28;
-  return `<div class="head"><h3>Infrared spectrum${dilute ? ' <small>dilute</small>' : ''}</h3><span class="step"><button data-act="band-back" aria-label="The band before">‹</button><output>${lit ? `${at + 1} of ${list.length}` : plural(list.length, 'band')}</output><button data-act="band-next" aria-label="The next band">›</button></span><button class="icon" data-act="groups-close" aria-label="Close" title="Close">${icon('close')}</button></div>
-    <div class="ir">${irSvg(list, { page: true, width, height: low ? 104 : 132, on: lit?.key, title: state.name, dilute })}</div>
+  const list = bands(), lit = litBand(), at = lit ? list.indexOf(lit) : -1;
+  return `<div class="head"><h3>Infrared spectrum${isDilute() ? ' <small>dilute</small>' : ''}</h3><span class="step"><button data-act="band-back" aria-label="The band before">‹</button><output>${lit ? `${at + 1} of ${list.length}` : plural(list.length, 'band')}</output><button data-act="band-next" aria-label="The next band">›</button></span><button class="icon" data-act="groups-close" aria-label="Close" title="Close">${icon('close')}</button></div>
+    <div class="ir">${irChart('card')}</div>
     <p>${lit ? `<b>${peaksText(lit)} cm⁻¹: ${lit.name}</b>, ${lit.of}${lit.count > 1 ? ` <span>×${lit.count}</span>` : ''}. ${strengthText(lit)[0].toUpperCase()}${strengthText(lit).slice(1)}, usually at ${lit.from}–${lit.to}.` : 'Tap a dip to see which bonds take up the light'}</p>
     ${lit?.note ? `<p>${lit.note}</p>` : ''}`;
 }
@@ -648,13 +666,12 @@ function stepBand(by) {
 
 /** The part of the panel about the molecule that holds its spectrum. */
 function irPart(mol) {
-  const list = bands(), none = irNone(mol, list), missing = irMissing(mol, list), other = irBands(mol, { dilute: !dilute });
-  const differs = list.map((b) => b.key).join() !== other.map((b) => b.key).join();
+  const list = bands(), none = irNone(mol, list), missing = irMissing(mol, list), differs = sampleMatters();
   if (none) return `<p class="note">${none}</p>`;
-  return `${differs ? seg('sample', [['pure', 'Pure compound'], ['dilute', 'Dilute solution']], dilute ? 'dilute' : 'pure') : ''}
-    <div class="ir">${irSvg(list, { page: true, width: Math.min(620, innerWidth) - 36, height: 190, on: litBand()?.key, title: state.name || formulaText(mol), dilute })}</div>
+  return `${differs ? seg('sample', [['pure', 'Pure compound'], ['dilute', 'Dilute solution']], isDilute() ? 'dilute' : 'pure') : ''}
+    <div class="ir">${irChart('panel')}</div>
     <p class="note">Tap a dip or a row to see its bonds in 3D.</p>
-    <div class="bands">${list.map((b, k) => `<button data-act="band" data-band="${k}" data-key="${esc(b.key)}" aria-pressed="${litBand()?.key === b.key}"${litBand()?.key === b.key ? ' class="on"' : ''}><b>${b.at}</b><span>${b.name}<small>${b.of}${b.count > 1 ? ` ×${b.count}` : ''} · ${strengthText(b)}</small></span></button>`).join('')}</div>
+    <div class="bands">${list.map((b) => `<button data-act="band" data-key="${esc(b.key)}" aria-pressed="${litBand()?.key === b.key}"${litBand()?.key === b.key ? ' class="on"' : ''}><b>${b.at}</b><span>${b.name}<small>${b.of}${b.count > 1 ? ` ×${b.count}` : ''} · ${strengthText(b)}</small></span></button>`).join('')}</div>
     <div class="row"><button class="btn" data-act="ir-svg">${icon('down')}Save IR SVG</button></div>
     <p class="note">Estimated: each kind of bond is put where it usually absorbs, in cm⁻¹. A measured spectrum has more bands, most of them below 1500 cm⁻¹${missing.length ? `. Not in the table, and so not shown here: ${missing.join(', ')}` : ''}.${differs ? ' In a pure compound O–H and N–H groups are hydrogen-bonded to their neighbours; in a dilute solution most are free.' : ''}</p>`;
 }
@@ -1054,7 +1071,7 @@ $('#card').addEventListener('click', (e) => {
   } else if (what === 'group') showGroups(b.dataset.group);
   else if (what === 'element') showElement(b.dataset.element);
   else if (what === 'element-next' || what === 'element-back') stepElement(what === 'element-next' ? 1 : -1);
-  else if (what === 'band') showBand(bands()[b.dataset.band].key);
+  else if (what === 'band') showBand(b.dataset.key);
   else if (what === 'band-next' || what === 'band-back') stepBand(what === 'band-next' ? 1 : -1);
   else if (what === 'groups-close') closeGroups();
   else if (what === 'newman') lookAlong(state.twist);
@@ -1193,7 +1210,7 @@ function saveNewman() {
 }
 
 function saveIr() {
-  download(fileName() + ' IR.svg', irSvg(bands(), { title: state.name || formulaText(state.mol), dilute }), 'image/svg+xml');
+  download(fileName() + ' IR.svg', irSvg(bands(), { title: state.name || formulaText(state.mol), dilute: isDilute(), missing: irMissing(state.mol, bands()) }), 'image/svg+xml');
 }
 
 const STYLES = [['ball', 'Ball and stick'], ['fill', 'Space-filling'], ['stick', 'Sticks']];
@@ -1717,16 +1734,17 @@ const sheets = {
       <div class="bar">${share.map(([, [v, c]]) => `<i style="width:${Math.max(0, v) / sum * 100}%;background:${c}"></i>`).join('')}</div>
       <div class="legend">${share.map(([k, [v, c]]) => `<span><i style="background:${c}"></i>${k} ${(v * KJ).toFixed(1)}</span>`).join('')}</div>
       <p class="note">From Vesper's own small force field (springs for bonds and angles, a term for each rotation, contacts between atoms; no charges). Good for comparing shapes of the same molecule, such as conformers. Not a quantum calculation.</p>`;
+    panelAt = at;
     openSheet(state.name || 'This molecule', html, async (act, b) => {
       if (['mirror', 'group', 'element', 'svg', 'band', 'ir-svg', 'sample'].includes(act) && at !== state.at) return sheets.about();        // Ctrl+Z has brought up another one behind the panel
       if (act === 'mirror') { closeSheet(); mirror(); }
       if (act === 'svg') saveFormula();
       if (act === 'group') { closeSheet(); showGroups(b.dataset.group); }
       if (act === 'element') { closeSheet(); showElement(b.dataset.element); }
-      if (act === 'band') { closeSheet(); showBand(bands()[b.dataset.band].key); }
+      if (act === 'band') { closeSheet(); showBand(b.dataset.key); }
       if (act === 'ir-svg') saveIr();
       if (act === 'sample') {
-        dilute = b.dataset.value === 'dilute';
+        wantDilute = b.dataset.value === 'dilute';
         $('#ir').innerHTML = irPart(mol);
         $(`#ir [data-value=${b.dataset.value}]`).focus({ preventScroll: true });
         refresh(); redraw();                          // the card behind the panel may show the spectrum too
@@ -1982,7 +2000,7 @@ function resized() {
   const k = fitDistance() / before;
   camera.dist *= k;
   if (state.fly) { state.fly.from.dist *= k; state.fly.to.dist *= k; }
-  if (openGroups()?.ir) showCard();                   // the chart is drawn for the width it has
+  redrawIr();
 }
 window.addEventListener('resize', resized);
 darkDevice.addEventListener('change', () => { applyTheme(); redraw(); });

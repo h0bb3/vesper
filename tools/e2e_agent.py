@@ -191,6 +191,9 @@ def main():
         use('load_molecule', name='Ethanol')
         got = [use('export_molecule', format='ir'), use('export_molecule', format='ir', dilute=True)]
         check('ethanol has a broad O–H, and a sharp one in a dilute solution', ['3340  O–H stretch, alcohol (strong, broad)' in got[0], '3620  O–H stretch, alcohol, free (medium, sharp)' in got[1]], [True, True])
+        use('load_molecule', name='Sulfur hexafluoride')
+        check('without a band there is no chart, but the reason', [use('export_molecule', format='ir'), use('get_molecule')['infrared']], lambda v: 'nothing on the bonds' in v[0] and v[1] == {'bands': [], 'bonds_not_in_the_table': ['S–F']})
+        use('load_molecule', name='Ethanol')
         got = use('get_molecule')['infrared']['bands'][0]
         check('told with its range and its atoms', [got['range'], got['is'], got['strength'], got['shape'], len(got['atoms'])], [[3550, 3200], 'O–H stretch, alcohol', 'strong', 'broad', 2])
         use('load_molecule', name='Benzene')
