@@ -693,12 +693,12 @@ function irPart(mol) {
 let ph = 7.4, phForms = false;                        // the pH chosen in the panel or on the card, and whether the chart shows the forms or the net charge
 const PH = [[2, 'Acidic'], [7.4, 'Physiological'], [12, 'Basic']];
 const litSite = () => (openGroups()?.acid && acidSites(state.mol).find((s) => s.at === state.groups.on)) || null;
-const phText = () => String(+ph.toFixed(1));
+const phText = () => String(+ph.toFixed(2));
 
 function acidChart(place) {
   const low = lowScreen.matches, w = innerWidth, card = place === 'card';
   const width = !card ? Math.min(620, w) - 36 : low ? Math.min(350, w * 0.46) - 24 : Math.min(560, w - 16) - 28;
-  return acidSvg(state.mol, { ph, width, height: !card ? 170 : low ? 84 : 120, on: litSite()?.key, forms: phForms, title: state.name || formulaText(state.mol) });
+  return acidSvg(state.mol, { ph, width, height: !card ? 170 : low ? 76 : 120, on: litSite()?.key, forms: phForms, title: state.name || formulaText(state.mol) });
 }
 
 const phSlider = () => `<input type="range" class="ph-slide" min="${LOW}" max="${HIGH}" step="0.1" value="${ph}" aria-label="pH" aria-valuetext="pH ${phText()}">`;
@@ -712,7 +712,7 @@ function acidCard() {
     <div class="row sites" data-part>${acidSites(state.mol).map((s) => `<button class="chip${s === lit ? ' on' : ''}" data-act="site" data-site="${s.key}" aria-pressed="${s === lit}">${s.name} <small>${pkaText(s)}</small></button>`).join('')}</div>
     <div class="ir"><div data-part>${acidChart('card')}</div>${phSlider()}</div>
     <p data-part>${phWords()}${lit ? `<br><b>${lit.name}</b>, pK<sub>a</sub> about ${pkaText(lit)}: ${shareText(lit, ph)}` : ''}</p>
-    <div class="row">${phButtons(false)}${phApply()}</div>`;
+    <div class="row ph-row">${phButtons(false)}${phApply()}</div>`;
 }
 
 /** The part of the panel about the molecule that is about acids and bases. */
@@ -740,8 +740,13 @@ function renewAcid() {
   for (const s of document.querySelectorAll('.ph-slide')) { if (+s.value !== ph) s.value = ph; s.setAttribute('aria-valuetext', `pH ${phText()}`); }
 }
 
+/** Chooses a pH, to two decimals: an agent may ask for one between the steps of the slider. */
 function setPh(value) {
-  ph = Math.max(LOW, Math.min(HIGH, Math.round(value * 10) / 10));
+  ph = Math.max(LOW, Math.min(HIGH, Math.round(value * 100) / 100));
+  if (!$('#sheet').hidden && $('#acid') && panelAt !== state.at) {      // Ctrl+Z has brought up another one behind the panel
+    sheets.about();
+    $('#acid .ph-slide')?.focus();
+  }
   renewAcid();
   return ph;
 }
@@ -749,7 +754,7 @@ function setPh(value) {
 /** What the panel and the card have in common. True when it was one of these. */
 function acidAct(what, b, e) {
   if (what === 'ph-set') setPh(+b.dataset.value);
-  else if (what === 'ph-at') { const r = b.getBoundingClientRect(); setPh(LOW + (e.clientX - r.left) / r.width * (HIGH - LOW)); }
+  else if (what === 'ph-at') { const r = b.getBoundingClientRect(); setPh(Math.round((LOW + (e.clientX - r.left) / r.width * (HIGH - LOW)) * 10) / 10); }
   else return false;
   return true;
 }

@@ -84,7 +84,7 @@
     "description": "Gives every acid and base in the molecule on the table the form it mostly has in water at a pH: carboxylic acids lose H⁺ above their pKa, amines take one up below theirs, and glycine becomes a zwitterion at 7.4. Hydrogens and formal charges follow, the shape settles, and it is one step to undo. The user sees the curve of net charge against pH. Returns the pH, how many H⁺ moved (protons_moved, 0 when the molecule had that form already), the form in words and the molecule as get_molecule does, with new indices. pKa values are estimated from a table of typical ones and can be off by one or more. To look without changing anything, read acid_base in get_molecule.",
     "inputSchema": {
       "type": "object",
-      "properties": { "ph": { "type": "number", "minimum": 0, "maximum": 14, "description": "7.4 is that of blood, 2 roughly that of the stomach" } },
+      "properties": { "ph": { "type": "number", "minimum": 0, "maximum": 14, "description": "To two decimals. 7.4 is that of blood, 2 roughly that of the stomach" } },
       "required": ["ph"]
     }
   },

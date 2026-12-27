@@ -4,6 +4,7 @@ import { neighbours, other, hydrogens, heavyNeighbours } from './molecule.js';
 import { perceive } from './chem.js';
 import { moveProton } from './builder.js';
 import { n1, esc } from './skeletal.js';
+import * as V from './vec.js';
 
 export const LOW = 0, HIGH = 14;
 
@@ -18,12 +19,12 @@ const withH = (atoms) => atoms.flatMap((a) => [a, ...hydrogens(a)]);
 const sum = (list) => list.reduce((s, x) => s + x, 0);
 
 /** How many bonds lie between two atoms, over atoms that are not hydrogen; Infinity when more than `most`. */
-function apart(a, b, most) {
+function apart(a, b, most, over = () => true) {
   let edge = [a];
   const seen = new Set(edge);
   for (let n = 0; n <= most; n++) {
     if (edge.includes(b)) return n;
-    edge = edge.flatMap((x) => heavyNeighbours(x).filter((y) => !seen.has(y) && seen.add(y)));
+    edge = edge.flatMap((x) => heavyNeighbours(x).filter((y) => !seen.has(y) && over(y) && seen.add(y)));
   }
   return Infinity;
 }
@@ -39,8 +40,8 @@ export function acidSites(mol) {
 
 function find(mol, d) {
   const out = [], aromatic = (a) => d.atom[a.i].aromatic, ringsOf = (a) => d.atom[a.i].rings.map((r) => d.rings[r]).filter((r) => r.aromatic);
-  const add = (name, at, donors, pkas, atoms, form) => {
-    const all = new Set(atoms), lost = donors.filter((x) => (at.el === 7 && name !== 'Imide' ? !x.q : x.q < 0)).length;
+  const add = (name, at, donors, pkas, atoms, form, base = false) => {      // base: neutral when its H⁺ are gone
+    const all = new Set(atoms), lost = donors.filter((x) => (base ? !x.q : x.q < 0)).length;
     const site = { name, at, donors, pkas, lost, full: lost + sum(atoms.map((a) => a.q)), atoms, bonds: mol.bonds.filter((b) => all.has(b.a) && all.has(b.b)), form };
     out.push(site);
     return site;
@@ -57,22 +58,30 @@ function find(mol, d) {
     const aryl = cs.filter(aromatic), h = 4 - cs.length, form = cs.length ? pair(h > 1 ? `–NH${h > 2 ? '₃' : '₂'}⁺` : '–NH⁺', h > 2 ? '–NH₂' : h > 1 ? '–NH–' : '–N') : pair('NH₄⁺', 'NH₃');
     if (aryl.length > 2 || aryl.some((c) => ringsOf(c).some((r) => !r.atoms.every(carbon)))) continue;      // in aminopyridines and adenine the ring takes the H⁺
     if (aryl.length) {
-      const pull = 3.6 * across(aryl[0], nitro) + 2.2 * Math.min(1, across(aryl[0], (x) => acyl(x) || (x.el === 16 && oxos(x).length > 1)));
-      add('Aromatic amine', n, [n], [aryl.length > 1 ? 0.8 : 4.6 - pull], withH([n]), form);
+      const pull = 3.6 * across(aryl[0], nitro) + 2.2 * Math.min(1, across(aryl[0], (x) => (carbon(x) && !aromatic(x) && oxos(x).length) || (x.el === 16 && oxos(x).length > 1)));
+      add('Aromatic amine', n, [n], [aryl.length > 1 ? 0.8 : 4.6 - pull], withH([n]), form, true);
       continue;
     }
-    let pka = cs.length ? [10.6, 11, 10.2][cs.length - 1] : 9.2;
+    let pka = !cs.length ? 9.2 : cs.length < 3 ? [10.6, 11][cs.length - 1] : cs.some((c) => heavyNeighbours(c).length === 1) ? 9.8 : 10.4;
     const alpha = cs.flatMap((c) => heavyNeighbours(c).filter((x) => x !== n).map((x) => [c, x]));
     if (alpha.some(([, x]) => carbon(x) && acids(x).length && oxos(x).length)) pka = 9.6;       // an amino acid
     else if (alpha.some(([, x]) => carbon(x) && oxos(x).length)) pka = 7.8;                      // its amide or ester
     else {
       if (alpha.some(([, x]) => aromatic(x))) pka -= 1.3;
       for (const [, x] of alpha) for (const o of near(x, 8)) if (o.bonds.every((b) => b.order === 1)) pka -= acidic(o) ? 0.9 : 1.8;
+      // an N that shares its pair pulls a little, as in ciprofloxacin
+      pka -= 1.1 * alpha.flatMap(([, x]) => (carbon(x) ? near(x, 7).filter((y) => y !== n && heavyNeighbours(y).some((z) => aromatic(z) || oxos(z).length)) : [])).length;
+      pka -= 0.8 * alpha.flatMap(([c, x]) => (carbon(x) && !aromatic(x) ? near(x, 6).filter((y) => y !== c && (aromatic(y) || y.bonds.some((b) => b.order === 2 && carbon(other(b, y))))) : [])).length;      // phenethylamines, morphine
     }
-    amines.push(add(cs.length ? 'Amine' : 'Ammonia', n, [n], [pka], withH([n]), form));
+    amines.push(add(cs.length ? 'Amine' : 'Ammonia', n, [n], [pka], withH([n]), form, true));
   }
-  // two amines close together: the second H⁺ is pushed away by the first
-  for (const group of clusters(amines, (s) => s.at, 3)) if (group.length > 1) group.sort((p, q) => q.pkas[0] - p.pkas[0] || p.at.i - q.at.i).forEach((s, k) => { s.pkas[0] -= k ? 3.6 * k : 0.7; });
+  // amines close together: an H⁺ is pushed away by those that sit next to it already, most in a small ring. The outer ones take theirs first
+  const pushes = (s, t) => (apart(s.at, t.at, 3) > 3 ? 0 : d.rings.some((r) => r.atoms.length < 8 && r.atoms.includes(s.at) && r.atoms.includes(t.at)) ? 5.6 : 3.6);
+  const close = new Map(amines.map((s) => [s, amines.filter((t) => t !== s && pushes(s, t)).length])), have = [];
+  for (const s of amines.filter((x) => close.get(x)).sort((p, q) => close.get(p) - close.get(q) || q.pkas[0] - p.pkas[0] || p.at.i - q.at.i)) {
+    s.pkas[0] -= sum(have.map((t) => pushes(s, t))) || 0.7;
+    have.push(s);
+  }
 
   const fromAmine = (a, most) => Math.min(Infinity, ...amines.map((s) => apart(a, s.at, most)));
 
@@ -88,41 +97,58 @@ function find(mol, d) {
     const halogens = beside.filter((x) => [9, 17, 35, 53].includes(x.el)).length;
     if (!carbon(rest)) pka = 3.8;
     else if (n <= 4) { pka = [2.3, 3.7, 4.1][n - 2] ?? 4.1; own = true; }
-    else if (beside.some((x) => x.el === 7 && x.q === 1)) { pka = 2; own = true; }               // betaine
+    else if (beside.some((x) => x.el === 7 && x.bonds.length === 4 && !hydrogens(x).length)) { pka = 2; own = true; }               // betaine
+    else if (ringsOf(rest).some((r) => r.atoms.length === 6 && r.atoms.some(imine))) pka = beside.some(imine) ? 1 : 2.1;      // pyridine acids
     else if (aromatic(rest)) {
       const ortho = beside.flatMap((x) => heavyNeighbours(x).filter((y) => y !== rest && !aromatic(y)));
-      pka = ortho.some((x) => x.el === 8 && acidic(x)) ? 3 : ortho.some((x) => x.el === 8) ? 3.5 : 4.2 - 0.8 * Math.min(2, across(rest, nitro));
+      pka = beside.some((x) => oxos(x).length) ? 6.1 : ortho.some((x) => x.el === 8 && acidic(x)) ? 3 : ortho.some((x) => x.el === 8) ? 3.5 : 4.2 - 0.8 * Math.min(2, across(rest, nitro));
     } else if (oxos(rest).length) pka = 2.5;
     else if (halogens) pka = [2.8, 1.4, 0.6][halogens - 1];
-    else if (beside.some((x) => x.el === 7 && x.bonds.length > 2)) pka = 3.4;                      // in a peptide or penicillin
+    else if (beside.some((x) => x.el === 7)) pka = 3.4;                      // in a peptide or penicillin
     else if (beside.some((x) => x.el === 8)) pka = 3.8;
     const site = add('Carboxylic acid', c, os, [pka], atoms, pair('–COOH', '–COO⁻'));
     if (!own) carboxyls.push(site);
   }
   // several close together, as in citric acid: the first goes more easily, the last less
-  for (const group of clusters(carboxyls, (s) => s.at, 3)) group.sort((p, q) => p.pkas[0] - q.pkas[0] || p.at.i - q.at.i).forEach((s, k) => { s.pkas[0] += 1.4 * k - 0.7 * (group.length - 1); });
+  for (const group of clusters(carboxyls, (s) => s.at, 3)) group.sort((p, q) => p.pkas[0] - q.pkas[0] || p.at.i - q.at.i).forEach((s, k) => {
+    const side = group.length === 2 && facing(...group.map((x) => x.at));
+    if (side) s.pkas[0] = (side === 'Z' ? [1.9, 6.2] : [3, 4.4])[k];                             // maleic and fumaric acid
+    else s.pkas[0] += 1.4 * k - 0.7 * (group.length - 1);
+  });
 
   // ---- P and S
+  const phosphates = [];
   for (const a of mol.atoms) {
     if (a.q || a.bonds.length !== 4) continue;
     const os = acids(a), ends = oxos(a), atoms = withH([a, ...near(a, 8)]);
     if (a.el === 15 && ends.length === 1 && os.length) {
       const free = os.length === 3, ester = near(a, 8).length === 4;
-      add(ester ? 'Phosphate' : 'Phosphonic acid', a, os, free ? [2.1, 7.2, 12.3] : os.length === 2 ? (ester ? [1.5, 6.5] : [2.4, 7.5]) : [1.5], atoms,
+      const s = add(ester ? 'Phosphate' : 'Phosphonic acid', a, os, free ? [2.1, 7.2, 12.3] : os.length === 2 ? (ester ? [1.5, 6.5] : [2.4, 7.5]) : [1.5], atoms,
         free ? pair('H₃PO₄', 'H₂PO₄⁻', 'HPO₄²⁻', 'PO₄³⁻') : os.length === 2 ? pair('–PO₃H₂', '–PO₃H⁻', '–PO₃²⁻') : pair('–PO₂H–', '–PO₂⁻–'));
+      if (os.length === 2 && ester) phosphates.push(s);
     } else if (a.el === 16 && ends.length === 2 && os.length) {
       if (os.length === 2) add('Sulfuric acid', a, os, [-3, 2], atoms, pair('H₂SO₄', 'HSO₄⁻', 'SO₄²⁻'));
       else add(near(a, 8).length === 4 ? 'Sulfate ester' : 'Sulfonic acid', a, os, [-2], atoms, pair('–SO₃H', '–SO₃⁻'));
     }
   }
 
+  // the two ends of a pyrophosphate or longer chain: the last H⁺ leaves a chain that has lost all others
+  for (const group of clusters(phosphates, (s) => s.at, 4, (x) => x.el === 15 || x.el === 8)) if (group.length > 1) group.sort((p, q) => p.at.i - q.at.i).forEach((s, k) => { s.pkas = [0.9 + 1.1 * k, 6.6 + 2.8 * k]; });
+  // hydrogen halides, which PubChem writes beside the free base in the salts of medicines
+  for (const x of mol.atoms) {
+    const pka = { 9: 3.2, 17: -6, 35: -8, 53: -9 }[x.el], sym = { 9: 'F', 17: 'Cl', 35: 'Br', 53: 'I' }[x.el];
+    if (pka && !heavyNeighbours(x).length && ((!x.q && x.bonds.length === 1) || (x.q === -1 && !x.bonds.length))) add(`Hydrogen ${{ F: 'fluoride', Cl: 'chloride', Br: 'bromide', I: 'iodide' }[sym]}`, x, [x], [pka], withH([x]), pair(`H${sym}`, `${sym}⁻`));
+  }
+
   // ---- OH, SH and the N–H between two C=O
-  const phenols = [];
+  const phenols = [], spoken = new Set();
+  urates();
   for (const a of mol.atoms) {
+    if (spoken.has(a)) continue;
     const c = heavyNeighbours(a)[0];
     if ((a.el === 8 || a.el === 16) && acidic(a) && carbon(c)) {
       if (a.el === 16) {
-        if (!c.bonds.some((b) => b.order > 1) || aromatic(c)) add('Thiol', a, [a], [aromatic(c) ? 6.6 : fromAmine(a, 3) <= 3 ? 8.3 : 10.5], withH([a]), pair('–SH', '–S⁻'));
+        if (!c.bonds.some((b) => b.order > 1) || aromatic(c)) add('Thiol', a, [a], [aromatic(c) ? 6.6 : mol.atoms.some((x) => x.el === 7 && apart(a, x, 3) <= 3) ? 8.3 : 10.5], withH([a]), pair('–SH', '–S⁻'));
       } else if (aromatic(c)) {
         if (!ringsOf(c).every((r) => r.atoms.every(carbon))) continue;
         const beside = neighbours(c).filter((x) => aromatic(x)).flatMap((x) => heavyNeighbours(x).filter((y) => y !== c && !aromatic(y)));
@@ -131,11 +157,17 @@ function find(mol, d) {
       } else {
         // the OH of a C=C that ends in a C=O: vitamin C
         const x = c.bonds.filter((b) => b.order === 2 && carbon(other(b, c))).map((b) => other(b, c))[0], end = x && neighbours(x).find((y) => y !== c && carbon(y) && oxos(y).length);
-        if (end) add('Enol', a, [a], [d.atom[end.i].inRing && near(end, 8).some((o) => d.atom[o.i].inRing) ? 4.1 : 8.5], withH([a]), pair('–OH', '–O⁻'));
+        if (!end) continue;
+        const lactone = d.atom[end.i].inRing && near(end, 8).some((o) => d.atom[o.i].inRing), twin = lactone && acids(x)[0];
+        if (twin) spoken.add(twin);                     // the two OH of vitamin C share the first charge, which may be drawn on either
+        add(twin ? 'Enediol' : 'Enol', a, twin ? [a, twin] : [a], twin ? [4.1, 11.6] : [lactone ? 4.1 : 8.5], withH(twin ? [a, c, x, twin] : [a]), twin ? pair('HO–C=C–OH', 'HO–C=C–O⁻', '⁻O–C=C–O⁻') : pair('–OH', '–O⁻'));
       }
     } else if (a.el === 7 && heavyNeighbours(a).length === 2 && neighbours(a).every((x) => x.el === 1 || (carbon(x) && oxos(x).length))
       && a.bonds.every((b) => b.order === 1) && ((a.q === 0 && hydrogens(a).length === 1) || (a.q === -1 && !hydrogens(a).length))) add('Imide', a, [a], [9.7], withH([a]), pair('–NH–', '–N⁻–'));
   }
+  // barbiturates: two N–H around one C=O
+  const imides = out.filter((s) => s.name === 'Imide');
+  for (const group of clusters(imides, (s) => s.at, 2)) if (group.length > 1) group.sort((p, q) => p.at.i - q.at.i).forEach((s, k) => { s.pkas[0] = k ? 12.7 : 8; });
   // OH groups side by side on a ring (catechols): one goes a little more easily, and then holds on to the H of the other
   for (const group of clusters(phenols, (s) => s.at, 3)) if (group.length > 1) group.sort((p, q) => p.pkas[0] - q.pkas[0] || p.at.i - q.at.i).forEach((s, k) => { s.pkas[0] = k ? 13 : s.pkas[0] - 0.7; });
 
@@ -150,19 +182,46 @@ function find(mol, d) {
     const [best] = can.sort(([a, p], [b, q]) => b.q - a.q || q - p || a.i - b.i);
     if (!best) continue;
     const [n, pka] = best, five = ringsOf(n).some((r) => r.atoms.length === 5);
-    add(five ? 'Imidazole-type N' : 'Pyridine-type N', n, [n], [pka - (fromAmine(n, 4) <= 4 ? (five ? 0.9 : 2) : 0)], withH([n]), pair('=NH⁺–', '=N–'));
+    add(five ? 'Imidazole-type N' : 'Pyridine-type N', n, [n], [pka - (five ? (fromAmine(n, 5) <= 5 ? 0.9 : 0) : fromAmine(n, 4) <= 4 ? 2 : 0)], withH([n]), pair('=NH⁺–', '=N–'), true);
   }
+  // in a biguanide such as metformin two of them share an N, and take up one H⁺ between them: at the end, or where it is already
+  const guanidine = (c) => carbon(c) && !aromatic(c) && c.bonds.length === 3 && near(c, 7).length === 3, holds = (c) => near(c, 7).some((n) => n.q);
+  const ends = (c) => near(c, 7).some((n) => n.bonds.some((b) => b.order === 2 && other(b, n) === c) && heavyNeighbours(n).length === 1);
+  const partner = (c) => near(c, 7).flatMap((n) => near(n, 6)).find((x) => x !== c && guanidine(x));
   for (const c of mol.atoms) {
-    const b = carbon(c) && !aromatic(c) && c.bonds.length === 3 && c.bonds.find((x) => x.order === 2), n = b && other(b, c);
+    const b = carbon(c) && !aromatic(c) && c.bonds.length === 3 && c.bonds.find((x) => x.order === 2), n = b && other(b, c), twin = b && guanidine(c) && partner(c);
+    if (twin && (holds(c) !== holds(twin) ? holds(twin) : ends(c) !== ends(twin) ? ends(twin) : twin.i < c.i)) continue;
     if (!n || n.el !== 7 || !((n.q === 0 && n.bonds.length === 2) || (n.q === 1 && n.bonds.length === 3 && hydrogens(n).length))) continue;
-    const ns = near(c, 7), plain = (x) => x === c || (carbon(x) && !aromatic(x) && x.bonds.every((y) => y.order === 1));
+    const ns = near(c, 7), plain = (x) => x === c || x === twin || (carbon(x) && !aromatic(x) && x.bonds.every((y) => y.order === 1));
     if (ns.length < 2 || !ns.every((x) => (x === n || !x.q) && heavyNeighbours(x).every(plain)) || !heavyNeighbours(c).every((x) => x.el === 7 || carbon(x))) continue;
-    add(ns.length === 3 ? 'Guanidine' : 'Amidine', n, [n], [ns.length === 3 ? 12.5 : 11.5], withH([c, ...ns]), ns.length === 3 ? pair('–C(NH₂)₂⁺', '–C(=NH)NH₂') : pair('–C(NH₂)=NH₂⁺', '–C(=NH)NH₂'));
+    add(ns.length === 3 ? 'Guanidine' : 'Amidine', n, [n], [ns.length === 3 ? 12.5 : 11.5], withH([c, ...ns]), ns.length === 3 ? pair('–C(NH₂)₂⁺', '–C(=NH)NH₂') : pair('–C(NH₂)=NH₂⁺', '–C(=NH)NH₂'), true);
   }
 
   for (const s of out) { s.key = `${s.at.i}`; s.pkas = s.pkas.map((p) => Math.round(p * 10) / 10); }
   return out.sort((p, q) => p.pkas[0] - q.pkas[0] || p.at.i - q.at.i);
 
+  /** An N in a ring with a double bond, as in pyridine, with an H⁺ or without. */
+  function imine(x) { return x.el === 7 && x.bonds.some((b) => b.order === 2); }
+  /** 'Z' or 'E' when two atoms stand at the two ends of one C=C, else ''. */
+  function facing(a, b) {
+    for (const x of near(a, 6)) for (const y of near(b, 6)) {
+      const bond = x !== y && !aromatic(x) && mol.bondBetween(x, y);
+      if (bond && bond.order === 2) return Math.abs(V.dihedral(a.p, x.p, y.p, b.p)) < Math.PI / 2 ? 'Z' : 'E';
+    }
+    return '';
+  }
+  /** Uric acid: with three C=O around the two rings of a purine an N–H is as acidic as a carboxylic acid. The first is the one between the rings and a C=O. */
+  function urates() {
+    for (const six of d.rings) for (const five of d.rings) {
+      const shared = six.atoms.filter((a) => five.atoms.includes(a)), all = [...new Set([...six.atoms, ...five.atoms])];
+      if (six.atoms.length !== 6 || five.atoms.length !== 5 || shared.length !== 2 || all.filter((a) => carbon(a) && oxos(a).length).length !== 3) continue;
+      const ns = all.filter((a) => a.el === 7 && a.bonds.every((b) => b.order === 1) && heavyNeighbours(a).length === 2 && ((!a.q && hydrogens(a).length === 1) || (a.q === -1 && !hydrogens(a).length)));
+      if (all.filter((a) => a.el === 7).length !== 4 || !ns.length) continue;
+      const rank = (a) => (five.atoms.includes(a) ? 2 : heavyNeighbours(a).some((x) => shared.includes(x)) ? 0 : 1);
+      ns.sort((a, b) => rank(a) - rank(b) || a.i - b.i).forEach((a) => spoken.add(a));
+      add('Uric acid N–H', ns[0], ns, [5.4, 10.3].slice(0, ns.length), withH(ns), pair('–NH–', '–N⁻–', 'two –N⁻–'));
+    }
+  }
   function nitro(x) { return x.el === 7 && x.bonds.length === 3 && near(x, 8).filter((o) => o.bonds.length === 1).length === 2; }
   /** An aldehyde, a ketone or an ester. */
   function acyl(x) { return carbon(x) && !aromatic(x) && oxos(x).length > 0 && !near(x, 7).length && !acids(x).length; }
@@ -190,19 +249,23 @@ function find(mol, d) {
     }
     if (size !== 6 || hetero.some((a) => a.el !== 7) || hetero.length > 1) return null;
     const amino = atoms.filter((a) => step(a) % 2 && heavyNeighbours(a).some((x) => x.el === 7 && !aromatic(x) && !x.q && x.bonds.every((b) => b.order === 1))).map(step), five = fused.some((r) => r.atoms.length === 5);
-    if (!hetero.length) return keto(atoms) ? null : (fused.length ? 4.9 : 5.2) + (amino.includes(3) ? 3.9 : amino.length ? 1.7 : 0);
+    if (!hetero.length) {
+      const pulls = atoms.flatMap((a) => near(a, 6)).filter((x) => !atoms.includes(x) && !aromatic(x) && oxos(x).length);      // nicotinic acid, nicotinamide
+      return keto(atoms) ? null : (fused.length ? 4.9 : 5.2) + (amino.includes(3) ? 3.9 : amino.length ? 1.7 : 0) - (pulls.length ? (pulls.some((x) => acids(x).length) ? 0.3 : 1.8) : 0);
+    }
     if (keto(atoms)) return keto(atoms) === 1 && amino.length && !five ? 4.5 : null;           // cytosine
+    if (amino.length > 1) return (fused.length ? 5.3 : 7.1) - (amino.includes(1) ? 0 : 0.1);   // trimethoprim
     if (amino.length) return amino.includes(1) ? 4.2 : 4.1;                                       // adenine
     return five ? 2.4 : [null, 2.3, 1.3, 0.7][step(hetero[0])];
   }
 }
 
-/** Puts together the sites that are at most `most` bonds from another of the group. */
-function clusters(sites, at, most) {
+/** Puts together the sites that are at most `most` bonds from another of the group, over any atoms or those that `over` takes. */
+function clusters(sites, at, most, over) {
   const left = [...sites], out = [];
   while (left.length) {
     const group = [left.shift()];
-    for (const s of group) for (const t of [...left]) if (apart(at(s), at(t), most) <= most) { left.splice(left.indexOf(t), 1); group.push(t); }
+    for (const s of group) for (const t of [...left]) if (apart(at(s), at(t), most, over) <= most) { left.splice(left.indexOf(t), 1); group.push(t); }
     out.push(group);
   }
   return out;

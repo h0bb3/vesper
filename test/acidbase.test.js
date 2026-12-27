@@ -3,7 +3,7 @@ import { test, ok, equal, near } from './harness.js';
 import { Molecule, hydrogens } from '../src/molecule.js';
 import { wantedHydrogens, formulaText, functionalGroups, perceive } from '../src/chem.js';
 import { acidSites, acidNone, acidSvg, applyPh, chargeShares, formAt, formNow, formText, isAt, isoelectric, lostAt, meanCharge, shares } from '../src/acidbase.js';
-import { fromCentre, settle, settings } from '../src/builder.js';
+import { fromCentre, moveProton, settle, settings } from '../src/builder.js';
 import { toSmiles } from '../src/formats.js';
 import { EXAMPLES } from '../src/library.js';
 import { Z } from '../src/periodic.js';
@@ -29,8 +29,8 @@ await test('acids and bases: the groups of the examples and their pKa', () => {
     Glycine: [['Carboxylic acid', 2.3], ['Amine', 9.6]], 'L-Phenylalanine': [['Carboxylic acid', 2.3], ['Amine', 9.6]], 'L-Cysteine': [['Carboxylic acid', 2.3], ['Thiol', 8.3], ['Amine', 9.6]],
     'Citric acid': [['Carboxylic acid', 2.4], ['Carboxylic acid', 4.8], ['Carboxylic acid', 6.2]], 'L-Tartaric acid': [['Carboxylic acid', 3.1], ['Carboxylic acid', 4.5]],
     Adenine: [['Pyridine-type N', 4.2]], Cytosine: [['Pyridine-type N', 4.5]], Guanine: [['Imidazole-type N', 3.2]], Thymine: [['Imide', 9.7]], Caffeine: [['Imidazole-type N', 0.6]],
-    'Vitamin C': [['Enol', 4.1]], Nicotine: [['Pyridine-type N', 3.2], ['Amine', 8.9]], 'Penicillin G': [['Carboxylic acid', 3.4]], Paracetamol: [['Phenol', 10]], Vanillin: [['Phenol', 7.8]],
-    Dopamine: [['Phenol', 9.3], ['Amine', 10.6], ['Phenol', 13]], Carbonate: [['Carbonic acid', 6.4, 10.3]], Phosphate: [['Phosphate', 2.1, 7.2, 12.3]], Sulfate: [['Sulfuric acid', -3, 2]],
+    'Vitamin C': [['Enediol', 4.1, 11.6]], Nicotine: [['Pyridine-type N', 3.2], ['Amine', 8.5]], 'Penicillin G': [['Carboxylic acid', 3.4]], Paracetamol: [['Phenol', 10]], Vanillin: [['Phenol', 7.8]],
+    Dopamine: [['Phenol', 9.3], ['Amine', 9.8], ['Phenol', 13]], Carbonate: [['Carbonic acid', 6.4, 10.3]], Phosphate: [['Phosphate', 2.1, 7.2, 12.3]], Sulfate: [['Sulfuric acid', -3, 2]],
     Methane: [], Benzene: [], Ethanol: [], Acetamide: [], Urea: [], Acetonitrile: [], Water: [], Nitrate: [], 'Ethyl acetate': [], 'α-D-Glucose': [], Cholesterol: [],
   })) equal(told(example(name)), want, name);
 });
@@ -57,9 +57,51 @@ await test('acids and bases: other groups, and what moves a pKa', () => {
     ['thiophenol', 'C C C C C C S', `${RING} 0-6`, [['Thiol', 6.6]]],
     ['ethanethiol', 'C C S', '0-1 1-2', [['Thiol', 10.5]]],
     ['trimethyloctylammonium, no H to lose', 'C N+ C C C', '0-1 1-2 1-3 1-4', []],
+    ['picolinic acid', 'C N C C C C C O O', '0=1 1-2 2=3 3-4 4=5 5-0 0-6 6=7 6-8', [['Carboxylic acid', 1], ['Pyridine-type N', 4.9]]],
+    ['nicotinic acid', 'C C N C C C C O O', '0=1 1-2 2=3 3-4 4=5 5-0 0-6 6=7 6-8', [['Carboxylic acid', 2.1], ['Pyridine-type N', 4.9]]],
+    ['nicotinamide', 'C C N C C C C O N', '0=1 1-2 2=3 3-4 4=5 5-0 0-6 6=7 6-8', [['Pyridine-type N', 3.4]]],
+    ['N-phenylglycine', 'C C C C C C N C C O O', `${RING} 0-6 6-7 7-8 8=9 8-10`, [['Carboxylic acid', 3.4], ['Aromatic amine', 4.6]]],
+    ['piperazine', 'N C C N C C', '0-1 1-2 2-3 3-4 4-5 5-0', [['Amine', 5.4], ['Amine', 10.3]]],
+    ['diethylenetriamine', 'N C C N C C N', '0-1 1-2 2-3 3-4 4-5 5-6', [['Amine', 3.8], ['Amine', 9.9], ['Amine', 9.9]]],
+    ['pyrophosphoric acid', 'P O O O O P O O O', '0=1 0-2 0-3 0-4 4-5 5=6 5-7 5-8', [['Phosphate', 0.9, 6.6], ['Phosphate', 2, 9.4]]],
+    ['uric acid', 'N C O N C C C O N C O N', '0-1 1=2 1-3 3-4 4=5 5-6 6=7 6-0 5-8 8-9 9=10 9-11 11-4', [['Uric acid N–H', 5.4, 10.3]]],
+    ['2,4-diaminopyrimidine', 'N C N C C C N N', '0=1 1-2 2=3 3-4 4=5 5-0 1-6 3-7', [['Pyridine-type N', 7.1]]],
+    ['metformin', 'C N C C N N C N N', '0-1 1-2 1-3 3=4 3-5 5=6 6-7 6-8', [['Guanidine', 12.5]]],
+    ['metformin with its H⁺', 'C N C C N+ N C N N', '0-1 1-2 1-3 3=4 3-5 5=6 6-7 6-8', [['Guanidine', 12.5]]],
+    ['hydrogen chloride', 'Cl', '', [['Hydrogen chloride', -6]]], ['chloride', 'Cl-', '', [['Hydrogen chloride', -6]]],
+    ['histidine with its double bond the other way', 'N C C O O C C N C N C', '0-1 1-2 2=3 2-4 1-5 5-6 6=10 10-9 9=8 8-7 7-6', [['Carboxylic acid', 2.3], ['Imidazole-type N', 6.1], ['Amine', 9.6]]],
+    ['4-aminobenzoic acid', 'C C C C C C N C O O', `${RING} 0-6 3-7 7=8 7-9`, [['Aromatic amine', 2.4], ['Carboxylic acid', 4.2]]],
+    ['a phenylpiperazine', 'C C C C C C N C C N C C', `${RING} 0-6 6-7 7-8 8-9 9-10 10-11 11-6`, [['Aromatic amine', 4.6], ['Amine', 8.8]]],
+    ['a cysteine in a peptide', 'C C O N C C O N C S', '0-1 1=2 1-3 3-4 4-5 5=6 5-7 4-8 8-9', [['Thiol', 8.3]]],
+    ['barbituric acid with two methyls', 'N C O N C O C C O C C', '0-1 1=2 1-3 3-4 4=5 4-6 6-7 7=8 7-0 6-9 6-10', [['Imide', 8], ['Imide', 12.7]]],
     ['an enamine', 'C C N', '0=1 1-2', []],
     ['methyl carbamate', 'C O C O N', '0-1 1-2 2=3 2-4', []],
   ]) equal(told(make(atoms, bonds)), want, name);
+});
+
+await test('acids and bases: what the shape and the drawing say', () => {
+  const four = (side) => { const m = make('C C C C O O O O', '0-1 1=2 2-3 0=4 0-5 3=6 3-7'), at = [[-1.2, 1.2, 0], [0, 0, 0], [1.3, 0, 0], [2.5, 1.2 * side, 0]]; at.forEach((p, i) => { m.atoms[i].p = p; }); return m; };
+  equal([told(four(1)), told(four(-1))], [[['Carboxylic acid', 1.9], ['Carboxylic acid', 6.2]], [['Carboxylic acid', 3], ['Carboxylic acid', 4.4]]], 'maleic and fumaric acid');
+  // ascorbate with its charge on either O, and with none, comes to the same
+  const vitamin = example('Vitamin C'), [site] = acidSites(vitamin);
+  for (const o of site.donors) {
+    const mol = vitamin.clone();
+    moveProton(mol, mol.atoms[o.i], -1);
+    equal([2, 7.4, 13].map((v) => { const m = mol.clone(); applyPh(m, v); return m.atoms.reduce((s, a) => s + a.q, 0); }), [0, -1, -2], `ascorbate drawn with O⁻ at atom ${o.i}`);
+  }
+  // a hydrochloride written as base and HCl becomes the salt
+  const salt = make('C C N Cl', '0-1 1-2');
+  applyPh(salt, 7.4);
+  equal([salt.atoms.map((a) => a.q).filter(Boolean), formNow(salt)], [[1, -1], { net: 0, both: false, zwitterion: false }], 'ethylamine hydrochloride');
+  // one pH after another finds the same groups, whatever the first did
+  for (const [atoms, bonds] of [['C N C C C C C O O', '0=1 1-2 2=3 3-4 4=5 5-0 0-6 6=7 6-8'], ['C C C C C C N C C O O', `${RING} 0-6 6-7 7-8 8=9 8-10`], ['C N C C N N C N N', '0-1 1-2 1-3 3=4 3-5 5=6 6-7 6-8'],
+    ['N C O N C C C O N C O N', '0-1 1=2 1-3 3-4 4=5 5-6 6=7 6-0 5-8 8-9 9=10 9-11 11-4'], ['P O O O O P O O O', '0=1 0-2 0-3 0-4 4-5 5=6 5-7 5-8'], ['N C C N C C N', '0-1 1-2 2-3 3-4 4-5 5-6'], ['C C N Cl', '0-1 1-2']]) {
+    const mol = make(atoms, bonds), first = told(mol);
+    for (const ph of [3, 0, 14, 7.4, 1.5, 9, 0]) {
+      applyPh(mol, ph);
+      equal([told(mol), isAt(mol, ph), mol.atoms.reduce((s, a) => s + a.q, 0)], [first, true, formAt(mol, ph).net], `${atoms} at pH ${ph}`);
+    }
+  }
 });
 
 await test('acids and bases: every example keeps its groups and pKa in all its forms, and comes back', () => {

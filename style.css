@@ -217,6 +217,10 @@ sub { font-size: .72em; line-height: 0; }
   #card .big { font-size: 20px; }
   #card .ph-slide { height: 26px; }
   #card .sites .chip { height: 32px; }
+  /* what puts the pH into 3D stays in sight, and the words scroll behind it */
+  #card:has(.ph-row) { padding-bottom: 0; scroll-padding-bottom: 48px; }
+  #card .ph-row { position: sticky; bottom: 0; margin-top: 2px; padding: 4px 0 6px; background: var(--panel-solid); }
+  #card .ph-row .btn { height: 34px; }
   #card canvas { height: 76px; margin-top: 6px; }
   #newman svg { height: 104px; max-width: 140px; }
   #card:not([hidden]) + #hint { display: none; }
