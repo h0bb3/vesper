@@ -1,5 +1,5 @@
 """Opens the UV–Vis spectrum in the panel about a molecule, presses its bands and rows and looks at what lights up in 3D, steps through
-the bands on the card, looks at the colour, and saves the chart. On a desktop with a mouse, on a phone with a finger, and on the phone turned on its side.
+the bands on the card, looks at the colour, and saves the chart. On a desktop with a mouse, on a phone with a finger, on the phone turned on its side, and on two small phones.
 tools/check_live.py does the same on the published page.
 
     python tools/e2e_uvvis.py [folder]     with a folder: keeps pictures there
@@ -18,7 +18,7 @@ from e2e_layout import READABLE, WRONG  # noqa: E402
 from e2e_mirror import PANEL_UP, first_visit  # noqa: E402
 from e2e_skeletal import CATCH  # noqa: E402
 
-SIZES = [((1440, 900), False), ((390, 844), True), ((844, 390), True)]
+SIZES = [((1440, 900), False), ((390, 844), True), ((844, 390), True), ((360, 640), True), ((320, 568), True)]
 ROWS = '[...document.querySelectorAll("#uv .bands b")].map((b) => +b.textContent)'
 SAYS = 'document.querySelector("#card p b").textContent'
 # the chart stands whole in its place, its letters can be read and none lies on another

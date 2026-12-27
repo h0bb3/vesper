@@ -654,6 +654,7 @@ const isDilute = () => wantDilute && sampleMatters();
 const bands = () => irBands(state.mol, { dilute: isDilute() });
 const litBand = () => (openGroups()?.ir && bands().find((b) => b.key === state.groups.on)) || null;
 const lowScreen = matchMedia('(max-height: 500px) and (min-width: 560px)');      // where the card stands beside the molecule (style.css)
+const smallPhone = matchMedia('(max-height: 700px) and (max-width: 559px)');      // where the chart on a card is as low as there
 const peaksText = (b) => b.peaks.slice().sort((p, q) => q - p).join(' and ');
 
 /** How wide a chart is on the card or in the panel. */
@@ -661,7 +662,7 @@ const chartWidth = (place) => (place !== 'card' ? Math.min(620, innerWidth) - 36
 
 /** The chart, drawn for the width it has on the card or in the panel, so that its letters keep their size. */
 function irChart(place) {
-  const low = lowScreen.matches, card = place === 'card';
+  const low = lowScreen.matches || smallPhone.matches, card = place === 'card';
   const width = chartWidth(place);
   return irSvg(bands(), { page: true, width, height: !card ? 190 : low ? 104 : 132, on: litBand()?.key, title: state.name || formulaText(state.mol), dilute: isDilute() });
 }
@@ -730,7 +731,7 @@ function litSignal() {
 const shiftOf = (s) => `δ ${shiftText(s)} ppm`;
 
 function nmrChart(place) {
-  return nmrSvg(signals(), nucleus, { page: true, width: chartWidth(place), height: place !== 'card' ? 190 : lowScreen.matches ? 100 : 132, on: litSignal()?.key, title: state.name || formulaText(state.mol) });
+  return nmrSvg(signals(), nucleus, { page: true, width: chartWidth(place), height: place !== 'card' ? 190 : lowScreen.matches || smallPhone.matches ? 100 : 132, on: litSignal()?.key, title: state.name || formulaText(state.mol) });
 }
 
 function signalCard() {
@@ -784,7 +785,7 @@ function litPeak() {
 }
 
 function msChart(place) {
-  return msSvg(massSpectrum(state.mol), { page: true, view: msView(), width: chartWidth(place), height: place !== 'card' ? 190 : lowScreen.matches ? 100 : 132, on: litPeak()?.key, title: state.name || formulaText(state.mol) });
+  return msSvg(massSpectrum(state.mol), { page: true, view: msView(), width: chartWidth(place), height: place !== 'card' ? 190 : lowScreen.matches || smallPhone.matches ? 100 : 132, on: litPeak()?.key, title: state.name || formulaText(state.mol) });
 }
 
 function peakCard() {
@@ -831,7 +832,7 @@ function msPart(mol) {
 // ---- the UV–Vis spectrum
 
 const litUv = () => (openGroups()?.uv && uvVis(state.mol).bands.find((b) => b.key === state.groups.on)) || null;
-const uvChart = (place) => uvSvg(uvVis(state.mol), { page: true, width: chartWidth(place), height: place !== 'card' ? 190 : lowScreen.matches ? 104 : 136, on: litUv()?.key, title: state.name || formulaText(state.mol) });
+const uvChart = (place) => uvSvg(uvVis(state.mol), { page: true, width: chartWidth(place), height: place !== 'card' ? 190 : lowScreen.matches || smallPhone.matches ? 104 : 136, on: litUv()?.key, title: state.name || formulaText(state.mol) });
 /** The colour as a small square and a word. */
 function colourChip() {
   const { colour } = uvVis(state.mol);

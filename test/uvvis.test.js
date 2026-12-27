@@ -109,6 +109,33 @@ await test('UV: what the review found', () => {
     for (const b of bands(arene(extra, no))) if (b.type === 'π→π*') { const O = b.atoms.filter((a) => a.el === 8).length; equal(O, 2, `${extra} ${b.at}: both O`); equal(b.bonds.filter((x) => [x.a, x.b].some((a) => a.el === 8)).length, 2); }
 });
 
+await test('UV: a nitro group drawn with five bonds to N is said to be outside the rules', () => {
+  const m = arene('N O O', '0-6 6=7 6=8');
+  ok(uvVis(m).gaps.length && /five bonds/.test(uvNone(m) || uvNotes(m))); equal(uvVis(m).colour, null);
+});
+
+await test('UV: groups that a rule has no number for, and names', () => {
+  const enone = (extra, no) => bands(make(`C C O C C ${extra}`, `0-1 1=2 1-3 3=4 ${no}`))[0];
+  equal([enone('N C C', '4-5 5-6 5-7').at, enone('S C', '4-5 5-6').at], [310, 300], 'a lone pair to share');
+  const ammonium = enone('N+ C C C', '4-5 5-6 5-7 5-8'), sulfone = enone('S O O C', '4-5 5=6 5=7 5-8');
+  equal([ammonium.at, sulfone.at], [215, 215]); ok(/N⁺ at β/.test(ammonium.note) && /SO₂/.test(sulfone.note), ammonium.note);
+  const enyne = bands(make('C C C C', '0#1 1-2 2=3'))[0]; ok(/C≡C/.test(enyne.of) && /triple/.test(enyne.note), enyne.of);
+  equal(at(make('C C O', '0=1 1=2')), [325], 'ketene');
+  equal([arene('C O Cl', '0-6 6=7 6-8'), arene('C O S C', '0-6 6=7 6-8 8-9'), arene('N C', '0-6 6-7'), arene('N', '0-6')].map((m) => bands(m).find((b) => /benzene/.test(b.of)).of), ['CO–halogen', 'COSR', 'NHR', 'NH₂'].map((g) => `benzene ring with ${g}`));
+});
+
+await test('UV: the shape and the numbering do not change what is calculated', () => {
+  const m = make('N C C C C C C C C C', '0#1 1-2 2=3 3-4 4=5 5-6 6=7 7-8 8=9'), was = JSON.stringify(bands(m).map((b) => [b.at, b.log]));
+  ok(bands(m)[0].how === 'calculated');
+  const data = m.toJSON(), again = Molecule.fromJSON(data);
+  again.atoms.forEach((a, k) => { a.p = [Math.sin(k * 7) * 5, Math.cos(k * 3) * 5, Math.sin(k * 2) * 4]; });
+  equal(JSON.stringify(bands(again).map((b) => [b.at, b.log])), was, 'another shape');
+  const turned = new Molecule(), to = new Map();
+  for (const a of [...m.atoms].reverse()) to.set(a, turned.addAtom(a.el, a.p.slice(), a.q));
+  for (const b of m.bonds) turned.addBond(to.get(b.a), to.get(b.b), b.order);
+  equal(at(turned), at(m), 'other numbers');
+});
+
 await test('UV: no colour is told where it cannot be', () => {
   const m = make('Cu O', '0-1');
   equal([uvVis(m).colour, bands(m).length], [null, 0]);
@@ -133,12 +160,19 @@ await test('UV: every example: bands in order, within the chart, with atoms and 
 });
 
 await test('UV: the same bands however the atoms are numbered and the ring is drawn', () => {
-  for (const name of ['Aniline', 'Salicylic acid', 'Caffeine', 'Vanillin', 'Naphthalene', 'Paracetamol']) {
-    const data = example(name).toJSON(), m = Molecule.fromJSON(data), turned = new Molecule(), to = new Map();
-    for (const a of [...m.atoms].reverse()) to.set(a, turned.addAtom(a.el, a.p.slice(), a.charge));
+  const nitrophenolate = arene('N+ O O- O-', '0-6 6=7 6-8 3-9');
+  for (const [name, one] of [...['Aniline', 'Salicylic acid', 'Caffeine', 'Vanillin', 'Naphthalene', 'Paracetamol'].map((n) => [n, example(n)]), ['4-nitrophenolate', nitrophenolate]]) {
+    const m = Molecule.fromJSON(one.toJSON()), turned = new Molecule(), to = new Map();
+    for (const a of [...m.atoms].reverse()) to.set(a, turned.addAtom(a.el, a.p.slice(), a.q));
     for (const b of [...m.bonds].reverse()) turned.addBond(to.get(b.b), to.get(b.a), b.order);
     equal(at(turned), at(m), name);
   }
+  const bisphenol = make('C C C C C C C C C C C C C C C O O', `${RING} 6=7 7-8 8=9 9-10 10=11 11-6 0-12 6-12 12-13 12-14 3-15 9-16`);
+  equal(bands(bisphenol).map((b) => [b.at, b.count]), [[212, 2], [273, 2]], 'two rings alike');
+  equal(bands(make('C C N+ O O-', '0=1 1-2 2=3 2-4')).filter((b) => /ring/.test(b.of)).length, 0, 'nitroethene has no ring');
+  for (const no of ['0=1 1-2 2=3 3-4 4=5 5-0 5-6 6=7 7-8 8=9 9-4', '0-1 1=2 2-3 3=4 4-5 5=0 5-6 6=7 7-8 8=9 9-4'])      // cinnoline
+    equal(bands(make('C C C C C C C C N N', no)).filter((b) => /N=N/.test(b.of)).length, 0, 'N=N in an aromatic ring is no azo group');
+  equal(colour(make('C C N N N', '0=1 1-2 2=3 3-4 4-0')), 'Colourless (UV only)', 'a triazole');
   const other = make('C C C C C C N', '0-1 1=2 2-3 3=4 4-5 5=0 0-6');
   equal(at(other), at(example('Aniline')), 'the other Kekulé structure');
 });

@@ -41,6 +41,7 @@ READABLE = '''(() => {
   const card = document.querySelector('#card'), c = card.getBoundingClientRect();
   if (card.scrollWidth > card.clientWidth) return 'wider than the card';
   for (const e of card.querySelectorAll('h3, p, button, canvas, .big, #newman')) {
+    if (getComputedStyle(e).display === 'none') continue;      // left out on purpose on a small phone
     e.scrollIntoView({ block: 'nearest' });
     const r = e.getBoundingClientRect();
     if (r.top < c.top - 1 || r.bottom > c.bottom + 1) return 'cut off: ' + e.textContent;

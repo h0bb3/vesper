@@ -80,13 +80,13 @@ function withEnols(mol, systems) {
 export function piNodes(mol, { core, donors, enol, middle }) {
   const { atom } = perceive(mol), all = [...core, ...donors], at = new Map(all.map((a, i) => [a, i]));
   const nodes = all.map((a) => {
-    if (a === enol) return { kind: 'O:', n: 2, at: a.p };
-    if (a === middle) return { kind: 'C', n: 1, at: a.p };
+    if (a === enol) return { kind: 'O:', n: 2 };
+    if (a === middle) return { kind: 'C', n: 1 };
     const sym = EL[a.el].sym, alkyl = neighbours(a).some(oxo) && !carbon(a) ? 0 : neighbours(a).filter((x) => sp3(x) && x !== middle).length;      // on the N of an amide, whose pair is busy, they do little
-    if (sym === 'C') return { kind: 'C', n: multiple(a) ? 1 : a.q > 0 ? 0 : 2, at: a.p, eased: EASE.C * alkyl };
-    if (a.el === 7 && a.q >= 0 && (!multiple(a) || a.q > 0)) return { kind: atom[a.i].aromatic && !multiple(a) ? 'n:' : 'N:', n: multiple(a) ? 1 : 2, at: a.p, eased: EASE.N * alkyl };
-    if (multiple(a)) return { kind: a.q > 0 ? `${sym}:` : sym, n: 1, at: a.p };
-    return { kind: a.q < 0 ? sym : `${sym}:`, n: 2, at: a.p, eased: a.q < 0 ? 0 : EASE.O * alkyl };
+    if (sym === 'C') return { kind: 'C', n: multiple(a) ? 1 : a.q > 0 ? 0 : 2, eased: EASE.C * alkyl };
+    if (a.el === 7 && a.q >= 0 && (!multiple(a) || a.q > 0)) return { kind: atom[a.i].aromatic && !multiple(a) ? 'n:' : 'N:', n: multiple(a) ? 1 : 2, eased: EASE.N * alkyl };
+    if (multiple(a)) return { kind: a.q > 0 ? `${sym}:` : sym, n: 1 };
+    return { kind: a.q < 0 ? sym : `${sym}:`, n: 2, eased: a.q < 0 ? 0 : EASE.O * alkyl };
   });
   return { nodes, links: mol.bonds.filter((b) => at.has(b.a) && at.has(b.b)).map((b) => [at.get(b.a), at.get(b.b)]) };
 }
@@ -202,16 +202,17 @@ const TRANSFER = 'The light moves an electron from the O to the metal, which has
 /** What hangs on a benzene ring: [primary band, log ε, secondary band, log ε] of the ring with this group alone (Silverstein and others), nm. */
 const RING = {
   H: [204, 3.9, 254, 2.3], alkyl: [207, 3.85, 261, 2.35], F: [204, 3.8, 254, 3.0], Cl: [210, 3.9, 264, 2.3], Br: [210, 3.9, 261, 2.3], I: [207, 3.85, 257, 2.85],
-  OH: [211, 3.8, 270, 3.15], OR: [217, 3.8, 269, 3.2], 'O⁻': [235, 4.0, 287, 3.4], OAcyl: [204, 3.8, 258, 2.4], NH2: [230, 3.95, 280, 3.15], NR2: [251, 4.15, 298, 3.3], NAcyl: [238, 4.0, 280, 2.7], SH: [236, 3.9, 269, 2.85], SR: [254, 4.0, 275, 3.1],
+  OH: [211, 3.8, 270, 3.15], OR: [217, 3.8, 269, 3.2], 'O⁻': [235, 4.0, 287, 3.4], OAcyl: [204, 3.8, 258, 2.4], NH2: [230, 3.95, 280, 3.15], NHR: [244, 4.05, 293, 3.3], NR2: [251, 4.15, 298, 3.3], NAcyl: [238, 4.0, 280, 2.7], SH: [236, 3.9, 269, 2.85], SR: [254, 4.0, 275, 3.1],
   cyano: [224, 4.1, 271, 3.0], sulfonyl: [217, 4.0, 264, 2.85], vinyl: [246, 4.1, 282, 2.7], ethynyl: [236, 4.1, 278, 2.8],
-  acid: [230, 4.05, 273, 2.95], carboxylate: [224, 3.95, 268, 2.75], ester: [230, 4.1, 273, 2.95], amide: [225, 4.0, 268, 2.9], ketone: [246, 4.05, 278, 3.05], aldehyde: [250, 4.05, 280, 3.15], nitro: [268, 3.9, 280, 3.0],
+  acid: [230, 4.05, 273, 2.95], carboxylate: [224, 3.95, 268, 2.75], ester: [230, 4.1, 273, 2.95], amide: [225, 4.0, 268, 2.9], acyl: [241, 4.1, 282, 3.05], thioester: [240, 4.0, 270, 3.3], ketone: [246, 4.05, 278, 3.05], aldehyde: [250, 4.05, 280, 3.15], nitro: [268, 3.9, 280, 3.0],
 };
-const ACCEPT = ['cyano', 'sulfonyl', 'vinyl', 'ethynyl', 'acid', 'carboxylate', 'ester', 'amide', 'ketone', 'aldehyde', 'nitro'];
-const GROUP = { alkyl: 'alkyl', F: 'F', Cl: 'Cl', Br: 'Br', I: 'I', OH: 'OH', OR: 'OR', 'O⁻': 'O⁻', OAcyl: 'OCOR', NH2: 'NH₂', NR2: 'NR₂', NAcyl: 'NHCOR', SH: 'SH', SR: 'SR', cyano: 'CN', sulfonyl: 'SO₂', vinyl: 'C=C', ethynyl: 'C≡C', acid: 'COOH', carboxylate: 'COO⁻', ester: 'COOR', amide: 'CONR₂', ketone: 'COR', aldehyde: 'CHO', nitro: 'NO₂' };
+const ORDER = Object.keys(RING);                      // of the groups in a name, whichever way round the ring is numbered
+const ACCEPT = ['cyano', 'sulfonyl', 'vinyl', 'ethynyl', 'acid', 'carboxylate', 'ester', 'amide', 'acyl', 'thioester', 'ketone', 'aldehyde', 'nitro'];
+const GROUP = { alkyl: 'alkyl', F: 'F', Cl: 'Cl', Br: 'Br', I: 'I', OH: 'OH', OR: 'OR', 'O⁻': 'O⁻', OAcyl: 'OCOR', NH2: 'NH₂', NHR: 'NHR', NR2: 'NR₂', NAcyl: 'NHCOR', SH: 'SH', SR: 'SR', cyano: 'CN', sulfonyl: 'SO₂', vinyl: 'C=C', ethynyl: 'C≡C', acid: 'COOH', carboxylate: 'COO⁻', ester: 'COOR', amide: 'CONR₂', acyl: 'CO–halogen', thioester: 'COSR', ketone: 'COR', aldehyde: 'CHO', nitro: 'NO₂' };
 // Scott's rules: how far a group ortho, meta or para to a C=O moves the primary band
-const SCOTT = { alkyl: [3, 3, 10], OH: [7, 7, 25], OR: [7, 7, 25], 'O⁻': [11, 20, 78], Cl: [0, 0, 10], Br: [2, 2, 15], NH2: [13, 13, 58], NAcyl: [20, 20, 45], NR2: [20, 20, 85], SH: [10, 10, 40], SR: [10, 10, 50] };
+const SCOTT = { alkyl: [3, 3, 10], OH: [7, 7, 25], OR: [7, 7, 25], 'O⁻': [11, 20, 78], Cl: [0, 0, 10], Br: [2, 2, 15], NH2: [13, 13, 58], NAcyl: [20, 20, 45], NHR: [16, 16, 73], NR2: [20, 20, 85], SH: [10, 10, 40], SR: [10, 10, 50] };
 // the longest band of a nitrobenzene with one such group ortho, meta or para: [nm, log ε]
-const NITRO = { OH: [[351, 3.5], [330, 3.3], [317, 4.0]], OR: [[317, 3.4], [325, 3.3], [306, 4.05]], 'O⁻': [[416, 3.7], [390, 3.2], [402, 4.25]], NH2: [[412, 3.7], [373, 3.2], [381, 4.15]], NR2: [[416, 3.7], [390, 3.2], [390, 4.25]], NAcyl: [[340, 3.4], [330, 3.0], [315, 4.1]], SR: [[370, 3.4], [340, 3.0], [340, 4.1]], SH: [[360, 3.4], [340, 3.0], [320, 4.1]], alkyl: [[268, 3.8], [273, 3.85], [274, 4.0]] };
+const NITRO = { OH: [[351, 3.5], [330, 3.3], [317, 4.0]], OR: [[317, 3.4], [325, 3.3], [306, 4.05]], 'O⁻': [[416, 3.7], [390, 3.2], [402, 4.25]], NH2: [[412, 3.7], [373, 3.2], [381, 4.15]], NHR: [[414, 3.7], [382, 3.2], [386, 4.2]], NR2: [[416, 3.7], [390, 3.2], [390, 4.25]], NAcyl: [[340, 3.4], [330, 3.0], [315, 4.1]], SR: [[370, 3.4], [340, 3.0], [340, 4.1]], SH: [[360, 3.4], [340, 3.0], [320, 4.1]], alkyl: [[268, 3.8], [273, 3.85], [274, 4.0]] };
 const PLACE = ['ortho', 'meta', 'para'];
 const nth = (n, words) => (n > 1 ? `${n} × ${words}` : words);
 
@@ -246,6 +247,7 @@ function find(mol) {
     if (done.has(a)) continue;
     const row = a.el >= 21 && a.el <= 29 || a.el >= 39 && a.el <= 47 || a.el >= 57 && a.el <= 79 || a.el >= 89;
     if (row) gap(`The colour and most bands of a compound of ${EL[a.el].name.toLowerCase()} come from the d or f electrons of the metal, which are not counted here.`);
+    else if (a.el === 7 && a.bonds.reduce((s, b) => s + b.order, 0) > 4) gap('An N is drawn with five bonds, which the rules do not know. Draw a nitro group as N⁺ with one =O and one –O⁻.');
     else if (atom[a.i].radical) gap('It has an unpaired electron, which gives bands of its own that are not told here.');
   }
   for (const b of mol.bonds) {
@@ -276,6 +278,8 @@ function find(mol) {
     const ends = neighbours(y), n = ends.filter((e) => e.el === 7).length;
     if (y.el === 7 && n === 2) add(N_PI, 'azide', 285, 1.4, [ends[0], y, ends[1]]);
     else if (y.el === 7 && n === 1 && ends.some(carbon)) add(N_PI, 'diazo compound', 420, 1.0, [ends[0], y, ends[1]], { off: 30 });
+    else if (carbon(y) && ends.some(carbon) && ends.some((e) => e.el === 8)) add(N_PI, 'ketene', 325, 1.1, ends.flatMap((e, k) => (k ? [y, e] : [e])), { off: 20 });
+    else if (carbon(y) && n === 1 && ends.some((e) => e.el === 16)) add(N_PI, 'isothiocyanate', 248, 2.9, [ends[0], y, ends[1]], { off: 10 });
     if (ends.some((e) => neighbours(e).some((x) => x !== y && inPi(mol, x)))) gap('Two double bonds side by side on one atom next to a conjugated system are not in the rules.');
   }
 
@@ -358,7 +362,7 @@ function find(mol) {
         if (pi.length) return null;
         const y = beside.find((z) => z.el !== 1 && !sp3(z));
         if (!y) return beside.some((z) => z.el === 1) ? 'aldehyde' : 'ketone';
-        return y.el === 8 ? (y.q < 0 ? 'carboxylate' : hydrogens(y).length ? 'acid' : 'ester') : y.el === 7 ? 'amide' : 'ester';
+        return y.el === 8 ? (y.q < 0 ? 'carboxylate' : hydrogens(y).length ? 'acid' : 'ester') : y.el === 7 ? 'amide' : y.el === 16 ? 'thioester' : HALOGENS.includes(y.el) ? 'acyl' : null;
       }
       if (pi.length !== 1 || neighbours(pi[0]).some((y) => y !== x && core.has(y)) || [x, pi[0]].some((y) => y.q || neighbours(y).some((z) => [7, 8, 16].includes(z.el) && z !== pi[0]))) return null;
       const { order } = mol.bondBetween(x, pi[0]);
@@ -372,7 +376,7 @@ function find(mol) {
       const more = neighbours(x).filter((y) => y !== c);
       if (more.some((y) => oxo(y) || y.el === 16)) return 'NAcyl';
       if (more.some((y) => y.el !== 1 && !carbon(y))) return null;
-      return x.q < 0 ? null : more.filter(carbon).length === 2 ? 'NR2' : 'NH2';
+      return x.q < 0 ? null : more.filter(carbon).length === 2 ? 'NR2' : more.some(carbon) ? 'NHR' : 'NH2';
     }
     if (x.el === 8) { const y = neighbours(x).find((z) => z !== c); return x.q < 0 ? 'O⁻' : !y ? null : y.el === 1 ? 'OH' : oxo(y) || y.el === 15 || y.el === 16 ? 'OAcyl' : 'OR'; }
     if (x.el === 16) return x.bonds.length > 2 ? (x.bonds.filter((b) => b.order === 2).length > 1 ? 'sulfonyl' : 'H') : x.q < 0 ? null : hydrogens(x).length ? 'SH' : 'SR';
@@ -388,7 +392,7 @@ function find(mol) {
     // every atom of the system must belong to the ring or to a group that has been named
     const told = new Set(ring.atoms.flatMap((c) => [c, ...neighbours(c)]).flatMap((x) => (ring.atoms.includes(x) ? [x] : [x, ...neighbours(x)])));
     if (list.some((a) => !told.has(a))) return false;
-    const groups = at.map((name, k) => ({ name, k })).filter((g) => g.name !== 'H'), away = (p, q) => { const d = Math.abs(p.k - q.k); return Math.min(d, 6 - d) - 1; };
+    const groups = at.map((name, k) => ({ name, k })).filter((g) => g.name !== 'H').sort((p, q) => ORDER.indexOf(p.name) - ORDER.indexOf(q.name)), away = (p, q) => { const d = Math.abs(p.k - q.k); return Math.min(d, 6 - d) - 1; };
     const second = (x) => x.q < 0 && x.el === 8 && neighbours(x).some((y) => !ring.atoms.includes(y) && core.has(y) && (oxo(y) || isNitro(y)));      // the other O of a nitro group or a carboxylate: which one is drawn with the double bond means nothing
     const all = [...new Set([...list, ...donors.filter((x) => neighbours(x).some((y) => ring.atoms.includes(y))), ...mol.atoms.filter(second)])], acceptors = groups.filter((g) => ACCEPT.includes(g.name)), others = groups.filter((g) => !ACCEPT.includes(g.name));
     const of = groups.length ? `benzene ring with ${[...new Set(groups.map((g) => g.name))].map((n) => nth(groups.filter((g) => g.name === n).length, GROUP[n])).join(', ')}` : 'benzene', ringOnly = groups.length ? all : ring.atoms;
@@ -418,7 +422,7 @@ function find(mol) {
     const donating = others.map((g) => [RING[g.name][2] - RING.H[2], g]).sort((p, q) => q[0] - p[0]), steps = [];
     if (push && first.nm > 300) { if (acceptors.length) return true; }
     const main = first.a ? [[RING[first.a.name][2] - RING.H[2], GROUP[first.a.name]]] : [];
-    const strong = (g) => ['OH', 'OR', 'O⁻', 'NH2', 'NR2', 'NAcyl', 'SH', 'SR'].includes(g.name);
+    const strong = (g) => ['OH', 'OR', 'O⁻', 'NH2', 'NHR', 'NR2', 'NAcyl', 'SH', 'SR'].includes(g.name);
     donating.forEach(([by, g], k) => { const top = k === 0 || donating.slice(0, k).some(([, h]) => away(g, h) === 2 && strong(g) && strong(h)); const n = Math.round(by * (top && !first.a ? 1 : first.a && k === 0 ? 1 : 0.4)); if (n > 0) steps.push([n, GROUP[g.name]]); });
     const across = first.a && others.some((g) => strong(g) && g.name !== 'OAcyl' && away(g, first.a) < 2);
     const sum = [...main, ...steps, ...(across ? [[14, 'pushing and pulling group side by side or two apart']] : [])], nm = RING.H[2] + sum.reduce((s, [by]) => s + by, 0);
@@ -432,14 +436,14 @@ function find(mol) {
     const on = new Set(core);
     for (const c of core) {
       const o = oxo(c);
-      if (!o) { if (isNitro(c) && !pushed && over < 300) add(N_PI, 'nitro on a ring', 330, 2.1, [c, ...neighbours(c).filter((x) => x.el === 8 && x.bonds.length === 1)], { off: 10 }); continue; }
+      if (!o) { if (isNitro(c) && !pushed && over < 300) add(N_PI, neighbours(c).some((x) => atom[x.i].inRing) ? 'nitro on a ring' : 'conjugated nitro', 330, 2.1, [c, ...neighbours(c).filter((x) => x.el === 8 && x.bonds.length === 1)], { off: 10 }); continue; }
       const rest = neighbours(c).filter((x) => x !== o);
       if (rest.some((x) => !carbon(x) && x.el !== 1) || !rest.some((x) => on.has(x))) continue;
       const aldehyde = rest.some((x) => x.el === 1), nm = aldehyde ? 328 : rest.filter((x) => on.has(x)).length > 1 ? 333 : 318;
       if (log > 3 && over > nm - 25) continue;
       add(N_PI, aldehyde ? 'conjugated aldehyde' : 'conjugated ketone', nm, aldehyde ? 1.5 : 1.7, [c, o], { off: 10, note: 'Longer than in a C=O alone: conjugation lowers the empty π* orbital that the lone pair goes to.' });
     }
-    for (const b of between(core, mol)) if (b.order === 2 && b.a.el === 7 && b.b.el === 7 && !(over > 400)) add(N_PI, 'N=N between rings', 440, 2.7, [b.a, b.b], { off: 15 });
+    for (const b of between(core, mol)) if (b.order === 2 && b.a.el === 7 && b.b.el === 7 && !ringsOf(b.a).some((r) => r.aromatic && r.atoms.includes(b.b)) && !(over > 400)) add(N_PI, [b.a, b.b].every((x) => neighbours(x).some((y) => atom[y.i].inRing)) ? 'N=N between rings' : 'conjugated N=N', 440, 2.7, [b.a, b.b], { off: 15 });
   }
 
   /** The double and triple bonds of a system as links of one chain: [[near atom, far atom]…] in order from `from`, or null when they branch or close a ring. */
@@ -488,7 +492,8 @@ function find(mol) {
     plus(30, n - 2, 'one more double bond'); plus(5, alkyl, 'alkyl or ring carbon'); plus(5, exo, 'C=C outside a ring');
     plus(60, donors.filter((x) => x.el === 7).length, 'N beside it'); plus(30, donors.filter((x) => x.el === 16).length, 'S beside it'); plus(6, donors.filter((x) => x.el === 8 && !neighbours(x).some(oxo)).length, 'O beside it');
     plus(5, core.reduce((s, x) => s + neighbours(x).filter((y) => y.el === 17 || y.el === 35).length, 0), 'Cl or Br');
-    add(PI, n === 2 ? 'conjugated diene' : 'polyene', nm, Math.log10([0, 0, 15000, 35000, 60000][n]) - (inner ? 0.3 : 0), all, { off: 10, how: 'rule', sum: sum.length > 1 ? sum.join(' + ') : '', note: 'Woodward and Fieser\'s rules for conjugated double bonds.' });
+    const yne = triple > 0;
+    add(PI, yne ? 'C=C conjugated with C≡C' : n === 2 ? 'conjugated diene' : 'polyene', nm, Math.log10([0, 0, 15000, 35000, 60000][n]) - (inner ? 0.3 : 0), all, { off: 10, how: 'rule', sum: sum.length > 1 ? sum.join(' + ') : '', note: `Woodward and Fieser's rules for conjugated double bonds.${yne ? ' They are made for C=C, and here used for a triple bond too.' : ''}` });
     return true;
   }
 
@@ -511,7 +516,7 @@ function find(mol) {
       const n = links.length, cc = links.slice(1);
       if (n > 4) return { n, links };
       const five = kind === 'ketone' && sharedRing(c, ...cc[0])?.atoms.length === 5, base = { aldehyde: 208, ketone: five ? 202 : 215, acid: 195, ester: 195, amide: 195 }[kind];
-      const sum = [`${base} for ${{ aldehyde: 'a C=C beside CHO', ketone: five ? 'an enone in a ring of five' : 'an enone', acid: 'a C=C beside COOH', ester: 'a C=C beside COOR', amide: 'a C=C beside CONR₂' }[kind]}`], many = new Map();
+      const sum = [`${base} for ${{ aldehyde: 'a C=C beside CHO', ketone: five ? 'an enone in a ring of five' : 'an enone', acid: 'a C=C beside COOH', ester: 'a C=C beside COOR', amide: 'a C=C beside CONR₂' }[kind]}`], many = new Map(), left = new Set();
       let nm = base;
       const plus = (by, what) => { if (!by) return; nm += by; const k = `${by} (${what})`; many.set(k, (many.get(k) || 0) + 1); };
       if (n > 2) for (let k = 2; k < n; k++) plus(30, 'one more C=C');
@@ -524,17 +529,18 @@ function find(mol) {
           else if (y.el === 17) plus([15, 12, 12, 12][at], `Cl at ${name}`);
           else if (y.el === 35) plus([25, 30, 25, 25][at], `Br at ${name}`);
           else if (y.el === 8) { if (neighbours(y).some(oxo)) plus(6, `OCOR at ${name}`); else if (hydrogens(y).length) plus([35, 30, 50, 50][at], `OH at ${name}`); else plus([35, 30, 17, 31][at], `OR at ${name}`); }
+          else if (!donors.includes(y)) left.add(`${y.q > 0 ? `${EL[y.el].sym}⁺` : y.el === 16 ? 'SO₂ or SO' : EL[y.el].sym} at ${name}`);
           else if (y.el === 7) plus([30, 95, 95, 95][at], `N at ${name}`);
           else if (y.el === 16) plus([30, 85, 85, 85][at], `S at ${name}`);
         }
       });
       cc.forEach((l) => { for (let k = outside(l); k > 0; k--) plus(5, 'C=C outside a ring'); });
-      return { n, links, nm, sum: [...sum, ...[...many].map(([w, times]) => (times > 1 ? `${times} × ${w}` : w))].join(' + ') };
+      return { n, links, nm, left, sum: [...sum, ...[...many].map(([w, times]) => (times > 1 ? `${times} × ${w}` : w))].join(' + ') };
     });
     const far = done.sort((p, q) => q.n - p.n || q.nm - p.nm)[0], all = [...far.links.flat(), ...donors.filter((x) => neighbours(x).some((y) => far.links.slice(1).flat().includes(y)))];
     if (far.n > 4) { if (done.length > 1 || !fieserKuhn(far.links, all, 'polyene with C=O')) return false; return true; }
     const triple = far.links.some(([a, b]) => mol.bondBetween(a, b).order === 3), of = `C=C conjugated with ${{ aldehyde: 'an aldehyde', ketone: 'a ketone', acid: 'an acid', ester: 'an ester', amide: 'an amide' }[kind]}`;
-    add(PI, of, far.nm, 4.05 + 0.15 * (far.n - 2), all, { off: 10, how: 'rule', sum: far.sum.includes(' + ') ? far.sum : '', note: `Woodward and Fieser's rules for a C=O conjugated with C=C${done.length > 1 ? ', used on the side that gives the longest wavelength' : ''}${triple ? '. They are made for C=C, and here used for a triple bond too' : ''}.` });
+    add(PI, of, far.nm, 4.05 + 0.15 * (far.n - 2), all, { off: 10, how: 'rule', sum: far.sum.includes(' + ') ? far.sum : '', note: `Woodward and Fieser's rules for a C=O conjugated with C=C${done.length > 1 ? ', used on the side that gives the longest wavelength' : ''}${triple ? '. They are made for C=C, and here used for a triple bond too' : ''}.${far.left.size ? ` They have no number for a group without a lone pair to share: ${[...far.left].join(', ')} is left out.` : ''}` });
     lonePairs(core, far.nm, 4);
     return true;
   }
@@ -670,9 +676,9 @@ const rainbow = (lay, tall) => `<g class="rainbow">${RAINBOW.map(([nm, fill], k)
 
 /** A long name is cut, so that what the chart is stays in sight. */
 function heading(title, what, room, size) {
-  const letters = [...title];
+  const letters = [...title].slice(0, 300);
   if (!title) return what[0].toUpperCase() + what.slice(1);
-  if (widthOf(`${title}: ${what}`, size) <= room) return `${title}: ${what}`;
+  if (letters.length < 300 && widthOf(`${title}: ${what}`, size) <= room) return `${title}: ${what}`;
   while (letters.length && widthOf(`${letters.join('')}…: ${what}`, size) > room) letters.pop();
   return `${letters.join('').trim()}…: ${what}`;
 }

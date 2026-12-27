@@ -41,8 +41,18 @@ export function eigen(matrix) {
   return { values: order.map((i) => a[i][i]), vectors: order.map((i) => v[i]) };
 }
 
+/** Flat places for the atoms, from the bonds alone, so that a twisted or mirrored shape gives the same answer: distances counted in bonds,
+ *  as in a chain drawn in zigzag and in rings of six, laid out in the plane that keeps them best. */
+function lay(near, steps) {
+  const n = near.length, ways = (i, j) => (steps[i][j] < 2 ? 1 : near[j].reduce((s, k) => s + (steps[i][k] === steps[i][j] - 1 ? ways(i, k) : 0), 0));
+  const far = steps.map((r, i) => r.map((d, j) => (d < 3 ? [0, 1.4, 2.42][d] : d === 3 ? (ways(i, j) > 1 ? 2.8 : 3.7) : d * 1.22) ** 2));
+  const mean = far.map((r) => r.reduce((s, x) => s + x, 0) / n), all = mean.reduce((s, x) => s + x, 0) / n;
+  const { values, vectors } = eigen(far.map((r, i) => r.map((x, j) => (mean[i] + mean[j] - all - x) / 2)));
+  return near.map((_, i) => [n - 1, n - 2].map((k) => (k < 0 ? 0 : vectors[k][i] * Math.sqrt(Math.max(0, values[k])))));
+}
+
 /** The excited states of a π system: [{ nm, f: how strongly it takes up light, on: [how much each atom takes part…] }…], from the lowest.
- *    nodes  [{ kind: a key of ORBITAL, n: its electrons, at: [x, y, z], eased: eV by which alkyl groups on it loosen them }…]
+ *    nodes  [{ kind: a key of ORBITAL, n: its electrons, eased: eV by which alkyl groups on it loosen them }…]
  *    links  [[i, j]…]
  *  null when an electron is left alone, or nothing can be excited. */
 export function excitations(nodes, links) {
@@ -54,6 +64,7 @@ export function excitations(nodes, links) {
   const repel = (i, j, r) => 14.397 / (r + 28.794 / (own[i][1] + own[j][1]));
   const G = nodes.map((_, i) => nodes.map((_, j) => (i === j ? own[i][1] : repel(i, j, APART[steps[i][j]] || steps[i][j] * 1.15))));
   const link = links.map(([i, j]) => LINK[[nodes[i], nodes[j]].map((a) => a.kind[0].toUpperCase()).sort().join('')] || LINK.other);
+  const at = lay(near, steps);
   let P = nodes.map((a, i) => nodes.map((_, j) => (i === j ? a.n : 0))), F, orbitals;
   for (const [i, j] of links) P[i][j] = P[j][i] = 0.6;
   let basis = null;
@@ -80,10 +91,10 @@ export function excitations(nodes, links) {
   const dot = (p, q) => { let s = 0; for (let k = 0; k < n; k++) s += p[k] * q[k]; return s; };
   const mixed = eigen(pairs.map(([i, a], p) => pairs.map(([j, b], q) => (p === q ? e[a] - e[i] : 0) + 2 * dot(product(i, a)[0], product(j, b)[1]) - dot(product(i, j)[0], product(a, b)[1]))));
   return mixed.values.map((ev, s) => {
-    const u = mixed.vectors[s], move = [0, 0, 0], on = Array(n).fill(0);
+    const u = mixed.vectors[s], move = [0, 0], on = Array(n).fill(0);
     pairs.forEach(([i, a], p) => {
       const d = product(i, a)[0];
-      for (let k = 0; k < n; k++) { for (let x = 0; x < 3; x++) move[x] += Math.SQRT2 * u[p] * d[k] * nodes[k].at[x]; on[k] += u[p] ** 2 * (c[i][k] ** 2 + c[a][k] ** 2) / 2; }
+      for (let k = 0; k < n; k++) { for (let x = 0; x < 2; x++) move[x] += Math.SQRT2 * u[p] * d[k] * at[k][x]; on[k] += u[p] ** 2 * (c[i][k] ** 2 + c[a][k] ** 2) / 2; }
     });
     const seen = TUNED[0] + TUNED[1] * ev;
     return { nm: 1239.84 / Math.max(0.5, seen), f: 0.0875 * seen * move.reduce((m, x) => m + x * x, 0), on };
