@@ -9,6 +9,7 @@ import { EL } from './periodic.js';
 import { stereoLabels } from './stereo.js';
 import { records, writeMol, writeXyz, toSmiles, unpack } from './formats.js';
 import { skeletalSvg } from './skeletal.js';
+import { newman, newmanSvg } from './newman.js';
 import { textStl } from './stl.js';
 import { symmetry, symmetryWords } from './symmetry.js';
 import * as V from './vec.js';
@@ -81,6 +82,23 @@ export function createAgent(app, tools) {
         [k.what === 'plane' ? 'normals' : 'directions']: k.what === 'centre' ? undefined : k.items.map(({ dir }) => dir.map((x) => round(x, 3))),
       })),
     };
+  }
+
+  /** A Newman projection in words: what is in front and behind, and where each points. */
+  function newmanOf(n) {
+    const list = (s) => s.map((x) => ({ atom: x.atom.i, group: x.label, angle: round(x.angle, 1) }));
+    return {
+      front_atom: n.j.i, back_atom: n.k.i, arrangement: n.arrangement || undefined, relation: n.relation || undefined,
+      front: list(n.front), back: list(n.back), in_line_with_the_bond: n.hidden.length ? n.hidden.map((x) => x.i) : undefined,
+    };
+  }
+
+  /** The Newman projection of a bond, the first atom in front, or of the one being turned. */
+  function newmanDrawing(bond, title) {
+    if (bond != null && (!Array.isArray(bond) || bond.length !== 2)) throw new Error('bond is the two bonded atoms: [a, b]');
+    const tw = state.twist;
+    if (!bond && !tw) throw new Error('Give bond, the two bonded atoms with the front one first: no bond is being turned');
+    return newmanSvg(bond ? newman(state.mol, ...bond.map(atomAt)) : newman(state.mol, tw.j, tw.k, tw), { title });
   }
 
   const atomAt = (i) => {
@@ -230,12 +248,13 @@ export function createAgent(app, tools) {
       if (lowest) app.goToLowest();
       else if (angle != null) { app.twistTo(angle / DEG); app.settleHeld(); }
       await rest();
-      if (along) { app.lookAlong(tw.j, tw.k); await rest(); }
+      if (along) { app.lookAlong(tw); await rest(); }
       return {
         dihedral: round(V.dihedral(tw.i.p, tw.j.p, tw.k.p, tw.l.p) * DEG, 1),
         atoms: [tw.i, tw.j, tw.k, tw.l].map((x) => x.i),
         above_lowest_kj_mol: round(Math.max(0, tw.energy - tw.scan.low), 1),
         curve: tw.scan.points.map((q) => [Math.round(q.phi), round(q.e - tw.scan.low, 1)]),
+        newman: newmanOf(newman(state.mol, tw.j, tw.k, tw)),
       };
     },
 
@@ -256,11 +275,11 @@ export function createAgent(app, tools) {
 
     take_picture: () => ({ image: app.picture().toDataURL('image/png').split(',')[1] }),
 
-    export_molecule({ format }) {
+    export_molecule({ format, bond }) {
       filled();
       const title = state.name || formulaText(state.mol);
-      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
-      if (!write) throw new Error('format is mol, xyz, smiles, svg, stl or link');
+      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), newman: () => newmanDrawing(bond, title), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
+      if (!write) throw new Error('format is mol, xyz, smiles, svg, newman, stl or link');
       return { text: write() };
     },
 

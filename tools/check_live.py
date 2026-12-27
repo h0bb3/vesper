@@ -1,9 +1,9 @@
 """Opens the published site as a phone would and checks that it works there: the page loads, nothing covers anything else, a molecule can be
-built with a finger, files dropped on it open, mirror images are made, dipoles are shown, the electrostatic surface, hydrogen bonds and symmetry are drawn, functional groups light up, 2D formulas are drawn and saved, STL models are saved, the examples and PubChem answer, an AI agent reaches the page through the relay, and the files a
+built with a finger, files dropped on it open, mirror images are made, dipoles are shown, the electrostatic surface, hydrogen bonds and symmetry are drawn, functional groups light up, 2D formulas and Newman projections are drawn and saved, STL models are saved, the examples and PubChem answer, an AI agent reaches the page through the relay, and the files a
 link preview or a home screen needs exist.
 Visits by this script are not counted.
 
-    python tools/check_live.py [url] [part ...]     a part: layout, drop, mirror, polarity, surface, hbonds, symmetry, groups, skeletal, stl or page; without any, all
+    python tools/check_live.py [url] [part ...]     a part: layout, drop, mirror, polarity, surface, hbonds, symmetry, groups, skeletal, newman, stl or page; without any, all
 """
 import json
 import sys
@@ -19,6 +19,7 @@ import e2e_drop  # noqa: E402
 import e2e_groups  # noqa: E402
 import e2e_hbonds  # noqa: E402
 import e2e_mirror  # noqa: E402
+import e2e_newman  # noqa: E402
 import e2e_polarity  # noqa: E402
 import e2e_skeletal  # noqa: E402
 import e2e_stl  # noqa: E402
@@ -85,7 +86,7 @@ def wide():
 
 def main():
     parts = {'layout': lambda: run_all([s for s in SIZES if s[0] in ((390, 844), (844, 390), (1440, 900))], visit=first_visit)}
-    for name, script in (('drop', e2e_drop), ('mirror', e2e_mirror), ('polarity', e2e_polarity), ('surface', e2e_surface), ('hbonds', e2e_hbonds), ('symmetry', e2e_symmetry), ('groups', e2e_groups), ('skeletal', e2e_skeletal), ('stl', e2e_stl)):
+    for name, script in (('drop', e2e_drop), ('mirror', e2e_mirror), ('polarity', e2e_polarity), ('surface', e2e_surface), ('hbonds', e2e_hbonds), ('symmetry', e2e_symmetry), ('groups', e2e_groups), ('skeletal', e2e_skeletal), ('newman', e2e_newman), ('stl', e2e_stl)):
         parts[name] = lambda script=script: script.run_all(visit=first_visit)
     chosen = [a for a in sys.argv[1:] if '://' not in a] or [*parts, 'page']
     if set(chosen) - {*parts, 'page'}:
@@ -148,6 +149,8 @@ def page():
         check('and brings up a molecule in it', [json.loads(got['content'][0]['text'])['formula'], formula()], ['C₆H₆', 'C₆H₆'])
         got = ask(address, 'tools/call', name='export_molecule', arguments={'format': 'svg'})
         check('and hands over its 2D formula', got['content'][0]['text'], lambda t: t.startswith('<svg xmlns=') and t.count('<path') == 9)
+        got = ask(address, 'tools/call', name='export_molecule', arguments={'format': 'newman', 'bond': [0, 1]})
+        check('and a Newman projection along one of its bonds', got['content'][0]['text'], lambda t: t.startswith('<svg xmlns=') and 'Benzene: Newman projection' in t)
         got = ask(address, 'tools/call', name='export_molecule', arguments={'format': 'stl'})
         check('and a model of it for a 3D printer', got['content'][0]['text'], lambda t: t.startswith('solid Vesper Benzene\nfacet normal ') and t.endswith('endsolid Vesper Benzene\n'))
         got = ask(address, 'tools/call', name='undo', arguments={})

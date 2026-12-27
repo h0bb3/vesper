@@ -558,14 +558,14 @@ function wedge(mol, centres, places) {
 
 const SCALE = 40, FONT = 16, SMALL = 11.5, LINE = 1.9, GAP = 6.2;      // pixels for a bond, letters, figures, a stroke, and between the strokes of a double bond
 /** Colours of the letters: on white paper, and as the page's own variables, which follow light and dark. */
-const HUES = { 7: 'n', 8: 'o', 9: 'hal', 17: 'hal', 35: 'br', 53: 'i', 15: 'p', 16: 's' };
-const PAPER = { line: '#111111', n: '#2447c4', o: '#c4161c', hal: '#1a7f2e', br: '#9a3b12', i: '#7a1fa2', p: '#b35400', s: '#7a6000' };
-const PAGE = Object.fromEntries(Object.keys(PAPER).map((k) => [k, k === 'line' ? 'var(--ink)' : `var(--atom-${k})`]));
+export const HUES = { 7: 'n', 8: 'o', 9: 'hal', 17: 'hal', 35: 'br', 53: 'i', 15: 'p', 16: 's' };
+export const PAPER = { line: '#111111', n: '#2447c4', o: '#c4161c', hal: '#1a7f2e', br: '#9a3b12', i: '#7a1fa2', p: '#b35400', s: '#7a6000' };
+export const PAGE = Object.fromEntries(Object.keys(PAPER).map((k) => [k, k === 'line' ? 'var(--ink)' : `var(--atom-${k})`]));
 
 const WIDTHS = { i: 0.23, l: 0.23, r: 0.34, t: 0.28, f: 0.28, I: 0.28, m: 0.84, M: 0.84, W: 0.95, C: 0.73, H: 0.73, N: 0.73, O: 0.78, S: 0.67, F: 0.61, P: 0.67, B: 0.67, '•': 0.35, '+': 0.59, '−': 0.59 };
-const widthOf = (text, size) => [...text].reduce((s, c) => s + (WIDTHS[c] || 0.57), 0) * size;
-const n1 = (x) => String(+x.toFixed(1));
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+export const widthOf = (text, size) => [...text].reduce((s, c) => s + (WIDTHS[c] || 0.57), 0) * size;
+export const n1 = (x) => String(+x.toFixed(1));
+export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
   .replace(/[^\t\n\r\x20-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, '');      // what XML cannot hold
 
 /** The skeletal formula as the text of an SVG file, on white. `page`: for Vesper's own page instead, in its colours and with no ground. */

@@ -120,6 +120,15 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 - The panel's drawing uses the page's variables (`--atom-n` …), so it follows light and dark by itself. The file has colours of its own on a white ground, since black on nothing disappears in a dark viewer. Letters are measured with a table of widths for Arial, not in the browser.
 - The work grows by the square of the size. `work` in `layRings` and `left` in `untangle` cap it, so that the largest molecules take about a second: the page stands still meanwhile.
 
+## Newman projection
+
+- `newman` in `src/newman.js` reads the shape, `newmanSvg` draws it. The front atom's reference group is always up and the back turns, also when the user drags the front end: only the angle between them means anything. `lookAlong` in `src/app.js` puts the same group up, so 3D and the drawing agree.
+- Eclipsed, the back is drawn 14° aside, less and less up to 26°. The side must change somewhere: at −1°, not at 0°, where a held angle trembles and the drawing would flicker.
+- Staggered and eclipsed are told from all bonds at both ends (the mean of three times their angles), not from the dihedral alone, and only between sp³ atoms. Anti, gauche and syn are said only when each end has exactly one group that is not hydrogen: with more, which two are meant is a matter of taste.
+- An atom in line with the bond (nitriles, the far F of an SF₅) has no direction there. `reference` takes such an atom last, for the dihedral of Twist too.
+- Labels keep outside the circle where the bonds end, so they never lie on a bond, and step apart round it. The size of the drawing is that of its longest label at any angle, so it stands still while it turns. A label over six letters and figures is shortened with R.
+- `showCard` replaces only the parts marked `data-part` while a bond turns: the curve stays under the finger, and the buttons keep the focus and a press that has begun.
+
 ## 3D printing (STL)
 
 - `src/stl.js` gives each ball and each rod a closed skin of its own, overlapping, and leaves the joining to the slicer. A rod ends a little *past* the middle of its atom: ending at the middle, two rods in line (CO₂) would share an end face, corners and all, and edges with four triangles are what slicers call broken. In Sticks the balls are 4 % wider than the rods for the same reason, and to hide the rod's end.

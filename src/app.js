@@ -9,6 +9,7 @@ import { Camera, Scene, pick, pickDashes, drawOverlay, dipoleArrow, symmetryShap
 import { stereoLabels, isOwnMirror } from './stereo.js';
 import { parseMol, records, writeMol, writeSdf, writeXyz, pack, unpack, toSmiles } from './formats.js';
 import { skeletalSvg } from './skeletal.js';
+import { newman, newmanSvg, conformation, angleText, reference } from './newman.js';
 import { binaryStl, MM } from './stl.js';
 import { Skin, surfaceRadius } from './surface.js';
 import { symmetry, symmetryWords, kindWords } from './symmetry.js';
@@ -437,13 +438,15 @@ function cardHtml() {
       <p>${lit ? `<b>${lit.name}</b>: ${GROUP_KINDS[lit.name]}` : 'Tap a group to see where it is'}</p>`;
   }
   if (state.tool === 'twist' && state.twist) {
-    const tw = state.twist, phi = V.dihedral(tw.i.p, tw.j.p, tw.k.p, tw.l.p) * DEG;
+    const tw = state.twist, phi = V.dihedral(tw.i.p, tw.j.p, tw.k.p, tw.l.p) * DEG, seen = newman(mol, tw.j, tw.k, tw), words = conformation(seen);
     const floor = tw.scan && tw.scan.done ? tw.scan.low : null;
     const rel = floor != null && tw.energy != null ? Math.max(0, tw.energy - floor) : null;
-    return `<div class="big">${phi.toFixed(1)}° <small>dihedral ${symbols([tw.i, tw.j, tw.k, tw.l])}</small></div>
-      <p>${rel == null ? 'Working out the energy of a full turn…' : `<b>${rel.toFixed(1)} kJ/mol</b> above the lowest point of the turn`}</p>
-      <canvas id="curve" aria-label="Energy against the angle of the turn"></canvas>
-      <div class="row"><button class="btn" data-act="newman">Look along the bond</button><button class="btn" data-act="lowest"${floor == null ? ' disabled' : ''}>Go to the lowest</button></div>`;
+    return `<div class="turn"><div id="newman" data-part>${newmanSvg(seen, { page: true })}</div>
+      <div data-part><div class="big">${angleText(phi)} <small>dihedral <span>${symbols([tw.i, tw.j, tw.k, tw.l])}</span></small></div>
+      ${words ? `<p><b>${words[0].toUpperCase()}${words.slice(1)}</b></p>` : ''}
+      <p>${rel == null ? 'Working out the energy of a full turn…' : `<b>${rel.toFixed(1)} kJ/mol</b> above the lowest point of the turn`}</p></div>
+      <canvas id="curve" aria-label="Energy against the angle of the turn"></canvas></div>
+      <div class="row"><button class="btn" data-act="newman" title="Look along the bond in 3D">Look along</button><button class="btn" data-act="lowest" title="Go to the lowest point of the turn"${floor == null ? ' disabled' : ''}>Lowest</button><button class="btn" data-act="newman-svg" title="Save the Newman projection as an SVG file">Save SVG</button></div>`;
   }
   if (state.tool !== 'inspect' || !state.selected.length) return '';
   const s = state.selected;
@@ -471,12 +474,14 @@ let shownCard = '';
 function showCard() {
   const html = cardHtml(), card = $('#card');
   if (html !== shownCard) {
-    // while a finger is on the curve only the numbers change: the curve must stay the same element
-    if (state.twist && $('#curve') && html && shownCard && curveHeld) {
-      const fresh = document.createElement('div');
-      fresh.innerHTML = html;
-      card.querySelector('.big').innerHTML = fresh.querySelector('.big').innerHTML;
-      card.querySelector('p').innerHTML = fresh.querySelector('p').innerHTML;
+    // while a bond turns only the drawing and the numbers change: the curve must stay the same element under the finger, and
+    // the buttons keep the focus and a press that has begun
+    const fresh = document.createElement('div');
+    if ($('#curve')) fresh.innerHTML = html;
+    if ($('#curve', fresh)) {
+      const parts = fresh.querySelectorAll('[data-part]');
+      card.querySelectorAll('[data-part]').forEach((e, n) => { e.innerHTML = parts[n].innerHTML; });
+      $('[data-act=lowest]', card).disabled = $('[data-act=lowest]', fresh).disabled;
     } else card.innerHTML = html;
     shownCard = html;
     card.hidden = !html;
@@ -617,8 +622,7 @@ function chooseTwist(bond) {
   const A = side(bond.a), B = side(bond.b);
   if (A.length < 2 || B.length < 2) return toast('Nothing turns here: pick a bond with atoms on both of its ends');
   const [j, k, sideJ, sideK] = A.length <= B.length ? [bond.b, bond.a, B, A] : [bond.a, bond.b, A, B];      // the k side is the smaller
-  const ref = (x, not) => neighbours(x).filter((n) => n !== not).sort((p, q) => q.el - p.el || q.bonds.length - p.bonds.length)[0];
-  const tw = { bond, j, k, i: ref(j, k), l: ref(k, j), sideJ, sideK, scan: null, energy: null };
+  const tw = { bond, j, k, i: reference(j, k), l: reference(k, j), sideJ, sideK, scan: null, energy: null };
   // which way the dihedral goes when the k side turns right-handedly about j to k
   const axis = V.norm(V.sub(k.p, j.p));
   const before = V.dihedral(tw.i.p, j.p, k.p, tw.l.p), after = V.dihedral(tw.i.p, j.p, k.p, V.rotateAbout(tw.l.p, k.p, axis, 0.05));
@@ -736,10 +740,10 @@ function goToLowest() {
   settleHeld();
 }
 
-/** Turns the view so that atom j covers atom k: a Newman projection of the bond between them. */
-function lookAlong(j, k) {
+/** Turns the view so that atom j covers atom k, with i up: as the Newman projection on the card. */
+function lookAlong({ i, j, k }) {
   const back = V.norm(V.sub(j.p, k.p));
-  let up = camera.axes().up;
+  let up = V.norm(V.sub(i.p, j.p));
   up = V.addScaled(up, back, -V.dot(up, back));
   up = V.len(up) < 0.05 ? V.perpendicular(back) : V.norm(up);
   flyTo({ target: V.lerp(j.p, k.p, 0.5), q: V.qFromBasis(V.cross(up, back), up, back) }, 500);
@@ -996,7 +1000,8 @@ $('#card').addEventListener('click', (e) => {
   else if (what === 'element') showElement(b.dataset.element);
   else if (what === 'element-next' || what === 'element-back') stepElement(what === 'element-next' ? 1 : -1);
   else if (what === 'groups-close') closeGroups();
-  else if (what === 'newman') lookAlong(state.twist.j, state.twist.k);
+  else if (what === 'newman') lookAlong(state.twist);
+  else if (what === 'newman-svg') saveNewman();
   else if (what === 'lowest') goToLowest();
 });
 
@@ -1123,6 +1128,11 @@ const fileName = () => (state.name || formulaText(state.mol)).replace(/[^\w\-₀
 
 function saveFormula() {
   try { download(fileName() + '.svg', skeletalSvg(state.mol, { title: state.name || formulaText(state.mol) }), 'image/svg+xml'); } catch (e) { toast(e.message, 4000); }
+}
+
+function saveNewman() {
+  const tw = state.twist;
+  download(fileName() + ' Newman.svg', newmanSvg(newman(state.mol, tw.j, tw.k, tw), { title: state.name || formulaText(state.mol) }), 'image/svg+xml');
 }
 
 const STYLES = [['ball', 'Ball and stick'], ['fill', 'Space-filling'], ['stick', 'Sticks']];
@@ -1716,7 +1726,7 @@ const sheets = {
       <h3>Looking</h3>
       <p>One finger on the background turns the molecule, two fingers zoom, slide and roll it. With a mouse: drag, wheel, and right-drag to slide. The eye button changes the style and shows <b>lone pairs</b>, <b>R/S, E/Z</b> labels and <b>polarity</b>: δ+ and δ− on the atoms and an arrow for the dipole, whose crossed end is the positive one. The <b>electrostatic surface</b> there is red where the molecule is negative and blue where it is positive. <b>Hydrogen bonds</b> are dashed lines, within a molecule or between two: the examples have some. <b>Symmetry</b> draws the mirror planes, the rotation axes and the centre of inversion.</p>
       <h3>Learning from it</h3>
-      <p><b>Measure</b>: tap one atom for its hybridisation, shape (AXE notation) and formal charge; two, three or four atoms for a distance, angle or dihedral. <b>Twist</b>: tap a bond to see the energy of a full turn around it, and drag to the conformer you want: staggered and eclipsed ethane, anti and gauche butane. <b>Move</b>: pull an atom and feel a ring resist. Tap the formula for the <b>2D skeletal formula</b>, the molar mass, <b>functional groups</b> (tap one to light it up in the molecule), polarity, the point group (tap an axis or a plane to see it), hydrogen bond donors and acceptors, SMILES and the name from PubChem.</p>
+      <p><b>Measure</b>: tap one atom for its hybridisation, shape (AXE notation) and formal charge; two, three or four atoms for a distance, angle or dihedral. <b>Twist</b>: tap a bond to see the energy of a full turn around it, and drag to the conformer you want: staggered and eclipsed ethane, anti and gauche butane. The <b>Newman projection</b> beside it turns with the bond. <b>Move</b>: pull an atom and feel a ring resist. Tap the formula for the <b>2D skeletal formula</b>, the molar mass, <b>functional groups</b> (tap one to light it up in the molecule), polarity, the point group (tap an axis or a plane to see it), hydrogen bond donors and acceptors, SMILES and the name from PubChem.</p>
       <h3>With an AI agent</h3>
       <p>Claude Code, Codex, ChatGPT and other AI agents can work in Vesper: ask for a molecule and it comes up here. ${mayConnect ? 'Choose <b>Connect an AI agent</b> in the menu. ' : ''}<a href="https://github.com/h0bb3/vesper#let-an-ai-agent-drive-it" target="_blank" rel="noopener">What an agent can do</a>.</p>
       <h3>What it is not</h3>

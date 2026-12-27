@@ -22,7 +22,7 @@ Vesper keeps the chemistry straight while you do: hydrogens fill the open valenc
 **Learn from what you built.**
 
 - **Measure**: one atom gives its hybridisation, its shape with AXE notation, lone pairs and formal charge. Two, three or four atoms give a distance, an angle or a dihedral.
-- **Twist**: tap a bond to see the energy of a full turn around it, and drag to any conformer. Staggered and eclipsed ethane, anti and gauche butane.
+- **Twist**: tap a bond to see the energy of a full turn around it, and drag to any conformer. Staggered and eclipsed ethane, anti and gauche butane. The **Newman projection** beside the curve turns with the bond and says which conformer it is; **Save SVG** keeps it, and **Look along** shows the same in 3D.
 - **Move**: pull an atom and watch the rest follow and settle.
 - Show lone pairs, R/S labels at stereocentres and E/Z at double bonds.
 - **Polarity and dipole** (the eye at the side) puts δ+ and δ− on atoms in polar bonds and an arrow through a polar molecule, from its positive side to its negative: water has one, carbon dioxide does not. Twist 1,2-dichloroethane from anti to gauche and the arrow appears.
@@ -37,7 +37,7 @@ Vesper keeps the chemistry straight while you do: hydrogens fill the open valenc
 
 **Start from something.** 90 examples to search by name (VSEPR shapes, ions, functional groups, stereochemistry, hydrogen bonds, biomolecules, medicines), any molecule in PubChem by name, SMILES or formula, also salts, or a MOL or SDF file, chosen in the menu or dropped on the page. When an SDF file holds several molecules, you choose one from a list, or save them all to *My molecules*. A flat drawing becomes 3D, with the R and S its wedges say.
 
-**Keep and share.** A link that holds the whole molecule, a picture, a 2D formula as SVG, a MOL or XYZ file, an STL file for a 3D printer, or a list kept in the browser, which can be searched by name or formula, saved as one SDF file and opened on another device. Once opened, Vesper also works without a connection and can be installed as an app.
+**Keep and share.** A link that holds the whole molecule, a picture, a 2D formula or a Newman projection as SVG, a MOL or XYZ file, an STL file for a 3D printer, or a list kept in the browser, which can be searched by name or formula, saved as one SDF file and opened on another device. Once opened, Vesper also works without a connection and can be installed as an app.
 
 **Light or dark.** Vesper is dark where your device asks for dark. Under *How it is drawn* (the eye at the side) you can choose one yourself.
 
@@ -63,9 +63,9 @@ What an agent can do:
 | `load_molecule` | opens a molecule by name, SMILES, formula, PubChem number, the text of a MOL or SDF file (`record` picks one of several), Vesper link, or from *My molecules* |
 | `get_molecule` | reads out formula, molar mass, SMILES, rings, functional groups, strain energy, polarity, symmetry (point group, axes, planes, centre), hydrogen bonds with donors and acceptors, and each atom's position, shape, hybridisation, lone pairs, charge and R/S |
 | `edit_molecule` | adds, changes, joins and removes atoms, bonds, groups and charges |
-| `measure`, `twist_bond` | distances, angles and dihedrals; conformers and the energy of a full turn |
+| `measure`, `twist_bond` | distances, angles and dihedrals; conformers, the energy of a full turn and the Newman projection in words |
 | `set_view`, `take_picture` | style, labels, lone pairs, polarity, the electrostatic surface, hydrogen bonds, symmetry, light or dark, turning and zooming; a PNG |
-| `export_molecule` | MOL, XYZ, SMILES, the 2D formula as SVG, an STL model for a 3D printer (as text, hundreds of kB or more), or a link |
+| `export_molecule` | MOL, XYZ, SMILES, the 2D formula or a Newman projection as SVG, an STL model for a 3D printer (as text, hundreds of kB or more), or a link |
 | `identify_molecule`, `list_examples`, `saved_molecules`, `undo`, `redo` | the name from PubChem, the examples and groups, *My molecules*, and back and forth |
 
 ### On your own computer only
@@ -135,7 +135,7 @@ python -m http.server 8000
 python tools/run_tests.py
 ```
 
-This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless browser, then the scripts that use the page with a finger (`tools/e2e_build.py`), with a mouse (`tools/e2e_mouse.py`), with the keyboard in the panels (`tools/e2e_panels.py`), at five screen sizes to see that nothing covers anything else (`tools/e2e_layout.py`), with files dropped on the page (`tools/e2e_drop.py`), with mirror images (`tools/e2e_mirror.py`), with dipoles shown (`tools/e2e_polarity.py`), with the electrostatic surface (`tools/e2e_surface.py`), with hydrogen bonds (`tools/e2e_hbonds.py`), with symmetry (`tools/e2e_symmetry.py`), with functional groups lit (`tools/e2e_groups.py`), with 2D formulas drawn and saved (`tools/e2e_skeletal.py`), with models for a 3D printer saved (`tools/e2e_stl.py`) and as an AI agent through the MCP server (`tools/e2e_agent.py`).
+This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless browser, then the scripts that use the page with a finger (`tools/e2e_build.py`), with a mouse (`tools/e2e_mouse.py`), with the keyboard in the panels (`tools/e2e_panels.py`), at five screen sizes to see that nothing covers anything else (`tools/e2e_layout.py`), with files dropped on the page (`tools/e2e_drop.py`), with mirror images (`tools/e2e_mirror.py`), with dipoles shown (`tools/e2e_polarity.py`), with the electrostatic surface (`tools/e2e_surface.py`), with hydrogen bonds (`tools/e2e_hbonds.py`), with symmetry (`tools/e2e_symmetry.py`), with functional groups lit (`tools/e2e_groups.py`), with 2D formulas drawn and saved (`tools/e2e_skeletal.py`), with Newman projections turned and saved (`tools/e2e_newman.py`), with models for a 3D printer saved (`tools/e2e_stl.py`) and as an AI agent through the MCP server (`tools/e2e_agent.py`).
 
 `python tools/check_pubchem.py` needs the network: it asks PubChem to name each of the 90 examples from the SMILES Vesper writes, which checks the SMILES and the stereochemistry in it against a database that knows. It also opens molecules by SMILES and by formula.
 
@@ -151,6 +151,7 @@ This needs Python 3 and Chrome. It runs the unit tests of `test/` in a headless 
 | `src/stereo.js` | R/S and E/Z, and whether a molecule is its own mirror image |
 | `src/symmetry.js` | the point group of a shape, its axes, planes and centre, and what they mean in words |
 | `src/skeletal.js` | the 2D skeletal formula: its layout, its wedges and its SVG |
+| `src/newman.js` | the Newman projection along a bond: its groups, the name of the conformer and its SVG |
 | `src/surface.js` | the electrostatic surface: its shape, its colours, and when it is made anew |
 | `src/stl.js` | the solid model for a 3D printer, as binary and text STL |
 | `src/formats.js` | MOL, XYZ, SMILES and the link format |

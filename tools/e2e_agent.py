@@ -136,8 +136,18 @@ def main():
         check('the page shows it too', p.js('document.querySelector("#card .big").textContent'), lambda t: t.startswith(f"{got['distance']:.3f}"))
         got = use('twist_bond', bond=inner, angle=60)
         check('butane turned to gauche', [abs(got['dihedral']), got['above_lowest_kj_mol'], len(got['curve'])], lambda v: 55 < v[0] < 72 and 3 < v[1] < 6 and v[2] == 36)
+        n = got['newman']
+        check('and the Newman projection in words', [[n['front_atom'], n['back_atom']] in (inner, inner[::-1]), n['arrangement'], n['relation'], sorted(s['group'] for s in n['front']), sorted(s['group'] for s in n['back'])],
+              [True, 'staggered', 'gauche', ['CH₃', 'H', 'H'], ['CH₃', 'H', 'H']])
+        svg = Path(folder) / 'newman.svg'
+        use('export_molecule', format='newman', path=str(svg))
+        check('and as an SVG, of the bond being turned', svg.read_text(encoding='utf-8'), lambda t: t.startswith('<svg xmlns=') and 'Butane: Newman projection, ' in t and 'gauche, staggered</title>' in t and t.count('<path') == 6)
         got = use('twist_bond', bond=inner, lowest=True, look_along=True)
         check('and to its lowest, anti', [abs(got['dihedral']), got['above_lowest_kj_mol']], lambda v: v[0] > 175 and v[1] < 0.3)
+        check('a Newman projection needs a bond when none is being turned', [use('load_molecule', name='Butane')['formula'], use('export_molecule', format='newman')], lambda v: v[1].startswith('Give bond'))
+        check('of a bond that is given, nothing is changed on the page', [use('export_molecule', format='newman', bond=inner).count('<path'), p.js('vesper.state.twist')], [6, None])
+        check('and says what is wrong with others', [use('export_molecule', format='newman', bond=b) for b in ([inner[0], inner[0]], [0], [0, 99])],
+              lambda v: 'not bonded' in v[0] and 'two bonded atoms' in v[1] and 'no atom 99' in v[2])
         use('load_molecule', name='Benzene')
         check('a bond in a ring does not turn', use('twist_bond', bond=[0, 1]), lambda t: 'ring' in t)
 

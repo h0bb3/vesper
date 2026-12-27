@@ -40,7 +40,7 @@ FREE = '(() => { const i = vesper.camera.inset; return Math.round(innerHeight - 
 READABLE = '''(() => {
   const card = document.querySelector('#card'), c = card.getBoundingClientRect();
   if (card.scrollWidth > card.clientWidth) return 'wider than the card';
-  for (const e of card.querySelectorAll('h3, p, button, canvas, .big')) {
+  for (const e of card.querySelectorAll('h3, p, button, canvas, .big, #newman')) {
     e.scrollIntoView({ block: 'nearest' });
     const r = e.getBoundingClientRect();
     if (r.top < c.top - 1 || r.bottom > c.bottom + 1) return 'cut off: ' + e.textContent;

@@ -66,7 +66,7 @@
   {
     "name": "twist_bond",
     "title": "Turn a bond",
-    "description": "Turns the molecule around a bond to choose a conformer, and shows the user the energy of a full turn. Returns the dihedral, which atoms define it, the energy above the lowest point (kJ/mol) and the whole curve as [angle, energy] pairs. Without angle or lowest it only shows the curve. The bond cannot be part of a ring.",
+    "description": "Turns the molecule around a bond to choose a conformer, and shows the user the energy of a full turn. Returns the dihedral, which atoms define it, the energy above the lowest point (kJ/mol) the whole curve as [angle, energy] pairs, and the Newman projection the user sees beside it (newman: which atom is in front, whether the bond is staggered, eclipsed or skew, whether the two groups that are not hydrogen are anti, gauche or syn, and each group with its angle clockwise from straight up; R in a group is the rest of the molecule). Without angle or lowest it only shows the curve. The bond cannot be part of a ring.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -110,11 +110,12 @@
   {
     "name": "export_molecule",
     "title": "Export the molecule",
-    "description": "The molecule as text: a MOL file (V2000), an XYZ file, a SMILES, an SVG drawing of its 2D skeletal formula (wedges at stereocentres), an STL model for a 3D printer (ASCII, 12 mm to an angstrom, in the style and with the hydrogens that set_view shows; hundreds of kB, a few MB for a large molecule), or a link that opens it in Vesper for anyone.",
+    "description": "The molecule as text: a MOL file (V2000), an XYZ file, a SMILES, an SVG drawing of its 2D skeletal formula (wedges at stereocentres), an SVG drawing of the Newman projection along a bond in the present shape, an STL model for a 3D printer (ASCII, 12 mm to an angstrom, in the style and with the hydrogens that set_view shows; hundreds of kB, a few MB for a large molecule), or a link that opens it in Vesper for anyone.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "format": { "type": "string", "enum": ["mol", "xyz", "smiles", "svg", "stl", "link"] }
+        "format": { "type": "string", "enum": ["mol", "xyz", "smiles", "svg", "newman", "stl", "link"] },
+        "bond": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2, "description": "For newman: the indices of the two bonded atoms, the front one first. Left out, it is the bond twist_bond turned last, if it is still shown" }
       },
       "required": ["format"]
     }
