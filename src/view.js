@@ -169,6 +169,7 @@ export function symmetryShapes(mol, { middle, kinds }, list, reach) {
 
 const AXIS = 0.032, FRAME = 0.018;
 const GLOW = { wide: 0.12, alpha: 0.38 };
+const DIM = 0.78;                                       // how far the atoms that have left a fragment fade into the background
 const DASH = { wide: 0.07, long: 0.17, gap: 0.19, veil: 0.4 };
 const HEAD = { long: 0.5, wide: 0.2 }, SHAFT = 0.065, VEIL = 0.5;
 
@@ -192,6 +193,7 @@ export class Scene {
     this.hbonds = [];     // what hydrogenBonds gives, when they are shown
     this.dashed = [];     // { bond, from, to }: where the dashes of each run
     this.lit = new Set(); // opts.lit, for the tests
+    this.dim = new Set(); // opts.dim, also for labels
     this.marks = [];      // { atom, text, x, y }: the δ+ and δ− that drawOverlay wrote
   }
 
@@ -278,21 +280,22 @@ export class Scene {
   }
 
   /** opts: { style: 'ball' | 'fill' | 'stick', pairs, polarity, hbonds, back: towards the eye, hydrogens, selected: Set, hover, marked: Set of bonds,
-   *          lit: Set of atoms and bonds that stand in a glow of the accent colour, ghost: { from, to, el }, symmetry: what symmetryShapes gives,
-   *          theme: { edge, accent, pair, dot, dipole, hbond, axis, plane, centre } } */
+   *          lit: Set of atoms and bonds that stand in a glow of the accent colour, dim: Set of atoms that fade into the background with their bonds, ghost: { from, to, el }, symmetry: what symmetryShapes gives,
+   *          theme: { edge, accent, pair, dot, dipole, hbond, axis, plane, centre, top, bottom } } */
   build(mol, opts) {
     this.ballCount = this.rodCount = this.coneCount = this.veilRodCount = this.veilConeCount = this.veilBallCount = this.sheetCount = this.glassBallCount = this.glassRodCount = 0;
-    this.atoms = []; this.bonds = []; this.pairs = []; this.lit = opts.lit || new Set();
+    this.atoms = []; this.bonds = []; this.pairs = []; this.lit = opts.lit || new Set(); this.dim = opts.dim || new Set();
     this.dipole = opts.polarity && mol.atoms.length ? dipoleArrow(mol, opts.style) : null;
     this.hbonds = opts.hbonds ? hydrogenBonds(mol) : []; this.dashed = [];
     const { style, theme } = opts, sizes = SIZES[style === 'stick' ? 'stick' : 'ball'];
-    const hidden = (a) => !opts.hydrogens && hiddenHydrogen(a);
+    const hidden = (a) => !opts.hydrogens && hiddenHydrogen(a) && !this.dim.has(a);      // an H that has left is shown, or nothing would be seen of it
+    const back = this.dim.size ? V.lerp(theme.top, theme.bottom, 0.5) : null, fade = (c, off) => (off ? V.lerp(c, back, DIM) : c);
     const outline = (thing) => (opts.selected?.has(thing) || opts.marked?.has(thing) || this.lit.has(thing) ? [theme.accent, 3.2] : opts.hover === thing ? [theme.accent, 2.2] : [theme.edge, 1.1]);
 
     for (const a of mol.atoms) {
       if (hidden(a)) continue;
-      const r = atomRadius(a, style), [edge, width] = outline(a);
-      this.ball(a.p, r, EL[a.el].color, edge, width);
+      const r = atomRadius(a, style), [edge, width] = outline(a), off = this.dim.has(a);
+      this.ball(a.p, r, fade(EL[a.el].color, off), fade(edge, off), width);
       if (this.lit.has(a)) this.ball(a.p, r + GLOW.wide, theme.accent, theme.accent, 0, GLOW.alpha);
       this.atoms.push({ atom: a, r });
     }
@@ -300,7 +303,7 @@ export class Scene {
       for (const bond of mol.bonds) {
         const { a, b } = bond;
         if (hidden(a) || hidden(b)) continue;
-        const [edge, width] = outline(bond);
+        const off = this.dim.has(a) || this.dim.has(b), [line, width] = outline(bond), edge = fade(line, off);
         const axis = V.sub(b.p, a.p), length = V.len(axis), n = V.scale(axis, 1 / (length || 1));
         const ra = atomRadius(a, style), rb = atomRadius(b, style);
         const mid = V.addScaled(a.p, n, style === 'stick' ? length / 2 : Math.min(length, Math.max(0, ra + (length - ra - rb) / 2)));
@@ -308,10 +311,10 @@ export class Scene {
         if (bond.order === 2) lines = [[-sizes.double[1], sizes.double[0]], [sizes.double[1], sizes.double[0]]];
         if (bond.order === 3) lines = [[-sizes.triple[1], sizes.triple[0]], [0, sizes.triple[0]], [sizes.triple[1], sizes.triple[0]]];
         const side = bond.order > 1 ? bondSide(bond) : [0, 0, 0];
-        for (const [off, r] of lines) {
-          const s = V.scale(side, off);
-          this.rod(V.add(a.p, s), V.add(mid, s), r, EL[a.el].color, edge, width);
-          this.rod(V.add(mid, s), V.add(b.p, s), r, EL[b.el].color, edge, width);
+        for (const [aside, r] of lines) {
+          const s = V.scale(side, aside);
+          this.rod(V.add(a.p, s), V.add(mid, s), r, fade(EL[a.el].color, off), edge, width);
+          this.rod(V.add(mid, s), V.add(b.p, s), r, fade(EL[b.el].color, off), edge, width);
         }
         const thick = bond.order === 1 ? sizes.rod : bond.order === 2 ? sizes.double[1] + sizes.double[0] : sizes.triple[1] + sizes.triple[0];
         if (this.lit.has(bond)) this.rod(a.p, b.p, thick + GLOW.wide * 0.6, theme.accent, theme.accent, 0, GLOW.alpha);

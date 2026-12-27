@@ -75,7 +75,7 @@ def main():
 
         check('the server says what it is', [agent.hello['serverInfo']['name'], agent.hello['protocolVersion']], ['vesper', '2025-06-18'])
         tools = [t['name'] for t in agent.ask('tools/list')['tools']]
-        check('it lists its tools', len(tools), 15)
+        check('it lists its tools', len(tools), 16)
         check('an unknown method is an error', agent.ask('nonsense').get('code'), -32601)
 
         # opening
@@ -201,6 +201,16 @@ def main():
         check('with the couplings', [got['1H']['signals'][0]['couplings'], 'n + 1 = 4' in got['1H']['signals'][0]['why']], [[{'j_hz': 7, 'to': 3}], True])
         got = [use('nmr_spectrum', nucleus='13C'), use('nmr_spectrum', nucleus='2H'), use('export_molecule', format='nmr'), use('export_molecule', format='nmr', nucleus='13C')]
         check('one of them, a nucleus that is none, and both as SVG', [list(got[0]), 'nucleus is 1H or 13C' in got[1], 'Ethanol: estimated ¹H NMR spectrum</title>' in got[2], 'Ethanol: estimated ¹³C NMR spectrum</title>' in got[3]], [['13C'], True, True, True])
+        got = use('mass_spectrum')
+        check('the mass spectrum is read out', [got['monoisotopic_mass'], got['nominal_mass'], got['molecular_ion']['mz'], got['molecular_ion']['exact_mz'], [[p['peak'], p['mz'], p['percent_of_m']] for p in got['isotope_pattern']]], [46.0419, 46, 46, 46.0413, [['M', 46, 100], ['M+1', 47, 2.3], ['M+2', 48, 0.2]]])
+        got = next(f for f in got['fragments'] if f['mz'] == 31)
+        check('with the atoms a fragment keeps and loses', [got['formula'], got['loses'], got['relative_intensity'], len(got['atoms']), len(got['atoms_lost']), 'α-cleavage' in got['why']], ['CH₃O⁺', ['CH₃•'], 100, 5, 4, True])
+        check('and drawn as SVG', use('export_molecule', format='ms'), lambda t: t.startswith('<svg xmlns=') and 'Ethanol: estimated mass spectrum (EI)</title>' in t and '31  CH₃O⁺, 100 %' in t)
+        use('load_molecule', name='Chloroform')
+        got = use('mass_spectrum')
+        check('chloroform: 27 : 27 : 9 : 1, and the lines of its fragment', [[p['percent_of_m'] for p in got['isotope_pattern'] if p['mz'] % 2 == 0], [x['mz'] for x in got['fragments'][-2]['isotope_lines']]], lambda v: [round(x) for x in v[0]] == [100, 96, 31, 3] and {83, 85, 87} <= set(v[1]))
+        use('load_molecule', name='Water dimer')
+        check('several molecules have none, but the reason', [use('export_molecule', format='ms'), use('mass_spectrum')], lambda v: 'several molecules' in v[0] and v[1]['fragments'] == [] and 'several molecules' in v[1]['note'])
         use('load_molecule', name='Sulfur hexafluoride')
         check('without H there is no NMR chart, but the reason', [use('export_molecule', format='nmr'), use('nmr_spectrum', nucleus='1H')['1H']], lambda v: 'There is no hydrogen' in v[0] and v[1]['signals'] == [] and 'no hydrogen' in v[1]['note'])
         check('without a band there is no chart, but the reason', [use('export_molecule', format='ir'), use('get_molecule')['infrared']], lambda v: 'nothing on the bonds' in v[0] and v[1] == {'bands': [], 'bonds_not_in_the_table': ['S–F']})

@@ -12,6 +12,7 @@ import { skeletalSvg } from './skeletal.js';
 import { newman, newmanSvg } from './newman.js';
 import { irBands, irMissing, irNone, irSvg } from './ir.js';
 import { nmrMissing, nmrNone, nmrSignals, nmrSvg, NUCLEI } from './nmr.js';
+import { massSpectrum, msNone, msNotes, msSvg, nitrogenRule } from './ms.js';
 import { acidSites, acidNone, formAt, formNow, formText, isoelectric, LOW, HIGH } from './acidbase.js';
 import { textStl } from './stl.js';
 import { symmetry, symmetryWords } from './symmetry.js';
@@ -119,6 +120,30 @@ export function createAgent(app, tools) {
     const none = nmrNone(state.mol, nucleus);
     if (none) throw new Error(none);
     return nmrSvg(nmrSignals(state.mol, nucleus), nucleus, { title, missing: nmrMissing(state.mol, nucleus) });
+  }
+
+  /** The mass spectrum: the masses and isotopes, which are calculated, and the fragments, which are estimated. */
+  function msOf(mol) {
+    const none = msNone(mol), s = massSpectrum(mol), list = (atoms) => atoms.map((a) => a.i);
+    if (none) return { isotope_pattern: [], fragments: [], note: none };
+    const M = s.peaks.filter((p) => p.off !== null);
+    return {
+      monoisotopic_mass: round(s.mono, 4), nominal_mass: s.nominal, nitrogen_rule: nitrogenRule(mol),
+      molecular_ion: { mz: round(M.find((p) => !p.off).mz, 2), exact_mz: round(M.find((p) => !p.off).exact, 4), formula: M[0].formula, relative_intensity: round(M.find((p) => !p.off).height, 1) },
+      isotope_pattern: M.map((p) => ({ peak: p.off ? p.name : 'M', mz: round(p.mz, 2), exact_mz: round(p.exact, 4), percent_of_m: round(p.ofM, 1), is: p.how })),
+      fragments: s.peaks.filter((p) => p.off === null).map((p) => ({
+        mz: p.mz, exact_mz: round(p.exact, 4), formula: p.formula, relative_intensity: round(p.height, 1), loses: p.steps, by: p.how, why: p.why, atoms: list(p.atoms), atoms_lost: list(p.gone),
+        isotope_lines: p.lines.filter(([, h]) => h >= p.height * 0.2).length > 1 ? p.lines.filter(([, h]) => h >= 1).map(([mz, h]) => ({ mz, relative_intensity: round(h, 1) })) : undefined,
+      })),
+      note: msNotes(mol) || undefined,
+    };
+  }
+
+  /** The chart of the mass spectrum. */
+  function msDrawing(title) {
+    const none = msNone(state.mol);
+    if (none) throw new Error(none);
+    return msSvg(massSpectrum(state.mol), { title, notes: msNotes(state.mol) });
   }
 
   /** The groups that give off or take up H⁺, with estimated pKa values, and the net charge they make at three pH. */
@@ -344,13 +369,18 @@ export function createAgent(app, tools) {
       return Object.fromEntries(Object.entries(NUCLEUS).filter(([k]) => nucleus == null || k === nucleus).map(([k, n]) => [k, nmrOf(state.mol, n)]));
     },
 
+    mass_spectrum() {
+      filled();
+      return msOf(state.mol);
+    },
+
     take_picture: () => ({ image: app.picture().toDataURL('image/png').split(',')[1] }),
 
     export_molecule({ format, bond, dilute, nucleus }) {
       filled();
       const title = state.name || formulaText(state.mol);
-      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), newman: () => newmanDrawing(bond, title), ir: () => irDrawing(!!dilute, title), nmr: () => nmrDrawing(nucleus, title), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
-      if (!write) throw new Error('format is mol, xyz, smiles, svg, newman, ir, nmr, stl or link');
+      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), newman: () => newmanDrawing(bond, title), ir: () => irDrawing(!!dilute, title), nmr: () => nmrDrawing(nucleus, title), ms: () => msDrawing(title), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
+      if (!write) throw new Error('format is mol, xyz, smiles, svg, newman, ir, nmr, ms, stl or link');
       return { text: write() };
     },
 
@@ -395,7 +425,7 @@ export function createAgent(app, tools) {
     return describe();
   }
 
-  const QUIET = ['get_molecule', 'list_examples', 'take_picture', 'nmr_spectrum', 'export_molecule'];      // these change nothing on the screen
+  const QUIET = ['get_molecule', 'list_examples', 'take_picture', 'nmr_spectrum', 'mass_spectrum', 'export_molecule'];      // these change nothing on the screen
 
   async function command(name, args) {
     const tool = tools.find((t) => t.name === name);

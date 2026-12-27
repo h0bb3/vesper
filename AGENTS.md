@@ -156,6 +156,18 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 - What the model leaves out is told where it matters, on the signal (`note`): the slow turn of an amide's C–N, the small splitting between the two H of a =CH₂.
 - An agent reads it with a tool of its own (`nmr_spectrum`), not in `get_molecule`: that answer comes after every edit, and is long already.
 
+## Mass spectrum
+
+- `src/ms.js` has two halves, and page, file and tool say which is which: masses and isotope patterns are calculated (`isotopePattern`, from `src/isotopes.js`), fragments and all heights are estimated (`cleave`, `parent`). M is the ion with the *most common* isotope of each element, so BF₃ has an M−1. Three Cl give 100 : 96 : 31 : 3, not 3 : 1: that is one Cl.
+- `cleave` gives each fragment a score on the scale of `parent` (the height of M⁺•): how well the atom carries the charge (`cation`) times how readily the other part leaves (`leaving`), and for whole molecules that leave a number per rule. The numbers are set by hand against measured spectra. `test/ms.test.js` holds some forty of them: after a change to a number, look at all examples too, since every rule competes with the others.
+- What is left after a whole molecule has gone (`lose`) is made a molecule and goes through the same rules: aspirin → salicylic acid → minus water → minus CO. The scale is capped, or sugars, whose M is nearly nothing, would drown in what comes after water.
+- The smallest molecules (`SMALL`) follow no rule and have their measured heights.
+- The same formula by two ways is one fragment, the higher. Unlike formulas at the same m/z are two rows but one line, which belongs to the one that gives most of it.
+- The base peak can be an isotope line: PCl₄⁺ is highest at 173, while its row says 171. `base` therefore holds the m/z, not true.
+- M+1 and M+2 light the atoms that can be the heavier isotope, not the whole molecule: that is what a student should see. A fragment lights what it keeps, and what has left fades (`dim` in `src/view.js`). An H that has left is drawn also when H on carbon are hidden.
+- In the whole spectrum of a large molecule M and M+1 are 2 pixels apart. So a press goes past a line that has one twice as high within 6 pixels, and *Isotopes of M* enlarges the pattern. `showPeak` changes to the view where the peak can be seen, except for M, which is in both.
+- An agent reads it with a tool of its own (`mass_spectrum`), not in `get_molecule`, as with NMR.
+
 ## Acids and bases
 
 - `acidSites` in `src/acidbase.js` is a table of typical pKa, as in textbooks, with the strongest neighbour effects. The page says "estimated". A site and its pKa must not depend on whether its H⁺ is there now, or a second pH would find other groups: every rule looks at heavy atoms, and takes –COOH and –COO⁻, –NH₂ and –NH₃⁺ as one. The test drives every example through seven pH and back. A new group is an `add` in `find`, and a test.
