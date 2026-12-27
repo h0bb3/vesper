@@ -9,7 +9,7 @@ import { Camera, Scene, pick, pickDashes, drawOverlay, dipoleArrow, symmetryShap
 import { stereoLabels, isOwnMirror } from './stereo.js';
 import { parseMol, records, writeMol, writeSdf, writeXyz, pack, unpack, toSmiles } from './formats.js';
 import { skeletalSvg } from './skeletal.js';
-import { newman, newmanSvg, conformation, angleText, reference } from './newman.js';
+import { newman, newmanSvg, conformation, angleText, reference, along } from './newman.js';
 import { binaryStl, MM } from './stl.js';
 import { Skin, surfaceRadius } from './surface.js';
 import { symmetry, symmetryWords, kindWords } from './symmetry.js';
@@ -623,6 +623,7 @@ function chooseTwist(bond) {
   if (A.length < 2 || B.length < 2) return toast('Nothing turns here: pick a bond with atoms on both of its ends');
   const [j, k, sideJ, sideK] = A.length <= B.length ? [bond.b, bond.a, B, A] : [bond.a, bond.b, A, B];      // the k side is the smaller
   const tw = { bond, j, k, i: reference(j, k), l: reference(k, j), sideJ, sideK, scan: null, energy: null };
+  if (along(tw.i, j, k) || along(tw.l, k, j)) return toast('Nothing changes by turning this bond: one of its ends is linear');
   // which way the dihedral goes when the k side turns right-handedly about j to k
   const axis = V.norm(V.sub(k.p, j.p));
   const before = V.dihedral(tw.i.p, j.p, k.p, tw.l.p), after = V.dihedral(tw.i.p, j.p, k.p, V.rotateAbout(tw.l.p, k.p, axis, 0.05));

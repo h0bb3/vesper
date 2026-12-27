@@ -1,11 +1,10 @@
 // The Newman projection: that it says what the shape is, as seen from the front, and that its drawing can be read at every angle.
 import { test, ok, equal, near } from './harness.js';
-import { Molecule, neighbours, other } from '../src/molecule.js';
-import { fromCentre, attach } from '../src/builder.js';
+import { Molecule, hydrogens, neighbours, other } from '../src/molecule.js';
+import { fromCentre, attach, setCharge, transmute } from '../src/builder.js';
 import { perceive } from '../src/chem.js';
 import { EXAMPLES, GROUPS } from '../src/library.js';
-import { transmute } from '../src/builder.js';
-import { newman, newmanSvg, layNewman, conformation, groupLabel, reference, angleText } from '../src/newman.js';
+import { newman, newmanSvg, layNewman, conformation, groupLabel, reference, angleText, aside } from '../src/newman.js';
 import * as V from '../src/vec.js';
 
 const all = EXAMPLES.flatMap((s) => s.items), build = (e) => (e.data ? Molecule.fromJSON(e.data) : fromCentre(...e.build));
@@ -85,6 +84,10 @@ test('groups are written as in a formula', () => {
     got[name] = groupLabel(m, neighbours(c).find((n) => !before.has(n)), c);
   }
   equal(got, want);
+  const ion = example('Toluene'), methyl = carbons(ion).find((a) => a.bonds.length === 4), ipso = neighbours(methyl).find((n) => n.el === 6), ortho = neighbours(ipso).find((n) => n !== methyl);
+  equal(groupLabel(ion, ipso, methyl), 'C₆H₅');
+  setCharge(ion, ortho, -1);
+  equal([hydrogens(ortho).length, groupLabel(ion, ipso, methyl)], [0, 'CR₂'], 'a ring that has lost an H is no phenyl');
   const alanine = example('L-Alanine'), centre = carbons(alanine).find((a) => neighbours(a).some((n) => n.el === 7));
   equal(neighbours(centre).map((n) => groupLabel(alanine, n, centre)).sort(), ['CH₃', 'COOH', 'H', 'NH₂']);
 });
@@ -124,6 +127,25 @@ test('the back is seen beside the front when eclipsed, moves on with every degre
   near(behind(60), 60, 0.01, 'at 60°');
   let last = behind(0);
   for (let a = 2; a <= 60; a += 2) { const now = behind(a); ok(now > last && now - last < 4, `from ${a - 2}° to ${a}°: ${last} to ${now}`); last = now; }
+});
+
+test('in every example the back changes side once at each eclipse, moves on else, and stays clear of the front', () => {
+  const wrap = (d) => ((d % 360) + 540) % 360 - 180;
+  for (const e of all) {
+    const m = build(e), d = perceive(m);
+    for (const b of m.bonds) {
+      if (d.bond.get(b).ring || b.a.bonds.length < 2 || b.b.bonds.length < 2) continue;
+      const n = newman(m, b.a, b.b), what = `${e.name} ${b.a.i}–${b.b.i}`;
+      if (!n.front.length || !n.back.length) continue;
+      let last = null, jump = -99;
+      for (let t = 0; t <= 360; t += 1) {
+        const back = n.back.map((s) => ({ ...s, angle: s.angle + t })), by = t + aside(n.front, back);
+        for (const x of back) for (const y of n.front) ok(Math.abs(wrap(x.angle - t + by - y.angle)) >= 8, `${what} +${t}°: ${wrap(x.angle - t + by - y.angle)}° between two bonds`);
+        if (last != null && !(by - last > 0 && by - last < 4)) { ok(t - jump > 20 && by - last > 0, `${what}: from ${last}° to ${by}° at ${t}°, and before that at ${jump}°`); jump = t; }
+        last = by;
+      }
+    }
+  }
 });
 
 test('the file is an SVG on white with its angle and name under it, and the page has its own colours', () => {

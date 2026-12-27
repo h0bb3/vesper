@@ -66,7 +66,7 @@
   {
     "name": "twist_bond",
     "title": "Turn a bond",
-    "description": "Turns the molecule around a bond to choose a conformer, and shows the user the energy of a full turn. Returns the dihedral, which atoms define it, the energy above the lowest point (kJ/mol) the whole curve as [angle, energy] pairs, and the Newman projection the user sees beside it (newman: which atom is in front, whether the bond is staggered, eclipsed or skew, whether the two groups that are not hydrogen are anti, gauche or syn, and each group with its angle clockwise from straight up; R in a group is the rest of the molecule). Without angle or lowest it only shows the curve. The bond cannot be part of a ring.",
+    "description": "Turns the molecule around a bond to choose a conformer, and shows the user the energy of a full turn. Returns the dihedral, which atoms define it, the energy above the lowest point (kJ/mol) the whole curve as [angle, energy] pairs, and the Newman projection the user sees beside it (newman: which atom is in front, whether the bond is staggered, eclipsed or skew, whether the two groups that are not hydrogen are anti, gauche or syn, and each group with its angle clockwise from straight up; R in a group is the rest of the molecule). Without angle or lowest it only shows the curve. The bond cannot be part of a ring or have a linear end, as in a nitrile.",
     "inputSchema": {
       "type": "object",
       "properties": {

@@ -144,6 +144,9 @@ def main():
         check('and as an SVG, of the bond being turned', svg.read_text(encoding='utf-8'), lambda t: t.startswith('<svg xmlns=') and 'Butane: Newman projection, ' in t and 'gauche, staggered</title>' in t and t.count('<path') == 6)
         got = use('twist_bond', bond=inner, lowest=True, look_along=True)
         check('and to its lowest, anti', [abs(got['dihedral']), got['above_lowest_kj_mol']], lambda v: v[0] > 175 and v[1] < 0.3)
+        nitrile = use('load_molecule', name='Acetonitrile')
+        got = [a['i'] for a in nitrile['atoms'] if a['element'] == 'C']
+        check('a bond to a linear end does not turn, but is drawn', [use('twist_bond', bond=got), use('export_molecule', format='newman', bond=got).count('class="')], lambda v: 'linear' in v[0] and v[1] == 3)
         check('a Newman projection needs a bond when none is being turned', [use('load_molecule', name='Butane')['formula'], use('export_molecule', format='newman')], lambda v: v[1].startswith('Give bond'))
         check('of a bond that is given, nothing is changed on the page', [use('export_molecule', format='newman', bond=inner).count('<path'), p.js('vesper.state.twist')], [6, None])
         check('and says what is wrong with others', [use('export_molecule', format='newman', bond=b) for b in ([inner[0], inner[0]], [0], [0, 99])],

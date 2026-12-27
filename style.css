@@ -193,6 +193,11 @@ sub { font-size: .72em; line-height: 0; }
   #newman svg { height: 104px; max-width: 140px; }
   #card:not([hidden]) + #hint { display: none; }
 }
+/* the lowest phones: the curve and the projection both in sight, the words after them */
+@media (max-height: 360px) {
+  #card .turn canvas { order: -1; margin: 0 0 6px; }
+  #newman { align-self: start; }
+}
 /* With the width for it, what to build with and the tools share one row, and the card stands to the left of the
    molecule instead of over it. freeRoom in src/app.js sees that from the card's position: fixed. */
 @media (max-height: 500px) and (min-width: 560px) {

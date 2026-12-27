@@ -11,7 +11,7 @@ const wrap = (d) => d - 360 * Math.ceil((d - 180) / 360);      // degrees, in (-
 const mean = (list) => Math.atan2(list.reduce((s, a) => s + Math.sin(a), 0), list.reduce((s, a) => s + Math.cos(a), 0));
 
 /** Whether x lies straight out along the line from `other` through a, so that it has no direction across the bond. */
-function along(x, a, other) {
+export function along(x, a, other) {
   const axis = V.norm(V.sub(other.p, a.p)), v = V.norm(V.sub(x.p, a.p));
   return Math.abs(V.dot(axis, v)) > 0.97;
 }
@@ -28,7 +28,7 @@ const times = (text, n) => (n === 1 ? text : `${[...text.replace(/[₀-₉]/g, '
 export function groupLabel(mol, x, from) {
   const d = perceive(mol);
   const ring = d.atom[x.i].aromatic && d.atom[x.i].rings.map((r) => d.rings[r]).find((r) => r.atoms.length === 6 && !r.atoms.includes(from)
-    && r.atoms.every((a) => a.el === 6 && neighbours(a).every((n) => r.atoms.includes(n) || (a === x ? n === from : n.el === 1))));
+    && r.atoms.every((a) => a.el === 6 && !a.q && a.bonds.length === 3 && neighbours(a).every((n) => r.atoms.includes(n) || (a === x ? n === from : n.el === 1 && !n.q))));
   if (ring) return 'C₆H₅';
   const seen = new Set([from]);
   const parts = (a, before) => {
@@ -97,15 +97,27 @@ export const angleText = (deg, places = 1) => { const t = deg.toFixed(places); r
 // ---- the drawing
 
 const RING = 25, TIP = 43, FONT = 15, SMALL = 10.5, HALF = 8, GAP = 2.5;      // pixels: the circle, the ends of the bonds, letters, figures, half a line of letters, and the air round it
-const LEAST = 14, UNTIL = 26;                         // degrees: the back is never drawn closer than LEAST behind the front, and from UNTIL on just where it is
+const LEAST = 14, UNTIL = 26;                         // degrees: how far aside the back is drawn when eclipsed, and from where on it is drawn just where it is
 
-/** How far the back is turned aside in the drawing, so that it does not hide behind the front when eclipsed. */
-function aside(front, back) {
-  let gap = null;
-  for (const f of front) for (const b of back) { const g = wrap(b.angle - f.angle); if (gap == null || Math.abs(g) < Math.abs(gap)) gap = g; }
-  if (gap == null || Math.abs(gap) >= UNTIL) return 0;
-  // the side changes at −1°, not at 0°, where a held angle trembles
-  return (gap > -1 ? 1 : -1) * LEAST * (1 - Math.abs(gap) / UNTIL);
+/** How the bonds of one end lie round it: { n: how many times a turn they come back to themselves, at: where, in degrees }. */
+function pattern(spokes) {
+  if (spokes.length < 2) return { n: 1, at: spokes.length ? spokes[0].angle : 0 };
+  const even = (n) => Math.hypot(spokes.reduce((s, x) => s + Math.cos(n * x.angle / DEG), 0), spokes.reduce((s, x) => s + Math.sin(n * x.angle / DEG), 0));
+  const n = [2, 3, 4, 5, 6].reduce((p, q) => (even(q) > even(p) + 0.05 * spokes.length ? q : p));
+  return { n, at: mean(spokes.map((x) => n * x.angle / DEG)) * DEG / n };
+}
+
+/** How far the back is turned aside in the drawing, in degrees, so that it does not hide behind the front when eclipsed. It goes by
+ *  how the two ends stand as wholes: from pair to pair the nearest changes, and the back would jump to and fro. */
+export function aside(front, back) {
+  if (!front.length || !back.length) return 0;
+  const f = pattern(front), b = pattern(back), gcd = (x, y) => (y ? gcd(y, x % y) : x), n = f.n * b.n / gcd(f.n, b.n);
+  const gap = wrap((b.at - f.at) * n) / n, until = Math.min(UNTIL, 180 / n);
+  if (Math.abs(gap) >= until) return 0;
+  const side = gap > -1 ? 1 : -1;                     // it changes at −1°, not at 0°, where a held angle trembles
+  // the pairs do not meet at quite the same angle: the last of them is to be seen too
+  const late = Math.max(0, ...back.flatMap((x) => front.map((y) => side * (gap - wrap(x.angle - y.angle)))).filter((d) => Math.abs(d) < 20));
+  return side * Math.min(LEAST + Math.min(late, 10), until * 0.92) * (1 - Math.abs(gap) / until);
 }
 
 const runs = (label) => [...label.matchAll(/[₀-₉]+|[⁺⁻²³⁴-⁷]+|[^₀-₉⁺⁻²³⁴-⁷]+/g)].map(([t]) => {

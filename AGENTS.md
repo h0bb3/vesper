@@ -123,9 +123,9 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 ## Newman projection
 
 - `newman` in `src/newman.js` reads the shape, `newmanSvg` draws it. The front atom's reference group is always up and the back turns, also when the user drags the front end: only the angle between them means anything. `lookAlong` in `src/app.js` puts the same group up, so 3D and the drawing agree.
-- Eclipsed, the back is drawn 14° aside, less and less up to 26°. The side must change somewhere: at −1°, not at 0°, where a held angle trembles and the drawing would flicker.
+- Eclipsed, the back is drawn 14° aside, less and less up to 26°. The side must change somewhere: at −1°, not at 0°, where a held angle trembles and the drawing would flicker. It goes by the two ends as wholes (`pattern`), not by the nearest pair of bonds: those of alanine meet at angles some degrees apart, and the back jumped to and fro.
 - Staggered and eclipsed are told from all bonds at both ends (the mean of three times their angles), not from the dihedral alone, and only between sp³ atoms. Anti, gauche and syn are said only when each end has exactly one group that is not hydrogen: with more, which two are meant is a matter of taste.
-- An atom in line with the bond (nitriles, the far F of an SF₅) has no direction there. `reference` takes such an atom last, for the dihedral of Twist too.
+- An atom in line with the bond (nitriles, the far F of an SF₅) has no direction there. `reference` takes such an atom last, and when there is no other Twist refuses the bond: the dihedral would be a chance number. `export_molecule` still draws it.
 - Labels keep outside the circle where the bonds end, so they never lie on a bond, and step apart round it. The size of the drawing is that of its longest label at any angle, so it stands still while it turns. A label over six letters and figures is shortened with R.
 - `showCard` replaces only the parts marked `data-part` while a bond turns: the curve stays under the finger, and the buttons keep the focus and a press that has begun.
 
