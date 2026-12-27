@@ -149,7 +149,7 @@ def use(p, press, check, shot):
     check('with a title, on white, with no colour of the page', [[r.find(tag + 'title').text, r.find(tag + 'rect').get('fill'), 'var(' in f[2]] for r, f in zip(roots, files)],
           [['Ethanol: estimated ¹H NMR spectrum', '#ffffff', False], ['Ethanol: estimated ¹³C NMR spectrum', '#ffffff', False]])
     check('and every signal listed', [[t.text for t in r.iter(tag + 'text') if t.get('class') == 'row'] for r in roots],
-          [['3.6  2H, q (J about 7 Hz), CH₂ on O', '2.5  1H, broad s, O–H of an alcohol', '1.3  3H, t (J about 7 Hz), CH₃, one carbon from O'], ['58  CH₂, CH₂ on O', '17  CH₃, CH₃, one carbon from O']])
+          [['3.6  2H, q (J about 7 Hz), CH₂ on O', '2.5  1H, broad s, O–H of an alcohol', '1.3  3H, t (J about 7 Hz), CH₃, one carbon from O'], ['58  CH₂ on O', '17  CH₃, one carbon from O']])
     check('a browser shows it as a picture', p.js('''new Promise((done) => { const i = new Image(); i.onload = () => done(i.width > 900 && i.height > 400); i.onerror = () => done('broken');
         i.src = 'data:image/svg+xml,' + encodeURIComponent(TEXT); })'''.replace('TEXT', repr(files[0][2]))))
     if shot('ethanol') is not None:

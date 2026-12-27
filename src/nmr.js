@@ -523,7 +523,8 @@ function trace(signals, lay, hz, high, from = lay.left, to = lay.right) {
 }
 const path = (points) => `M${points.map(([x, y]) => `${x.toFixed(2)} ${n1(y)}`).join('L')}`;
 
-const rowText = (s) => `${shiftText(s)}  ${signalText(s)}${s.js.length ? ` (J about ${s.js.map(([j]) => j).join(', ')} Hz)` : ''}, ${s.of}`;
+// The place often begins with the kind of carbon: it is then told once.
+const rowText = (s) => s.nucleus === 'C' && s.count === 1 && s.of.startsWith(s.type) && !/^[A-Z=]/.test(s.of.slice(s.type.length)) ? `${shiftText(s)}  ${s.of}` : `${shiftText(s)}  ${signalText(s)}${s.js.length ? ` (J about ${s.js.map(([j]) => j).join(', ')} Hz)` : ''}, ${s.of}`;
 
 /** A long name is cut, so that what the chart is stays in sight. */
 function heading(title, rest, room, size) {
