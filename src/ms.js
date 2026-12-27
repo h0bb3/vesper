@@ -22,13 +22,14 @@ export const nominalMass = (atoms) => atoms.reduce((s, a) => s + common(a.el)[0]
 export const monoisotopicMass = (atoms) => atoms.reduce((s, a) => s + common(a.el)[1], 0);
 
 /** How the isotopes spread the mass: [{ off: mass numbers above that of the most common isotopes, p: share of all molecules, mass: their mean }…],
- *  from light to heavy. Each element's own spread is worked out atom by atom, then all are folded together. */
+ *  from light to heavy. Each element's own spread is worked out atom by atom, then all are folded together. What is too rare to matter is
+ *  dropped on the way, but never 0 itself, which all else is compared with: of forty Br hardly one molecule in 10¹² has only ⁷⁹Br. */
 export function isotopePattern(atoms) {
   const fold = (p, q) => {
     const out = new Map();
     for (const [a, [x, m]] of p) for (const [b, [y, n]] of q) {
       const share = x * y;
-      if (share < 1e-12) continue;
+      if (share < 1e-12 && (a || b)) continue;
       const at = out.get(a + b) || [0, 0];
       at[0] += share; at[1] += share * (m + n);       // the mass is kept times the share, for the mean
       out.set(a + b, at);
@@ -80,9 +81,17 @@ const odd = (atoms) => atoms.reduce((s, a) => s + a.el, 0) % 2 === 1;
 const ionText = (atoms) => `${formulaOf(atoms)}⁺${odd(atoms) ? '' : '•'}`;
 const CALLED = { 'H₂O': 'water', CO: 'carbon monoxide', 'CO₂': 'carbon dioxide', 'C₂H₂O': 'ketene', 'C₂H₄': 'ethene', 'C₂H₂': 'ethyne', CHN: 'hydrogen cyanide', 'CH₂O': 'formaldehyde', 'CH₄O': 'methanol', NO: 'nitric oxide', HO: 'hydroxyl', 'CH₃': 'methyl', 'C₂H₅': 'ethyl', 'CH₃O': 'methoxy', 'CHO₂': 'COOH' };
 const WRITTEN = { HO: 'OH', CHN: 'HCN', ClH: 'HCl', BrH: 'HBr', FH: 'HF', HI: 'HI', 'CHO₂': 'COOH', 'H₂N': 'NH₂', 'CH₃O': 'CH₃O', 'CH₄O': 'CH₃OH' };
+/** The molecular ion. A radical that has lost its lone electron has none left alone. */
+const parentText = (atoms) => `M⁺${odd(atoms) ? '' : '•'}`;
 /** What has left, in one step: 'CH₃•', 'H₂O'. A radical leaves with a dot. */
-const lostText = (atoms) => { const f = formulaOf(atoms); return `${WRITTEN[f] || f}${odd(atoms) ? '•' : ''}`; };
-const lostName = (atoms) => { const name = CALLED[formulaOf(atoms)]; return name && name !== 'COOH' ? name : ''; };
+const lostText = (atoms) => { const f = formulaOf(atoms); return `${unlike(f, atoms)?.[0] || WRITTEN[f] || f}${odd(atoms) ? '•' : ''}`; };
+const lostName = (atoms) => { const f = formulaOf(atoms), name = unlike(f, atoms)?.[1] || CALLED[f]; return name && name !== 'COOH' ? name : ''; };
+/** Two formulas are also those of another group than the usual one, which the bonds tell: [how it is written, its name], or undefined. */
+function unlike(f, atoms) {
+  const c = atoms.find(carbon);
+  if (f === 'CH₃O' && hydrogens(c).length < 3) return ['CH₂OH', 'hydroxymethyl'];
+  if (f === 'CHO₂' && withH(c)) return ['HCOO', 'formate'];
+}
 
 // ---- what an atom is part of
 
@@ -123,9 +132,9 @@ function rest(mol, lost, more = []) {
 
 // ---- how high the peak of the molecular ion stands, on the scale of the rules below
 
-/** The smallest molecules follow no rule but their own. What leaves them, beside 100 for the molecular ion. */
+/** The smallest molecules follow no rule but their own. What leaves them, one piece after the other, beside 100 for the molecular ion. */
 const SMALL = {
-  'CH₄': [['H', 86], ['HH', 16]], 'H₃N': [['H', 80], ['HH', 8]], 'H₂O': [['H', 21]], 'C₂H₆': [['HH', 380], ['H', 84], ['HHH', 125]], 'C₂H₄': [['H', 62], ['HH', 60]], 'C₂H₂': [['H', 20]],
+  'CH₄': [['H', 86], ['HH', 16]], 'H₃N': [['H', 80], ['HH', 8]], 'H₂O': [['H', 21]], 'C₂H₆': [['HH', 380], ['H', 84], ['HH H', 125]], 'C₂H₄': [['H', 62], ['HH', 60]], 'C₂H₂': [['H', 20]],
   'CO₂': [['O', 10]], 'O₂S': [['O', 50]], 'H₂S': [['H', 42], ['HH', 44]], ClH: [['H', 17]], CO: [], 'N₂': [], 'O₂': [], 'H₂': [], 'N₂O': [['N', 31], ['NN', 5]],
 };
 
@@ -162,15 +171,20 @@ function cation(mol, a, b, side) {
     if (oxo(a)) {
       const o = heavy.find((x) => x.el === 8 && x !== oxo(a)), n = heavy.find((x) => x.el === 7), r = heavy.find(carbon), acyl = 'α-cleavage: the bond beside the C=O breaks, and the C=O keeps the charge, ';
       const left = mol.atoms.filter((y) => carbon(y) && !side.has(y)).length;
+      if (o?.q) return found[0];                       // –COO⁻ has no acylium ion
       if (o) return withH(o) ? [left > 1 ? 12 : 45, 'α-cleavage', `${acyl}as HO–C≡O⁺: a sign of a carboxylic acid.`] : [8, 'α-cleavage', `${acyl}as RO–C≡O⁺, from an ester.`];
       if (n) return [60, 'α-cleavage', `${acyl}as R₂N–C≡O⁺: a sign of an amide.`];
+      if (!r && !withH(a)) return [20, 'cleavage', 'The bond beside the C=O breaks, and the C=O keeps the charge.'];
       if (!r) return [left > 1 ? 20 : 60, 'α-cleavage', `${acyl}as H–C≡O⁺, from an aldehyde.`];
       if (arene(mol, r)) return [200, 'acylium ion', `${acyl}as an acylium ion, Ar–C≡O⁺. The aromatic ring helps to carry it, so this peak is often the highest.`];
       return [bonded(r, 2) ? 110 : 100 / (1 + 0.35 * ([...side].filter(carbon).length - 2)), 'acylium ion', `${acyl}as an acylium ion, R–C≡O⁺.`];
     }
     if (d.atom[a.i].aromatic) return [35, 'aryl cation', 'The bond from the ring breaks, and the ring keeps the charge as an aryl cation.'];
-    if (bonded(a, 2) && carbon(b) && sp3(b) && !d.rings.length) return [60, 'allyl cation', 'The H atoms move along the chain first, so that the bond breaks one carbon from the C=C: an allyl cation, with the charge spread over three carbons.'];
-    if (bonded(a, 2)) return [12, 'vinyl cation', 'The bond beside the C=C breaks, and the C=C keeps the charge.'];
+    const twin = bonded(a, 2) && other(bonded(a, 2), a);
+    if (twin?.el === 7) return [12, 'nitrilium ion', 'The bond beside the C=N breaks, and N shares its lone pair with the carbon: a nitrilium ion, with C≡N⁺.'];
+    if (twin && !carbon(twin)) return [12, 'cleavage', `The bond beside the C=${EL[twin.el].sym} breaks, and this part keeps the charge.`];
+    if (twin && carbon(b) && sp3(b) && !d.rings.length && [a, twin].some((c) => neighbours(c).some((x) => carbon(x) && x !== a && x !== b && x !== twin))) return [60, 'allyl cation', 'The H atoms move along the chain first, so that the bond breaks one carbon from the C=C: an allyl cation, with the charge spread over three carbons.'];
+    if (twin) return [12, 'vinyl cation', 'The bond beside the C=C breaks, and the C=C keeps the charge.'];
     for (const x of heavy) {
       const ring = arene(mol, x);
       if (x.el === 7 && !x.q) { const poor = d.atom[x.i].aromatic ? 60 : neighbours(x).some((y) => y !== a && (oxo(y) || y.el === 16)) ? 80 : 250; add(poor, 'α-cleavage', 'α-cleavage: the bond next to the C–N breaks, and N shares its lone pair with the carbon: an iminium ion, C=N⁺.'); }
@@ -179,13 +193,13 @@ function cation(mol, a, b, side) {
       if (HALOGENS.includes(x.el)) add(x.el === 9 ? 40 : 100, 'halogen loss', 'The carbon keeps the charge: the halogens left on it share their lone pairs with it.');
       if (carbon(x) && ring) add(200, 'benzyl cleavage', near.filter((y) => y.el === 1).length === 2 && d.rings.some((r) => r.aromatic && r.atoms.includes(x) && r.atoms.every(carbon))
         ? 'The bond next to the CH₂ on the ring breaks (benzylic). The benzyl cation spreads the charge over the ring, and turns into a ring of seven, the tropylium ion.' : 'The bond next to the carbon on the ring breaks (benzylic): the ring spreads the charge.');
-      else if (carbon(x) && bonded(x, 2) && !oxo(x)) add(60, 'allyl cleavage', 'The bond one carbon from the C=C breaks: an allyl cation, with the charge spread over three carbons.');
+      else if (carbon(x) && bonded(x, 2) && carbon(other(bonded(x, 2), x))) add(60, 'allyl cleavage', 'The bond one carbon from the C=C breaks: an allyl cation, with the charge spread over three carbons.');
       if (x.el === 14) add(20, 'cleavage', 'A single bond breaks, and this part keeps the charge.');
       if (carbon(x) && bonded(x, 3)) add(40, 'cleavage', 'The bond next to the triple-bonded carbon breaks.');
     }
     const cs = heavy.filter(carbon).length, n = [...side].filter(carbon).length;
     const pulled = heavy.some(oxo) ? 0.08 : [...side].some((x) => x.el !== 1 && !carbon(x)) ? 0.3 : 1;      // a C=O near a cation makes it worse, and so do other atoms that draw electrons
-    add((cs > 2 ? 110 : cs === 2 ? 60 : SIZE[n] ?? 7) * pulled, cs > 2 ? 'tertiary cation' : cs === 2 ? 'secondary cation' : 'alkyl cation', cs > 1 ? `A C–C bond breaks where the chain branches: the ${cs > 2 ? 'tertiary' : 'secondary'} cation is more stable than others here.` : 'A single bond of the chain breaks, and this piece keeps the charge.');
+    add((cs > 2 ? 110 : cs === 2 ? 60 : SIZE[n] ?? 60 / n) * pulled, cs > 2 ? 'tertiary cation' : cs === 2 ? 'secondary cation' : 'alkyl cation', cs > 1 ? `${carbon(b) ? 'A C–C bond breaks where the chain branches' : `The ${b.el === 1 ? 'C–H' : `C–${EL[b.el].sym}`} bond breaks where the carbon has ${cs > 2 ? 'three' : 'two'} others beside it`}: the ${cs > 2 ? 'tertiary' : 'secondary'} cation is more stable than others here.` : carbon(b) ? 'A single bond of the chain breaks, and this piece keeps the charge.' : `The C–${EL[b.el].sym} bond breaks, and the carbon keeps the charge.`);
     return found.reduce((p, q) => (q[0] > p[0] ? q : p));
   }
   const plain = 'A single bond breaks, and this part keeps the charge.';
@@ -209,7 +223,7 @@ function leaving(mol, b, a) {
     if (n) return !d[n.i].aromatic && !mol.atoms.some((x) => carbon(x) && hydrogens(x).length !== 3) ? 0.18 : 0.04;
     if (methyl && near.some((x) => arene(mol, x) || (x.el === 8 && withH(x)) || bonded(x, 3))) return 0.18;
     if (near.length === 2 && near.some((x) => x.el === 8 && withH(x)) && mol.atoms.filter(carbon).length < 3) return 0.18;      // ethanol
-    return methyl && near.some((x) => bonded(x, 2) && !oxo(x)) && !perceive(mol).rings.length ? 0.1 : 0.015;
+    return methyl && near.some((x) => bonded(x, 2) && !oxo(x)) && !perceive(mol).rings.length ? (mol.atoms.filter(carbon).length === 3 ? 0.22 : 0.1) : 0.015;      // propene has no other way to an allyl cation
   }
   if (HALOGENS.includes(b.el)) return b.el === 9 ? (carbon(a) ? 0.08 : 1) : b.el === 17 ? 0.8 : 1;
   if (b.el === 8) return b.bonds.length < 2 ? 0 : withH(b) ? (acyl ? 0.15 : 0.02) : acyl ? 0.4 : neighbours(b).some((x) => x !== a && d[x.i].aromatic) ? 0.9 : 0.25;
@@ -226,17 +240,21 @@ function leaving(mol, b, a) {
 
 // ---- the rules
 
-/** Finds the fragments of a neutral molecule. `emit(kept, steps, score, how, why)` gets each, with the atoms of `mol` it keeps; `steps`: what left, one after the other. */
-function cleave(mol, emit, depth = 0) {
+const WORK = 4e5;                                     // atoms squared, as the time grows: about 200 rounds for sucrose, three for 390 atoms
+
+/** Finds the fragments of a neutral molecule. `emit(kept, steps, score, how, why)` gets each, with the atoms of `mol` it keeps; `steps`: what left, one after the other.
+ *  `work` is what may still be spent on what is left after a whole molecule has gone: with many groups alike the ways multiply. */
+function cleave(mol, emit, depth = 0, work = { left: WORK }) {
   const d = perceive(mol), all = new Set(mol.atoms), onRing = (a) => arene(mol, a);
   /** What a fragment loses next. */
   const next = (kept, steps, lost, score, how, why) => { const left = without(kept, lost); if (left.size) emit(left, [...steps, lost], score, how, why); return left; };
   /** Loses a whole molecule and is a molecule itself, that breaks by the same rules. */
   const lose = (lost, score, how, why, more) => {
     emit(without(all, lost), [lost], score, how, why);
-    if (depth > 1 || !more) return;
+    if (depth > 1 || !more || work.left <= 0) return;
+    work.left -= mol.atoms.length ** 2;
     const { mol: left, back } = rest(mol, lost, more), scale = Math.min(how === 'loss of water' ? 0.7 : 2.5, score / parent(left));
-    cleave(left, (kept, steps, s, h, w) => emit(new Set([...kept].map((x) => back.get(x))), [lost, ...steps.map((l) => new Set([...l].map((x) => back.get(x))))], s * scale * 0.8, h, w), depth + 1);
+    cleave(left, (kept, steps, s, h, w) => emit(new Set([...kept].map((x) => back.get(x))), [lost, ...steps.map((l) => new Set([...l].map((x) => back.get(x))))], s * scale * 0.8, h, w), depth + 1, work);
   };
   /** A ring that has only C and H loses ethyne: two CH beside each other, as far as can be from what else is there. */
   const ethyne = (kept, steps, score) => {
@@ -415,7 +433,7 @@ const MOST = 14;                                      // fragments told, the hig
 
 /** All that the page and an agent need, kept until the bonds change:
  *    { mono, nominal, charge, peaks: [the molecular ion, its isotope peaks, then the fragments from high m/z to low] }
- *  A peak: { key, off: mass numbers from M (null for a fragment), mz, exact, height: % of the base peak, ofM: % of M, name, formula, how, why, steps: what left,
+ *  A peak: { key, off: mass numbers from M (null for a fragment), mz, exact: with the isotopes that `how` names (null when it names none), height: % of the base peak, ofM: % of M, name, formula, how, why, steps: what left,
  *            atoms: those that are lit, gone: those that have left, lines: [[m/z, height]…] with the isotopes of a fragment,
  *            base: the m/z of the highest line of all, when that is one of its own, or false } */
 export function massSpectrum(mol) {
@@ -438,18 +456,20 @@ export function massSpectrum(mol) {
     if (small) {
       top = 100;
       for (const [text, score] of small) {
-        const gone = new Set();
-        for (const c of text) gone.add(all.find((a) => EL[a.el].sym === c && !gone.has(a)));
-        emit(without(new Set(all), gone), [gone], score, 'loss of ' + lostText([...gone]).replace('•', ''), `${lostText([...gone])} leaves, and the rest keeps the charge.`);
+        const gone = new Set(), outer = [...all].sort((p, q) => p.bonds.length - q.bonds.length);      // the N at the end of N₂O, not the one in the middle
+        const steps = text.split(' ').map((part) => new Set([...part].map((c) => { const a = outer.find((x) => EL[x.el].sym === c && !gone.has(x)); gone.add(a); return a; })));
+        const words = steps.map((s) => lostText([...s]));
+        emit(without(new Set(all), gone), steps, score, `loss of ${words.join(' and ').replaceAll('•', '')}`, `${words.join(' leaves, then ')}${words.length > 1 ? '' : ' leaves'}, and the rest keeps the charge.`);
       }
     } else if (!all.some((a) => d.atom[a.i].radical)) cleave(mol, emit);
   }
   // the isotopes: M and its neighbours each a peak of their own, those of a fragment with it
-  const spread = isotopePattern(all), M = spread.find((l) => l.off === 0).p, high = Math.max(...spread.map((l) => l.p)), name = charge ? 'M' : 'M⁺•';
+  const spread = isotopePattern(all), M = spread.find((l) => l.off === 0).p || Number.MIN_VALUE, high = Math.max(...spread.map((l) => l.p)), name = charge ? 'M' : parentText(all);
   const seen = spread.filter((l) => l.off === 0 || l.p > high * 0.001).sort((p, q) => q.p - p.p), shown = [...new Set([spread.find((l) => l.off === 0), ...seen])].slice(0, 13).sort((p, q) => p.off - q.off);
   const ions = [...fragments.values()].map((f) => {
     const mz = nominalMass(f.atoms), lines = isotopePattern(f.atoms), main = lines.find((l) => l.off === 0).p;
-    return { ...f, mz, lines: lines.map((l) => [mz + l.off, f.score * l.p / main]).filter(([, h]) => h >= f.score * 0.005) };
+    const most = Math.max(...lines.map((l) => l.p)), scale = f.score / (main || Number.MIN_VALUE);
+    return { ...f, mz, tall: most * scale, lines: lines.filter((l) => !l.off || l.p >= most * 0.005).map((l) => [mz + l.off, l.p * scale]) };
   });
   const parents = shown.map((l) => ({ l, mz: (out.nominal + l.off) / z, score: top * l.p / M }));
   let tallest = 0;
@@ -460,14 +480,14 @@ export function massSpectrum(mol) {
     return sum;
   };
   heights();
-  ions.sort((p, q) => q.score - p.score);
+  ions.sort((p, q) => q.tall - p.tall);                 // by the highest line: with many Br that is far above the one with ⁷⁹Br only
   ions.splice(MOST);
-  for (let k = ions.length - 1; k >= 0; k--) if (ions[k].score < tallest * LEAST / 100) ions.splice(k, 1);
+  for (let k = ions.length - 1; k >= 0; k--) if (ions[k].tall < tallest * LEAST / 100) ions.splice(k, 1);
   const sum = heights(), pc = (h) => h / tallest * 100, base = [...sum].find(([, h]) => h === tallest)[0];
   for (const { l, mz, score } of parents) {
     const heavy = l.off ? heavier(all, l.off) : null, els = new Set(heavy?.map(([, el]) => el)), words = heavy ? heavy.map(([a, el, n]) => `${COUNT[n]} ${isotopeName(a, el)}`).join(' and ') : 'several of the rarer isotopes';
     out.peaks.push({
-      key: l.off ? `M${l.off > 0 ? '+' : '−'}${Math.abs(l.off)}` : 'M', off: l.off, mz, exact: (l.mass - taken * ELECTRON) / z, height: pc(score), ofM: l.p / M * 100, formula: `${formulaOf(all)}${charge ? chargeText(charge) : '⁺•'}`,
+      key: l.off ? `M${l.off > 0 ? '+' : '−'}${Math.abs(l.off)}` : 'M', off: l.off, mz, exact: l.off && !heavy ? null : (out.mono + (heavy || []).reduce((s, [a, el, n]) => s + n * (ISOTOPES[el].find((i) => i[0] === a)[1] - common(el)[1]), 0) - taken * ELECTRON) / z, height: pc(score), ofM: l.p / M * 100, formula: `${formulaOf(all)}${charge ? chargeText(charge) : odd(all) ? '⁺' : '⁺•'}`,
       name: l.off ? `M${l.off > 0 ? '+' : '−'}${Math.abs(l.off)}` : name, how: l.off ? `with ${words}` : charge ? 'the ion itself' : 'the molecular ion',
       why: !l.off ? (charge ? 'The ion as it is, with the most common isotope of each element.' : 'The whole molecule, which has lost one electron and nothing else, with the most common isotope of each element.')
         : `The same ion ${l.off > 0 ? 'with' : 'where'} ${heavy ? `${words}${l.off > 0 ? ` in place of the common ${[...els].map((el) => isotopeName(common(el)[0], el)).join(' and ')}` : ' in place of the common isotope'}${all.filter((a) => els.has(a.el)).length > 1 ? '. It can be any of the atoms that are lit' : ''}` : words}.`,
@@ -518,6 +538,7 @@ export function msNotes(mol) {
   const M = peaks.find((p) => p.key === 'M'), sugar = mol.atoms.filter((a) => a.el === 8 && withH(a) && heavyNeighbours(a).some(sp3)).length > 3;
   if (mol.atoms.some((a) => perceive(mol).atom[a.i].radical)) words.push('With an unpaired electron the rules for fragments do not apply, so only the molecular ion is shown.');
   else if (peaks.every((p) => p.off !== null) && !['CO', 'N₂', 'O₂', 'H₂'].includes(formulaOf(mol.atoms))) words.push('None of the rules for fragments fits this molecule, so only the molecular ion is shown.');
+  if (mol.atoms.some((a) => a.q > 0 && a.el === 7 && withH(a)) && mol.atoms.some((a) => a.q < 0)) words.push('It evaporates without the charges on its atoms, and that form breaks in other ways: move the H⁺ back to see them.');
   if (mol.atoms.some((a) => isMetal(a.el))) words.push('The rules say little of bonds to metals.');
   if (sugar || M.mz > 800) words.push('A molecule like this hardly evaporates whole. It is usually measured from a solution (electrospray), as [M + H]⁺ or [M + Na]⁺.');
   else if (M.height < 3) words.push('The molecular ion of such a molecule breaks so easily that its peak may be missing.');
@@ -527,7 +548,7 @@ export function msNotes(mol) {
 // ---- words for a peak
 
 export const mzText = (p) => String(+p.mz.toFixed(1));
-export const heightText = (h) => (h >= 99.95 ? '100' : h >= 10 ? h.toFixed(0) : h >= 0.1 ? h.toFixed(1) : '<0.1');
+export const heightText = (h) => (h > 9999 ? 'over 9999' : h >= 10 ? h.toFixed(0) : h >= 0.1 ? h.toFixed(1) : '<0.1');
 /** 'loses CH₃• (methyl)', 'loses CO, then CH₃•', or ''. */
 export const lossText = (p) => (p.steps.length ? `loses ${p.steps.map((s, k) => (p.called[k] && p.steps.length === 1 ? `${s} (${p.called[k]})` : s)).join(', then ')}` : '');
 /** The base peak can be a line with a heavier isotope: PCl₄⁺ is highest at 173, not 171. */
@@ -546,7 +567,7 @@ const CLOSE = 6;
  *  `view`: 'all', or 'ion' for M and its isotopes alone, the highest of them at the top. Peaks at the same m/z are one line; it belongs to
  *  the one that gives most of it. */
 export function layMs(peaks, view, { width, height, top = 20, left = 34, right = 10, foot = 18 }) {
-  const list = view === 'ion' ? peaks.filter((p) => p.off !== null) : peaks, most = view === 'ion' ? Math.max(...list.map((p) => p.height)) : 100, at = new Map();
+  const list = view === 'ion' ? peaks.filter((p) => p.off !== null) : peaks, most = view === 'ion' ? Math.max(...list.map((p) => p.lines[0][1])) : 100, at = new Map();
   for (const p of list) for (const [mz, h] of p.lines) { const s = at.get(mz) || { mz, height: 0, own: 0 }; s.height += h / most * 100; if (h > s.own) { s.own = h; s.key = p.key; } at.set(mz, s); }
   const all = [...at.values()].sort((p, q) => p.mz - q.mz), edge = [all[0].mz, all[all.length - 1].mz], unit = list.length > 1 ? Math.min(...list.slice(1).map((p, k) => Math.abs(p.mz - list[k].mz)).filter(Boolean)) : 1;
   const room = view === 'ion' ? Math.max(1.5 * unit, (6 * unit - edge[1] + edge[0]) / 2) : 0, from = view === 'ion' ? edge[0] - room : Math.max(0, Math.min(edge[0] - 4, Math.floor(edge[0] / 10) * 10)), to = view === 'ion' ? edge[1] + room : Math.max(edge[1] * 1.04, edge[1] + 4);
@@ -633,7 +654,7 @@ ${whole ? `<g class="whole">${chart(whole, 'all', hue, 12, false, null)}</g>` : 
 <g class="isotopes">${chart(ion, 'ion', hue, 12, false, null)}</g>
 <g fill="${hue.line}" font-family="Arial, Helvetica, sans-serif" font-size="${small}">
 ${text(30, 24, heading(title, what, width - 60, 17), ' font-size="17"')}
-${whole ? text(whole.left, 50, 'Relative intensity, %', ` font-size="12" fill="${hue.soft}"`) : ''}${text(ion.left, 50, parents.length > 1 ? `${charge ? 'The ion' : 'M⁺•'} and its isotopes, enlarged` : `${charge ? 'The ion' : 'M⁺•'}, enlarged`, ` font-size="12" fill="${hue.soft}"`)}
+${whole ? text(whole.left, 50, 'Relative intensity, %', ` font-size="12" fill="${hue.soft}"`) : ''}${text(ion.left, 50, `${charge ? 'The ion' : parents.find((p) => !p.off).name}${parents.length > 1 ? ' and its isotopes' : ''}, enlarged`, ` font-size="12" fill="${hue.soft}"`)}
 ${whole ? under(whole, 'm/z') : ''}${under(ion, 'm/z')}
 ${rows.map((r, k) => text(30 + Math.floor(k / per) * column, list + (k % per) * 19, cut(r, column - 14), ' class="row"')).join('\n')}
 ${foot.map((words, k) => text(30, tall - 12 - 17 * (foot.length - 1 - k), words, ` class="foot" font-size="12" fill="${hue.soft}"`)).join('\n')}

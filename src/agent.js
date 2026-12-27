@@ -130,7 +130,7 @@ export function createAgent(app, tools) {
     return {
       monoisotopic_mass: round(s.mono, 4), nominal_mass: s.nominal, nitrogen_rule: nitrogenRule(mol),
       molecular_ion: { mz: round(M.find((p) => !p.off).mz, 2), exact_mz: round(M.find((p) => !p.off).exact, 4), formula: M[0].formula, relative_intensity: round(M.find((p) => !p.off).height, 1) },
-      isotope_pattern: M.map((p) => ({ peak: p.off ? p.name : 'M', mz: round(p.mz, 2), exact_mz: round(p.exact, 4), percent_of_m: round(p.ofM, 1), is: p.how })),
+      isotope_pattern: M.map((p) => ({ peak: p.off ? p.name : 'M', mz: round(p.mz, 2), exact_mz: p.exact === null ? undefined : round(p.exact, 4), percent_of_m: round(p.ofM, 1), is: p.how })),
       fragments: s.peaks.filter((p) => p.off === null).map((p) => ({
         mz: p.mz, exact_mz: round(p.exact, 4), formula: p.formula, relative_intensity: round(p.height, 1), loses: p.steps, by: p.how, why: p.why, atoms: list(p.atoms), atoms_lost: list(p.gone),
         isotope_lines: p.lines.filter(([, h]) => h >= p.height * 0.2).length > 1 ? p.lines.filter(([, h]) => h >= 1).map(([mz, h]) => ({ mz, relative_intensity: round(h, 1) })) : undefined,

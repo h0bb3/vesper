@@ -136,6 +136,47 @@ await test('MS: ions, salts, radicals and what no rule fits', () => {
   equal(msNotes(example('Toluene')), '');
 });
 
+await test('MS: words and signs that go by the bonds', () => {
+  const propene = make('C C C', '0-1 1=2'), why = (m, mz) => at(m, mz).why;
+  equal([base(propene), at(propene, 41).how, at(propene, 27).how], [41, 'allyl cleavage', 'vinyl cation']);
+  equal(fragments(make('C C N', '0-1 1=2')).filter((p) => /allyl|vinyl|C=C/.test(p.how + p.why)), []);
+  ok(/^The C–Cl bond breaks/.test(why(make('C C C Cl', '0-1 1-2 1-3'), 43)));
+  ok(!/aldehyde/.test(at(make('C C O Cl', '0-1 1=2 1-3'), 63)?.why || ''));
+  equal(at(make('C C O O', '0-1 0-2 1-3'), 31).steps, ['CH₂OH•']);
+  equal(lossText(at(arene('C O O C', '0-6 6=7 6-8 8-9'), 105)), 'loses CH₃O• (methoxy)');
+  equal(at(make('C C', '0-1'), 27).steps, ['H₂', 'H•']);
+  // N₂O loses the N at its end, however the atoms are numbered
+  const laughing = make('N+ N O-', '0#1 0-2');
+  equal(at(laughing, 30).gone.map((a) => a.i), [1]);
+  const methyl = make('C'); methyl.removeAtom(methyl.atoms[1]);
+  equal([M(methyl).name, M(methyl).formula], ['M⁺', 'CH₃⁺']);
+  const glycine = make('N+ C C O O-', '0-1 1-2 2=3 2-4');
+  ok(!at(glycine, 44) && /without the charges/.test(msNotes(glycine)));
+});
+
+await test('MS: exact masses, and heights over 100 % of M', () => {
+  // one ¹³C and nothing else, not the mean with ¹⁵N
+  near(massSpectrum(example('Caffeine')).peaks.find((p) => p.off === 1).exact, 195.0832, 0.0001);
+  const two = massSpectrum(make('C Br Br', '0-1 0-2'));
+  ok(/195\u00a0% of M/.test(peakText(two.peaks.find((p) => p.off === 2))) && /, 195 % of M/.test(msSvg(two)));
+  // alone, the pattern reaches the top, also when a fragment stands higher
+  for (const name of ['Sucrose', 'Glucose', 'Chloroform']) near(Math.max(...layMs(massSpectrum(example(examples.find((e) => e.name.includes(name)).name)).peaks, 'ion', { width: 330, height: 132 }).sticks.map((s) => s.height)), 100, 1e-6, name);
+});
+
+await test('MS: large molecules', () => {
+  const chain = (n, atoms, bonds, step) => { const a = [], b = []; for (let i = 0; i < n; i++) { a.push(atoms); if (i) b.push(`${(i - 1) * step + (step === 3 ? 1 : 6)}-${i * step}`); b.push(bonds(i * step)); } return make(a.join(' '), b.join(' ')); };
+  const vinyl = (n) => chain(n, 'C C Br', (k) => `${k}-${k + 1} ${k + 1}-${k + 2}`, 3);
+  for (const n of [9, 10, 40]) {
+    const s = massSpectrum(vinyl(n));
+    ok(s.peaks.some((p) => p.off === null) && s.peaks.some((p) => p.key === 'M') && s.peaks.every((p) => Number.isFinite(p.height)) && !/NaN|Infinity/.test(msSvg(s)), `${n} Br`);
+  }
+  // –CH(COOH)–CO–CH₂– again and again: each acid can lose CO₂, in any order
+  const m = chain(35, 'C C O O C O C', (k) => `${k}-${k + 1} ${k + 1}=${k + 2} ${k + 1}-${k + 3} ${k}-${k + 4} ${k + 4}=${k + 5} ${k + 4}-${k + 6}`, 7), t = performance.now();
+  massSpectrum(m);
+  note(`MS: ${m.atoms.length} atoms with 35 acids that lose CO₂: ${(performance.now() - t).toFixed(0)} ms`);
+  ok(performance.now() - t < 5000);
+});
+
 await test('MS: the drawing', () => {
   const read = (text) => { const doc = new DOMParser().parseFromString(text, 'image/svg+xml'); ok(!doc.querySelector('parsererror'), 'it is XML'); return doc.documentElement; };
   let slow = 0;

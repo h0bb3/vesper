@@ -2023,6 +2023,7 @@ const sheets = {
       if (act === 'ms-svg') saveMs();
       if (act === 'ms-view') {
         wantIon = b.dataset.value === 'ion';
+        if (wantIon && litPeak()?.off === null) state.groups.on = null;      // a fragment is not in that chart
         $('#ms').innerHTML = msPart(mol);
         $(`#ms [data-value=${b.dataset.value}]`).focus({ preventScroll: true });
         refresh(); redraw();                          // the card behind the panel may show the spectrum too

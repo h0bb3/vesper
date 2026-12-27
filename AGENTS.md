@@ -166,6 +166,9 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 - The base peak can be an isotope line: PCl₄⁺ is highest at 173, while its row says 171. `base` therefore holds the m/z, not true.
 - M+1 and M+2 light the atoms that can be the heavier isotope, not the whole molecule: that is what a student should see. A fragment lights what it keeps, and what has left fades (`dim` in `src/view.js`). An H that has left is drawn also when H on carbon are hidden.
 - In the whole spectrum of a large molecule M and M+1 are 2 pixels apart. So a press goes past a line that has one twice as high within 6 pixels, and *Isotopes of M* enlarges the pattern. `showPeak` changes to the view where the peak can be seen, except for M, which is in both.
+- A fragment is ranked by its highest line, not by the one with the common isotopes only: with ten Br that one is hardly there. For the same reason the share of M is never rounded away in `isotopePattern`.
+- `exact` is that of the isotopes that the row names, not the mean of all with that mass number: ¹³C and ¹⁵N differ in the third decimal.
+- The ways to lose one molecule after another multiply with the number of groups alike (70 s for 35 β-keto acids). `WORK` caps it. The examples stay far below.
 - An agent reads it with a tool of its own (`mass_spectrum`), not in `get_molecule`, as with NMR.
 
 ## Acids and bases
