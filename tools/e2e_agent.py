@@ -75,7 +75,7 @@ def main():
 
         check('the server says what it is', [agent.hello['serverInfo']['name'], agent.hello['protocolVersion']], ['vesper', '2025-06-18'])
         tools = [t['name'] for t in agent.ask('tools/list')['tools']]
-        check('it lists its tools', len(tools), 16)
+        check('it lists its tools', len(tools), 17)
         check('an unknown method is an error', agent.ask('nonsense').get('code'), -32601)
 
         # opening
@@ -206,6 +206,12 @@ def main():
         got = next(f for f in got['fragments'] if f['mz'] == 31)
         check('with the atoms a fragment keeps and loses', [got['formula'], got['loses'], got['relative_intensity'], len(got['atoms']), len(got['atoms_lost']), 'α-cleavage' in got['why']], ['CH₃O⁺', ['CH₃•'], 100, 5, 4, True])
         check('and drawn as SVG', use('export_molecule', format='ms'), lambda t: t.startswith('<svg xmlns=') and 'Ethanol: estimated mass spectrum (EI)</title>' in t and '31  CH₃O⁺, 100 %' in t)
+        got = [use('uv_vis_spectrum'), use('export_molecule', format='uv')]
+        check('ethanol has no UV–Vis band, and it is said why', [got[0]['bands'], got[0]['colour']['name'], 'No chromophore' in got[0]['note'], 'No chromophore' in got[1]], [[], 'Colourless', True, True])
+        use('load_molecule', name='Acetone')
+        got = use('uv_vis_spectrum')
+        check('acetone has the weak n→π* band', [[b['lambda_max_nm'], b['transition'], b['strength'], len(b['atoms']), len(b['bonds'])] for b in got['bands']] + [got['colour']['name']], [[279, 'n→π*', 'very weak', 2, 1], 'Colourless (UV only)'])
+        check('and it is drawn as SVG', use('export_molecule', format='uv'), lambda t: t.startswith('<svg xmlns=') and 'Acetone: estimated UV–Vis spectrum</title>' in t and '279 nm' in t)
         use('load_molecule', name='Chloroform')
         got = use('mass_spectrum')
         check('chloroform: 27 : 27 : 9 : 1, and the lines of its fragment', [[p['percent_of_m'] for p in got['isotope_pattern'] if p['mz'] % 2 == 0], [x['mz'] for x in got['fragments'][-2]['isotope_lines']]], lambda v: [round(x) for x in v[0]] == [100, 96, 31, 3] and {83, 85, 87} <= set(v[1]))

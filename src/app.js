@@ -13,6 +13,7 @@ import { newman, newmanSvg, conformation, angleText, reference, along } from './
 import { irBands, irMissing, irNone, irSvg, strengthText } from './ir.js';
 import { nmrMissing, nmrNone, nmrSignals, nmrSvg, shiftText, signalText, NUCLEI } from './nmr.js';
 import { heightText, lossText, massSpectrum, msNone, msNotes, msSvg, mzText, nitrogenRule, peakText } from './ms.js';
+import { howText, lightText, strengthText as uvStrength, uvNone, uvNotes, uvSvg, uvVis } from './uvvis.js';
 import { acidSites, acidNone, acidSvg, applyPh, formAt, formText, isAt, isoelectric, lostAt, pkaText, shareText, LOW, HIGH } from './acidbase.js';
 import { binaryStl, MM } from './stl.js';
 import { Skin, surfaceRadius } from './surface.js';
@@ -69,7 +70,7 @@ build.settings.autoH = settings.autoH;
 const state = {
   mol: new Molecule(), name: '', tool: 'build', element: 6, group: null,
   selected: [], twist: null, hover: null, ghost: null,
-  groups: null,                                       // the card of functional groups, of symmetry, of the infrared, an NMR or the mass spectrum or of acids and bases: see showGroups, showElement, showBand, showSignal, showPeak and showAcid
+  groups: null,                                       // the card of functional groups, of symmetry, of the infrared, an NMR, the mass or the UV–Vis spectrum or of acids and bases: see showGroups, showElement, showBand, showSignal, showPeak, showUv and showAcid
   history: [], at: -1, ff: null, relax: null, fly: null, welcome: false,
   centre: [0, 0, 0], radius: 2, room: 0, insetTo: null,
 };
@@ -164,7 +165,7 @@ function frame(now) {
 }
 
 function draw() {
-  const lit = litGroup() || litBand() || litSignal() || litPeak() || litSite();
+  const lit = litGroup() || litBand() || litSignal() || litPeak() || litUv() || litSite();
   scene.build(state.mol, {
     style: settings.style, pairs: settings.pairs, polarity: settings.polarity, hbonds: settings.hbonds, back: camera.axes().back, hydrogens: settings.hydrogens, theme,
     selected: new Set(state.selected), marked: new Set(state.twist ? [state.twist.bond] : []), lit: new Set(lit ? [...lit.atoms, ...lit.bonds] : []), dim: new Set(lit?.gone || []), hover: state.hover, ghost: state.ghost, symmetry: elementShapes(),
@@ -423,6 +424,11 @@ function refresh() {
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', on);
   }
+  for (const b of document.querySelectorAll('#uv button[data-key]')) {
+    const on = litUv()?.key === b.dataset.key;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
+  }
   for (const b of document.querySelectorAll('#acid button[data-site]')) {
     const on = litSite()?.key === b.dataset.site;
     b.classList.toggle('on', on);
@@ -458,6 +464,7 @@ function cardHtml() {
   if (openGroups()?.ir) return bandCard();
   if (openGroups()?.nmr) return signalCard();
   if (openGroups()?.ms) return peakCard();
+  if (openGroups()?.uv) return uvCard();
   if (openGroups()?.acid) return acidCard();
   if (openGroups()) {
     const lit = litGroup();
@@ -535,7 +542,7 @@ function groupKinds(mol) {
   return [...kinds.values()];
 }
 
-/** The card of functional groups, of symmetry, of the infrared, an NMR or the mass spectrum or of acids and bases, while it is up and the bonds are still those it was made for. */
+/** The card of functional groups, of symmetry, of the infrared, an NMR, the mass or the UV–Vis spectrum or of acids and bases, while it is up and the bonds are still those it was made for. */
 const openGroups = () => (state.groups && state.groups.version === state.mol.version ? state.groups : null);
 const litGroup = () => openGroups()?.kinds?.find((k) => k.name === state.groups.on) || null;
 
@@ -668,6 +675,8 @@ function redrawIr() {
   if (!$('#sheet').hidden && $('#nmr .ir') && panelAt === state.at) $('#nmr .ir').innerHTML = nmrChart('panel');
   if (openGroups()?.ms) { $('#card .ir').innerHTML = msChart('card'); shownCard = cardHtml(); }
   if (!$('#sheet').hidden && $('#ms .ir') && panelAt === state.at) $('#ms .ir').innerHTML = msChart('panel');
+  if (openGroups()?.uv) { $('#card .ir').innerHTML = uvChart('card'); shownCard = cardHtml(); }
+  if (!$('#sheet').hidden && $('#uv .ir') && panelAt === state.at) $('#uv .ir').innerHTML = uvChart('panel');
   renewAcid();
 }
 let panelAt = -1;                                     // the step of the history that the open panel is about
@@ -817,6 +826,53 @@ function msPart(mol) {
     <div class="bands">${peaks().map((p) => `<button data-act="peak" data-key="${p.key}" aria-pressed="${lit === p.key}"${lit === p.key ? ' class="on"' : ''}><b>${mzText(p)}</b><span>${p.name}<small>${peakText(p)}</small></span></button>`).join('')}</div>
     <div class="row"><button class="btn" data-act="ms-svg">${icon('down')}Save MS SVG</button></div>
     <p class="note">Masses and isotope patterns are calculated from the isotopes found in nature.${charge ? '' : ' Estimated: which fragments form by electron impact (EI, 70 eV), and how high every peak is, follows general rules. A measured spectrum has more peaks, and other heights.'}${notes ? ` ${notes}` : ''}</p>`;
+}
+
+// ---- the UV–Vis spectrum
+
+const litUv = () => (openGroups()?.uv && uvVis(state.mol).bands.find((b) => b.key === state.groups.on)) || null;
+const uvChart = (place) => uvSvg(uvVis(state.mol), { page: true, width: chartWidth(place), height: place !== 'card' ? 190 : lowScreen.matches ? 104 : 136, on: litUv()?.key, title: state.name || formulaText(state.mol) });
+/** The colour as a small square and a word. */
+function colourChip() {
+  const { colour } = uvVis(state.mol);
+  return colour ? `<span class="hue"><i style="background:${colour.css}"></i>${colour.name}</span>` : 'cannot be told here';
+}
+
+function uvCard() {
+  const list = uvVis(state.mol).bands, lit = litUv(), at = lit ? list.indexOf(lit) : -1;
+  return `<div class="head"><h3>UV–Vis spectrum</h3><span class="step"><button data-act="uv-back" aria-label="The band before">‹</button><output>${lit ? `${at + 1} of ${list.length}` : plural(list.length, 'band')}</output><button data-act="uv-next" aria-label="The next band">›</button></span><button class="icon" data-act="groups-close" aria-label="Close" title="Close">${icon('close')}</button></div>
+    <div class="ir">${uvChart('card')}</div>
+    <p>${lit ? `<b>${lit.at} nm: ${lit.type}</b>, ${lit.of}${lit.count > 1 ? ` <span>×${lit.count}</span>` : ''}. ${uvStrength(lit)[0].toUpperCase()}${uvStrength(lit).slice(1)} (log ε ${lit.log.toFixed(1)}), ${lightText(lit)}, ${howText(lit)}` : `Tap a band to see which atoms take up the light. Estimated colour: ${colourChip()}`}</p>
+    ${lit?.sum ? `<p>${lit.sum} = ${lit.at} nm</p>` : lit?.note ? `<p>${lit.note}</p>` : ''}`;
+}
+
+/** Lights up the conjugated system or chromophore behind one band, or none when it is lit already. The spectrum stands on the card. */
+function showUv(key) {
+  const on = litUv()?.key === key ? null : key;
+  if (state.welcome) { state.welcome = false; state.room = 0; store.set('seen', true); }
+  state.selected = []; state.twist = null;
+  state.groups = { version: state.mol.version, uv: true, on };
+  refresh();
+  redraw();
+  $('#card [data-act=uv-next]')?.focus({ preventScroll: true });
+}
+
+function stepUv(by) {
+  const list = uvVis(state.mol).bands, at = list.indexOf(litUv()), to = at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length;
+  if (to !== at) showUv(list[to].key);
+  $(`#card [data-act=uv-${by > 0 ? 'next' : 'back'}]`)?.focus({ preventScroll: true });
+}
+
+/** The part of the panel about the molecule that holds its UV–Vis spectrum. */
+function uvPart(mol) {
+  const none = uvNone(mol), { bands: list } = uvVis(mol), notes = uvNotes(mol), lit = litUv()?.key;
+  if (none) return `<p class="note">${none}</p>`;
+  return `<dl class="facts"><dt>Estimated colour</dt><dd>${colourChip()}</dd></dl>
+    <div class="ir">${uvChart('panel')}</div>
+    <p class="note">Tap a band or a row to see its atoms in 3D.</p>
+    <div class="bands">${list.map((b) => `<button data-act="uv" data-key="${esc(b.key)}" aria-pressed="${lit === b.key}"${lit === b.key ? ' class="on"' : ''}><b>${b.at}</b><span>${b.type}<small>${b.of}${b.count > 1 ? ` ×${b.count}` : ''} · ${uvStrength(b)}, log ε ${b.log.toFixed(1)}${b.how === 'calculated' ? ' · calculated' : ''}</small></span></button>`).join('')}</div>
+    <div class="row"><button class="btn" data-act="uv-svg">${icon('down')}Save UV–Vis SVG</button></div>
+    <p class="note">Estimated: λmax in nm from the conjugation and the rules of textbooks, and the colour from what is left of white light. log ε says how strongly a band absorbs: each step up is ten times as much. A solvent, a pH or a twisted shape moves bands, and those under 200 nm are not shown.${notes ? ` ${notes}` : ''}</p>`;
 }
 
 // ---- acids and bases
@@ -1314,6 +1370,8 @@ $('#card').addEventListener('click', (e) => {
   else if (what === 'band') showBand(b.dataset.key);
   else if (what === 'signal') showSignal(b.dataset.key);
   else if (what === 'peak') showPeak(b.dataset.key);
+  else if (what === 'uv') showUv(b.dataset.key);
+  else if (what === 'uv-next' || what === 'uv-back') stepUv(what === 'uv-next' ? 1 : -1);
   else if (what === 'peak-next' || what === 'peak-back') stepPeak(what === 'peak-next' ? 1 : -1);
   else if (what === 'signal-next' || what === 'signal-back') stepSignal(what === 'signal-next' ? 1 : -1);
   else if (what === 'band-next' || what === 'band-back') stepBand(what === 'band-next' ? 1 : -1);
@@ -1466,6 +1524,10 @@ function saveNmr() {
 
 function saveMs() {
   download(`${fileName()} MS.svg`, msSvg(massSpectrum(state.mol), { title: state.name || formulaText(state.mol), notes: msNotes(state.mol) }), 'image/svg+xml');
+}
+
+function saveUv() {
+  download(`${fileName()} UV-Vis.svg`, uvSvg(uvVis(state.mol), { title: state.name || formulaText(state.mol), notes: uvNotes(state.mol) }), 'image/svg+xml');
 }
 
 const STYLES = [['ball', 'Ball and stick'], ['fill', 'Space-filling'], ['stick', 'Sticks']];
@@ -1990,6 +2052,8 @@ const sheets = {
       <div id="nmr">${nmrPart(mol)}</div>
       <h3>Mass spectrum</h3>
       <div id="ms">${msPart(mol)}</div>
+      <h3>UV–Vis spectrum</h3>
+      <div id="uv">${uvPart(mol)}</div>
       <h3>Strain in the model</h3>
       <dl class="facts"><dt>Energy</dt><dd>${total.toFixed(1)} kJ/mol</dd></dl>
       <div class="bar">${share.map(([, [v, c]]) => `<i style="width:${Math.max(0, v) / sum * 100}%;background:${c}"></i>`).join('')}</div>
@@ -1997,7 +2061,7 @@ const sheets = {
       <p class="note">From Vesper's own small force field (springs for bonds and angles, a term for each rotation, contacts between atoms; no charges). Good for comparing shapes of the same molecule, such as conformers. Not a quantum calculation.</p>`;
     panelAt = at;
     openSheet(state.name || 'This molecule', html, async (act, b, e) => {
-      if (['mirror', 'group', 'element', 'svg', 'band', 'ir-svg', 'sample', 'signal', 'nmr-svg', 'nucleus', 'peak', 'ms-svg', 'ms-view', 'site', 'ph-apply', 'ph-set', 'ph-at', 'ph-chart'].includes(act) && at !== state.at) return sheets.about();        // Ctrl+Z has brought up another one behind the panel
+      if (['mirror', 'group', 'element', 'svg', 'band', 'ir-svg', 'sample', 'signal', 'nmr-svg', 'nucleus', 'peak', 'ms-svg', 'ms-view', 'uv', 'uv-svg', 'site', 'ph-apply', 'ph-set', 'ph-at', 'ph-chart'].includes(act) && at !== state.at) return sheets.about();        // Ctrl+Z has brought up another one behind the panel
       if (act === 'mirror') { closeSheet(); mirror(); }
       if (act === 'svg') saveFormula();
       if (act === 'group') { closeSheet(); showGroups(b.dataset.group); }
@@ -2028,6 +2092,8 @@ const sheets = {
         $(`#ms [data-value=${b.dataset.value}]`).focus({ preventScroll: true });
         refresh(); redraw();                          // the card behind the panel may show the spectrum too
       }
+      if (act === 'uv') { closeSheet(); showUv(b.dataset.key); }
+      if (act === 'uv-svg') saveUv();
       if (act === 'site') { closeSheet(); showAcid(b.dataset.site); }
       if (act === 'ph-apply') { closeSheet(); usePh(); }
       if (act === 'ph-chart') {
@@ -2103,7 +2169,7 @@ const sheets = {
       <h3>Looking</h3>
       <p>One finger on the background turns the molecule, two fingers zoom, slide and roll it. With a mouse: drag, wheel, and right-drag to slide. The eye button changes the style and shows <b>lone pairs</b>, <b>R/S, E/Z</b> labels and <b>polarity</b>: δ+ and δ− on the atoms and an arrow for the dipole, whose crossed end is the positive one. The <b>electrostatic surface</b> there is red where the molecule is negative and blue where it is positive. <b>Hydrogen bonds</b> are dashed lines, within a molecule or between two: the examples have some. <b>Symmetry</b> draws the mirror planes, the rotation axes and the centre of inversion.</p>
       <h3>Learning from it</h3>
-      <p><b>Measure</b>: tap one atom for its hybridisation, shape (AXE notation) and formal charge; two, three or four atoms for a distance, angle or dihedral. <b>Twist</b>: tap a bond to see the energy of a full turn around it, and drag to the conformer you want: staggered and eclipsed ethane, anti and gauche butane. The <b>Newman projection</b> beside it turns with the bond. <b>Move</b>: pull an atom and feel a ring resist. Tap the formula for the <b>2D skeletal formula</b>, the molar mass, <b>functional groups</b> (tap one to light it up in the molecule), polarity, the point group (tap an axis or a plane to see it), estimated infrared, NMR and mass spectra, hydrogen bond donors and acceptors, SMILES and the name from PubChem.</p>
+      <p><b>Measure</b>: tap one atom for its hybridisation, shape (AXE notation) and formal charge; two, three or four atoms for a distance, angle or dihedral. <b>Twist</b>: tap a bond to see the energy of a full turn around it, and drag to the conformer you want: staggered and eclipsed ethane, anti and gauche butane. The <b>Newman projection</b> beside it turns with the bond. <b>Move</b>: pull an atom and feel a ring resist. Tap the formula for the <b>2D skeletal formula</b>, the molar mass, <b>functional groups</b> (tap one to light it up in the molecule), polarity, the point group (tap an axis or a plane to see it), estimated infrared, NMR, mass and UV–Vis spectra with the colour, hydrogen bond donors and acceptors, SMILES and the name from PubChem.</p>
       <h3>With an AI agent</h3>
       <p>Claude Code, Codex, ChatGPT and other AI agents can work in Vesper: ask for a molecule and it comes up here. ${mayConnect ? 'Choose <b>Connect an AI agent</b> in the menu. ' : ''}<a href="https://github.com/h0bb3/vesper#let-an-ai-agent-drive-it" target="_blank" rel="noopener">What an agent can do</a>.</p>
       <h3>What it is not</h3>

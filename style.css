@@ -182,6 +182,8 @@ sub { font-size: .72em; line-height: 0; }
 .ir svg { display: block; width: 100%; height: auto; }
 .ir .band { cursor: pointer; }
 .ir .band:hover rect { fill: var(--accent); opacity: .12; }
+.hue { white-space: nowrap; }
+.hue i { display: inline-block; width: 18px; height: 18px; margin-right: 8px; border-radius: 5px; border: 1px solid var(--soft); vertical-align: -4px; }
 #card .ir { margin: 2px 0 6px; }
 #card .head .step { margin-left: auto; }
 #card .head .step output { min-width: 64px; }

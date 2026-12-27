@@ -12,6 +12,7 @@ import { skeletalSvg } from './skeletal.js';
 import { newman, newmanSvg } from './newman.js';
 import { irBands, irMissing, irNone, irSvg } from './ir.js';
 import { nmrMissing, nmrNone, nmrSignals, nmrSvg, NUCLEI } from './nmr.js';
+import { strengthText, uvNone, uvNotes, uvSvg, uvVis } from './uvvis.js';
 import { massSpectrum, msNone, msNotes, msSvg, nitrogenRule } from './ms.js';
 import { acidSites, acidNone, formAt, formNow, formText, isoelectric, LOW, HIGH } from './acidbase.js';
 import { textStl } from './stl.js';
@@ -144,6 +145,23 @@ export function createAgent(app, tools) {
     const none = msNone(state.mol);
     if (none) throw new Error(none);
     return msSvg(massSpectrum(state.mol), { title, notes: msNotes(state.mol) });
+  }
+
+  /** The bands of the estimated UV–Vis spectrum, and the colour they leave. */
+  function uvOf(mol) {
+    const { bands, colour } = uvVis(mol), none = uvNone(mol);
+    return {
+      bands: bands.map((b) => ({ lambda_max_nm: b.at, transition: b.type, is: b.of, log_epsilon: round(b.log, 1), strength: strengthText(b), count: b.count, estimated_from: { typical: 'measured spectra of such groups', rule: 'an empirical rule', calculated: 'a small calculation of the π electrons' }[b.how], adds_up_as: b.sum || undefined, note: b.note || undefined, atoms: b.atoms.map((a) => a.i), bonds: b.bonds.map((x) => [x.a.i, x.b.i]) })),
+      colour: colour ? { name: colour.name, hex: colour.css, absorbs_visible_light: colour.seen } : null,
+      note: none || uvNotes(mol) || undefined,
+    };
+  }
+
+  /** The chart of the UV–Vis spectrum. */
+  function uvDrawing(title) {
+    const none = uvNone(state.mol);
+    if (none) throw new Error(none);
+    return uvSvg(uvVis(state.mol), { title, notes: uvNotes(state.mol) });
   }
 
   /** The groups that give off or take up H⁺, with estimated pKa values, and the net charge they make at three pH. */
@@ -374,13 +392,18 @@ export function createAgent(app, tools) {
       return msOf(state.mol);
     },
 
+    uv_vis_spectrum() {
+      filled();
+      return uvOf(state.mol);
+    },
+
     take_picture: () => ({ image: app.picture().toDataURL('image/png').split(',')[1] }),
 
     export_molecule({ format, bond, dilute, nucleus }) {
       filled();
       const title = state.name || formulaText(state.mol);
-      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), newman: () => newmanDrawing(bond, title), ir: () => irDrawing(!!dilute, title), nmr: () => nmrDrawing(nucleus, title), ms: () => msDrawing(title), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
-      if (!write) throw new Error('format is mol, xyz, smiles, svg, newman, ir, nmr, ms, stl or link');
+      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), newman: () => newmanDrawing(bond, title), ir: () => irDrawing(!!dilute, title), nmr: () => nmrDrawing(nucleus, title), ms: () => msDrawing(title), uv: () => uvDrawing(title), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
+      if (!write) throw new Error('format is mol, xyz, smiles, svg, newman, ir, nmr, ms, uv, stl or link');
       return { text: write() };
     },
 
@@ -425,7 +448,7 @@ export function createAgent(app, tools) {
     return describe();
   }
 
-  const QUIET = ['get_molecule', 'list_examples', 'take_picture', 'nmr_spectrum', 'mass_spectrum', 'export_molecule'];      // these change nothing on the screen
+  const QUIET = ['get_molecule', 'list_examples', 'take_picture', 'nmr_spectrum', 'mass_spectrum', 'uv_vis_spectrum', 'export_molecule'];      // these change nothing on the screen
 
   async function command(name, args) {
     const tool = tools.find((t) => t.name === name);

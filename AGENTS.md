@@ -171,6 +171,16 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 - The ways to lose one molecule after another multiply with the number of groups alike (70 s for 35 β-keto acids). `WORK` caps it. The examples stay far below.
 - An agent reads it with a tool of its own (`mass_spectrum`), not in `get_molecule`, as with NMR.
 
+## UV–Vis spectrum
+
+- `find` in `src/uvvis.js` takes each conjugated system (`piSystems`) by the first that fits: small ones and inorganic ions with measured values (`SMALL`), ring systems told by a pattern (`KNOWN`), the rules of textbooks (Woodward–Fieser, Fieser–Kuhn from five double bonds, increments for benzene rings), and last `src/pi.js`, a Pariser–Parr–Pople calculation with single excitations. Every band says which (`how`), and page, file and tool pass it on. Prefer a row in a table to a new correction of the calculation.
+- The parameters of `src/pi.js` and `TUNED` were fitted to 56 measured λmax, mostly dyes: median 18 nm off, 44 of them within 50 nm, 0.27 eV as root mean square. Change one and all move: measure again on many dyes, not on one. It uses distances counted in bonds, so twisting a molecule moves no band.
+- Where the calculation is systematically wrong a shift is added and told in `note`: an OH beside N=N (−0.4 eV) and one held by the C=O of a quinone (−0.3 eV). A diketone between two conjugated halves (curcumin) is taken as its enol (`withEnols`).
+- The scale is log ε. On a linear one n→π* bands cannot be seen. So a tail that looks high on the chart may absorb next to nothing: the colour is reckoned from ε itself.
+- `colour` is null, never "colourless", when `gaps` says that something could not be told (d-block metals, radicals, I–Cl). Without any band it is "Colourless", with bands under 380 nm "Colourless (UV only)". The strength of the solution is chosen by the strongest visible band in three steps, so that weak bands (quinones) come out pale. The names of hues are cut at measured colours: carotene must be orange, though its band as a smooth bell gives a yellower swatch than the real one.
+- The strip of colours is many `rect`, not a gradient: panel and card can show the chart at once, and two gradients would share an id.
+- The card is that of functional groups (`state.groups`, with `uv: true`) and keeps the band's key. An agent has a tool of its own (`uv_vis_spectrum`), as with NMR and the mass spectrum.
+
 ## Acids and bases
 
 - `acidSites` in `src/acidbase.js` is a table of typical pKa, as in textbooks, with the strongest neighbour effects. The page says "estimated". A site and its pKa must not depend on whether its H⁺ is there now, or a second pH would find other groups: every rule looks at heavy atoms, and takes –COOH and –COO⁻, –NH₂ and –NH₃⁺ as one. The test drives every example through seven pH and back. A new group is an `add` in `find`, and a test.
