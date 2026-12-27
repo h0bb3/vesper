@@ -141,6 +141,17 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 - It is drawn at the width it is shown in, so that letters keep their size. `redrawIr` draws only the charts again when the window changes, or the focus would be lost.
 - The card is that of functional groups (`state.groups`, with `ir: true`) and keeps the band's key, not the band. Rows and dips carry the key too, never their number in the list: the list can change under an open panel.
 
+## Acids and bases
+
+- `acidSites` in `src/acidbase.js` is a table of typical pKa, as in textbooks, with the strongest neighbour effects. The page says "estimated". A site and its pKa must not depend on whether its H⁺ is there now, or a second pH would find other groups: every rule looks at heavy atoms, and takes –COOH and –COO⁻, –NH₂ and –NH₃⁺ as one. The test drives every example through seven pH and back. A new group is an `add` in `find`, and a test.
+- It does not use `functionalGroups`: that names –COO⁻ and –COOH, amine and ammonium apart, and leaves out imidazole, guanidine and phosphonic acid.
+- Rings that share atoms take up one H⁺ between them (adenine at N1, guanine at N7), and an N that has one already goes before the table. An amine on a ring with N in it is not told: there the ring takes the H⁺.
+- 3D shows the form most molecules have: at the pKa itself the H⁺ is still there (`lostAt`). The curve shows the mean. "Zwitterion" is said only of a molecule that is neutral as a whole. The + and − of a nitro group do not count, nor those of two ions in a salt.
+- `moveProton` in `src/builder.js` changes the H and the charge itself, not through `adjustHydrogens`: it must work with automatic hydrogens off too.
+- After Apply the name gets the pH ("Glycine, pH 7.4"), since the name alone belongs to another form.
+- The slider must stay the same element while it is dragged. So `showCard` and `renewAcid` replace only what is marked `data-part` (`renewParts`), as while a bond turns. It lies under the chart so that its thumb follows the line there: `EDGE` in `src/acidbase.js` and the margins of `.ph-slide` in `style.css` belong together.
+- The card is that of functional groups (`state.groups`, with `acid: true`) and keeps the atom of the lit group, not its key: atoms are numbered anew when an H⁺ goes. `usePh` puts the card up again, since `changed` puts it away.
+
 ## 3D printing (STL)
 
 - `src/stl.js` gives each ball and each rod a closed skin of its own, overlapping, and leaves the joining to the slicer. A rod ends a little *past* the middle of its atom: ending at the middle, two rods in line (CO₂) would share an end face, corners and all, and edges with four triangles are what slicers call broken. In Sticks the balls are 4 % wider than the rods for the same reason, and to hide the rod's end.

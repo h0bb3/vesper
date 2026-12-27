@@ -196,6 +196,15 @@ def main():
         use('load_molecule', name='Ethanol')
         got = use('get_molecule')['infrared']['bands'][0]
         check('told with its range and its atoms', [got['range'], got['is'], got['strength'], got['shape'], len(got['atoms'])], [[3550, 3200], 'O–H stretch, alcohol', 'strong', 'broad', 2])
+        got = use('load_molecule', name='Glycine')['acid_base']
+        check('acids and bases are read out', [[[g['name'], g['pka'], g['form_now'], g['charge_now']] for g in got['groups']], got['now'], got['at_ph'], got['isoelectric_point']],
+              [[['Carboxylic acid', [2.3], '–COOH', 0], ['Amine', [9.6], '–NH₂', 0]], 'net charge 0', {'2': 'net charge +1', '7.4': 'zwitterion, net charge 0', '12': 'net charge −1'}, 6])
+        got = use('set_ph', ph=7.4)
+        check('set_ph makes it a zwitterion', [got['ph'], got['protons_moved'], got['form'], got['name'], sorted(a.get('charge', 0) for a in got['atoms'])], [7.4, 2, 'zwitterion, net charge 0', 'Glycine, pH 7.4', [-1, 0, 0, 0, 1]])
+        check('the user sees the curve', p.js('document.querySelector("#card h3").textContent'), 'Acid–base and pH')
+        check('once more nothing moves', use('set_ph', ph=7)['protons_moved'], 0)
+        check('one step to undo', use('undo')['acid_base']['now'], 'net charge 0')
+        check('a pH that is none, and a molecule without acids', [use('set_ph', ph=15), use('load_molecule', name='Benzene')['acid_base']['groups'], use('set_ph', ph=7)], lambda v: 'from 0 to 14' in v[0] and v[1] == [] and v[2].startswith('No common acid'))
         use('load_molecule', name='Benzene')
         use('set_view', style='fill', hydrogens=False)
         stl = Path(folder) / 'benzene.stl'

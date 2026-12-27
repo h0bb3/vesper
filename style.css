@@ -186,6 +186,16 @@ sub { font-size: .72em; line-height: 0; }
 #card .head .step { margin-left: auto; }
 #card .head .step output { min-width: 64px; }
 #card h3 small { font-size: 12.5px; font-weight: 500; color: var(--soft); }
+/* the pH: the slider runs under the chart from its 0 to its 14 (EDGE in src/acidbase.js), its thumb 22 px wide */
+.ph-slide { display: block; appearance: none; -webkit-appearance: none; width: calc(100% - 32px); height: 34px; margin: 0 0 0 29px; background: none; cursor: ew-resize; touch-action: pan-y; }
+.ph-slide::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--plus), var(--line) 50%, var(--minus)); }
+.ph-slide::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--plus), var(--line) 50%, var(--minus)); }
+.ph-slide::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%; background: var(--accent); border: 3px solid var(--panel-solid); box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
+.ph-slide::-moz-range-thumb { box-sizing: border-box; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); border: 3px solid var(--panel-solid); box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
+.ir [data-act=ph-at] { cursor: pointer; }
+#card .sites .chip { height: 36px; }
+#sheet-body .presets { display: grid; grid-template-columns: repeat(3, 1fr); }
+.presets .btn { height: 48px; padding: 0 4px; justify-content: center; line-height: 1.25; }
 .bands { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 8px; }
 .bands button { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 10px; border-radius: 10px; text-align: left; }
 .bands button:hover { background: var(--raised); }
@@ -205,6 +215,8 @@ sub { font-size: .72em; line-height: 0; }
   #tools button { height: 46px; gap: 0; font-size: 11px; }
   #card { padding: 10px 12px; font-size: 13px; line-height: 1.35; }
   #card .big { font-size: 20px; }
+  #card .ph-slide { height: 26px; }
+  #card .sites .chip { height: 32px; }
   #card canvas { height: 76px; margin-top: 6px; }
   #newman svg { height: 104px; max-width: 140px; }
   #card:not([hidden]) + #hint { display: none; }

@@ -11,6 +11,7 @@ import { records, writeMol, writeXyz, toSmiles, unpack } from './formats.js';
 import { skeletalSvg } from './skeletal.js';
 import { newman, newmanSvg } from './newman.js';
 import { irBands, irMissing, irNone, irSvg } from './ir.js';
+import { acidSites, acidNone, formAt, formNow, formText, isoelectric, LOW, HIGH } from './acidbase.js';
 import { textStl } from './stl.js';
 import { symmetry, symmetryWords } from './symmetry.js';
 import * as V from './vec.js';
@@ -56,6 +57,7 @@ export function createAgent(app, tools) {
       polarity: { is: polar.title, why: polar.why, dipole_direction: polarity(mol).dir?.map((x) => round(x, 3)) },
       symmetry: symmetryOf(mol),
       infrared: infraredOf(mol),
+      acid_base: acidBaseOf(mol),
       hydrogen_bonding: {
         donors: hb.donors, acceptors: hb.acceptors,
         bonds: hydrogenBonds(mol).map((b) => ({ donor: b.d.i, hydrogen: b.h.i, acceptor: b.a.i, distance: round(b.length, 3) })),
@@ -92,6 +94,17 @@ export function createAgent(app, tools) {
     return {
       bands: list.map((b) => ({ wavenumbers: b.peaks, range: [b.from, b.to], is: `${b.name}, ${b.of}`, strength: b.strength, shape: b.shape, atoms: b.atoms.map((a) => a.i) })),
       bonds_not_in_the_table: missing.length ? missing : undefined,
+    };
+  }
+
+  /** The groups that give off or take up H⁺, with estimated pKa values, and the net charge they make at three pH. */
+  function acidBaseOf(mol) {
+    const none = acidNone(mol), pi = isoelectric(mol);
+    if (none) return { groups: [], note: none };
+    return {
+      groups: acidSites(mol).map((s) => ({ name: s.name, pka: s.pkas, form_now: s.form(s.lost), charge_now: s.full - s.lost, atoms: s.atoms.map((a) => a.i) })),
+      now: formText(formNow(mol)), at_ph: Object.fromEntries([2, 7.4, 12].map((v) => [v, formText(formAt(mol, v))])),
+      isoelectric_point: pi == null ? undefined : round(pi, 1),
     };
   }
 
@@ -274,6 +287,16 @@ export function createAgent(app, tools) {
         curve: tw.scan.points.map((q) => [Math.round(q.phi), round(q.e - tw.scan.low, 1)]),
         newman: newmanOf(newman(state.mol, tw.j, tw.k, tw)),
       };
+    },
+
+    async set_ph({ ph }) {
+      filled();
+      if (typeof ph !== 'number' || !(ph >= LOW && ph <= HIGH)) throw new Error(`ph is a number from ${LOW} to ${HIGH}`);
+      const none = acidNone(state.mol);
+      if (none) throw new Error(none);
+      const at = app.setPh(ph), moved = app.usePh();
+      await rest();
+      return { ph: at, protons_moved: moved, form: formText(formNow(state.mol)), ...describe() };
     },
 
     async set_view(a) {

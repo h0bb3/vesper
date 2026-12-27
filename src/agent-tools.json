@@ -20,7 +20,7 @@
   {
     "name": "get_molecule",
     "title": "Read the molecule",
-    "description": "What is on the table now, also after the user has built by hand: name, formula, molar mass (g/mol), SMILES, rings, functional groups (functional_groups: each one found, with its name and the indices of its atoms), strain energy in Vesper's force field, whether it is polar (dipole_direction points from δ+ to δ−, estimated from electronegativities, formal charges and shape), hydrogen bonding (hydrogen_bonding: how many donors, which are H on N, O or F, and acceptors, which are N, O and F with a free lone pair, and the hydrogen bonds of the present shape by atom index, with the distance from H to acceptor; they are read from the geometry and are not in the force field), symmetry of the present shape (symmetry: the point group, what follows from it, and its elements: rotation axes Cn, mirror planes σ, centre of inversion i and improper axes Sn, all through the point middle, with the direction of each axis and the normal of each plane), an estimated infrared spectrum (infrared: the characteristic bands from 4000 to 400 cm⁻¹, each with the wavenumbers of its dips, the range where such a band is usually found, which bond stretches or bends in which group, strength, shape and the indices of its atoms; read from a table of typical values for the pure compound, not calculated for the molecule, and a measured spectrum has more bands), and every atom. Each atom has its index (used by edit_molecule, measure and twist_bond), position in ångström, formal charge, hybridisation, VSEPR shape, lone pairs, R/S label and bonds. Hydrogens are listed by index on the atom that carries them.",
+    "description": "What is on the table now, also after the user has built by hand: name, formula, molar mass (g/mol), SMILES, rings, functional groups (functional_groups: each one found, with its name and the indices of its atoms), strain energy in Vesper's force field, whether it is polar (dipole_direction points from δ+ to δ−, estimated from electronegativities, formal charges and shape), hydrogen bonding (hydrogen_bonding: how many donors, which are H on N, O or F, and acceptors, which are N, O and F with a free lone pair, and the hydrogen bonds of the present shape by atom index, with the distance from H to acceptor; they are read from the geometry and are not in the force field), symmetry of the present shape (symmetry: the point group, what follows from it, and its elements: rotation axes Cn, mirror planes σ, centre of inversion i and improper axes Sn, all through the point middle, with the direction of each axis and the normal of each plane), an estimated infrared spectrum (infrared: the characteristic bands from 4000 to 400 cm⁻¹, each with the wavenumbers of its dips, the range where such a band is usually found, which bond stretches or bends in which group, strength, shape and the indices of its atoms; read from a table of typical values for the pure compound, not calculated for the molecule, and a measured spectrum has more bands), acids and bases (acid_base: each group that gives off or takes up H⁺ between pH 0 and 14 with its pKa values, estimated from a table of typical ones, its form now, the net charge at pH 2, 7.4 and 12, whether that is a zwitterion, and the isoelectric point), and every atom. Each atom has its index (used by edit_molecule, measure and twist_bond), position in ångström, formal charge, hybridisation, VSEPR shape, lone pairs, R/S label and bonds. Hydrogens are listed by index on the atom that carries them.",
     "inputSchema": { "type": "object", "properties": {} }
   },
   {
@@ -76,6 +76,16 @@
         "look_along": { "type": "boolean", "description": "Look along the bond, as in a Newman projection" }
       },
       "required": ["bond"]
+    }
+  },
+  {
+    "name": "set_ph",
+    "title": "Set the pH",
+    "description": "Gives every acid and base in the molecule on the table the form it mostly has in water at a pH: carboxylic acids lose H⁺ above their pKa, amines take one up below theirs, and glycine becomes a zwitterion at 7.4. Hydrogens and formal charges follow, the shape settles, and it is one step to undo. The user sees the curve of net charge against pH. Returns the pH, how many H⁺ moved (protons_moved, 0 when the molecule had that form already), the form in words and the molecule as get_molecule does, with new indices. pKa values are estimated from a table of typical ones and can be off by one or more. To look without changing anything, read acid_base in get_molecule.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "ph": { "type": "number", "minimum": 0, "maximum": 14, "description": "7.4 is that of blood, 2 roughly that of the stomach" } },
+      "required": ["ph"]
     }
   },
   {

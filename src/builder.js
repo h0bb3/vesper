@@ -66,7 +66,10 @@ export function adjustHydrogens(mol, atom, toward = null) {
     for (const h of order.slice(0, have.length - want)) mol.removeAtom(h);
     return [];
   }
-  const count = want - have.length;
+  return addHydrogens(mol, atom, want - have.length);
+}
+
+function addHydrogens(mol, atom, count) {
   if (!count) return [];
   const anchors = neighbours(atom);
   const added = freeDirections(mol, atom, count).map((u) => {
@@ -210,6 +213,14 @@ export function setCharge(mol, atom, q) {
   adjustHydrogens(mol, atom);
   for (const b of atom.bonds) if (other(b, atom).el === 1) setLength(mol, b, atom);
   return ok;
+}
+
+/** Gives an atom one H⁺ more (by: 1) or takes one away (-1). Its charge follows, and nothing else, also when hydrogens do not look after themselves. */
+export function moveProton(mol, atom, by) {
+  if (by < 0) mol.removeAtom(hydrogens(atom).pop());
+  atom.q += by;
+  mol.touch();
+  if (by > 0) addHydrogens(mol, atom, 1);
 }
 
 /** Attaches a group in place of a hydrogen. `group`: { mol, at, leave }: a whole small molecule, the index of

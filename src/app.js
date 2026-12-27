@@ -11,6 +11,7 @@ import { parseMol, records, writeMol, writeSdf, writeXyz, pack, unpack, toSmiles
 import { skeletalSvg } from './skeletal.js';
 import { newman, newmanSvg, conformation, angleText, reference, along } from './newman.js';
 import { irBands, irMissing, irNone, irSvg, strengthText } from './ir.js';
+import { acidSites, acidNone, acidSvg, applyPh, formAt, formText, isAt, isoelectric, lostAt, pkaText, shareText, LOW, HIGH } from './acidbase.js';
 import { binaryStl, MM } from './stl.js';
 import { Skin, surfaceRadius } from './surface.js';
 import { symmetry, symmetryWords, kindWords } from './symmetry.js';
@@ -66,7 +67,7 @@ build.settings.autoH = settings.autoH;
 const state = {
   mol: new Molecule(), name: '', tool: 'build', element: 6, group: null,
   selected: [], twist: null, hover: null, ghost: null,
-  groups: null,                                       // the card of functional groups, of symmetry or of the infrared spectrum: see showGroups, showElement and showBand
+  groups: null,                                       // the card of functional groups, of symmetry, of the infrared spectrum or of acids and bases: see showGroups, showElement, showBand and showAcid
   history: [], at: -1, ff: null, relax: null, fly: null, welcome: false,
   centre: [0, 0, 0], radius: 2, room: 0, insetTo: null,
 };
@@ -161,7 +162,7 @@ function frame(now) {
 }
 
 function draw() {
-  const lit = litGroup() || litBand();
+  const lit = litGroup() || litBand() || litSite();
   scene.build(state.mol, {
     style: settings.style, pairs: settings.pairs, polarity: settings.polarity, hbonds: settings.hbonds, back: camera.axes().back, hydrogens: settings.hydrogens, theme,
     selected: new Set(state.selected), marked: new Set(state.twist ? [state.twist.bond] : []), lit: new Set(lit ? [...lit.atoms, ...lit.bonds] : []), hover: state.hover, ghost: state.ghost, symmetry: elementShapes(),
@@ -410,6 +411,11 @@ function refresh() {
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', on);
   }
+  for (const b of document.querySelectorAll('#acid button[data-site]')) {
+    const on = litSite()?.key === b.dataset.site;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
+  }
   showCard();
   layoutSoon();
 }
@@ -438,6 +444,7 @@ function cardHtml() {
   }
   if (openGroups()?.symmetry) return symmetryCard();
   if (openGroups()?.ir) return bandCard();
+  if (openGroups()?.acid) return acidCard();
   if (openGroups()) {
     const lit = litGroup();
     return `<div class="head"><h3>Functional groups</h3><button class="icon" data-act="groups-close" aria-label="Close" title="Close">${icon('close')}</button></div>
@@ -481,20 +488,24 @@ let shownCard = '';
 function showCard() {
   const html = cardHtml(), card = $('#card');
   if (html !== shownCard) {
-    // while a bond turns only the drawing and the numbers change: the curve must stay the same element under the finger, and
-    // the buttons keep the focus and a press that has begun
-    const fresh = document.createElement('div');
-    if ($('#curve')) fresh.innerHTML = html;
-    if ($('#curve', fresh)) {
-      const parts = fresh.querySelectorAll('[data-part]');
-      card.querySelectorAll('[data-part]').forEach((e, n) => { e.innerHTML = parts[n].innerHTML; });
-      $('[data-act=lowest]', card).disabled = $('[data-act=lowest]', fresh).disabled;
-    } else card.innerHTML = html;
+    // while a bond turns, or the pH is drawn along, only the drawing and the numbers change: the curve or the slider must stay the
+    // same element under the finger, and the buttons keep the focus and a press that has begun
+    const fresh = document.createElement('div'), held = ['#curve', '.ph-slide'].find((s) => $(s, card));
+    if (held) fresh.innerHTML = html;
+    if (held && $(held, fresh)) renewParts(card, fresh);
+    else card.innerHTML = html;
     shownCard = html;
     card.hidden = !html;
     if (!html) state.room = 0;
   }
   if (state.twist && state.tool === 'twist') drawCurve();
+}
+
+/** Takes over what differs in the parts marked data-part, and which buttons can be pressed. */
+function renewParts(root, fresh) {
+  const parts = fresh.querySelectorAll('[data-part]'), buttons = fresh.querySelectorAll('.btn[data-act]');
+  root.querySelectorAll('.btn[data-act]').forEach((b, n) => { b.disabled = buttons[n].disabled; });
+  root.querySelectorAll('[data-part]').forEach((e, n) => { if (e.innerHTML !== parts[n].innerHTML) e.innerHTML = parts[n].innerHTML; });
 }
 
 // ---- functional groups
@@ -510,7 +521,7 @@ function groupKinds(mol) {
   return [...kinds.values()];
 }
 
-/** The card of functional groups, of symmetry or of the infrared spectrum, while it is up and the bonds are still those it was made for. */
+/** The card of functional groups, of symmetry, of the infrared spectrum or of acids and bases, while it is up and the bonds are still those it was made for. */
 const openGroups = () => (state.groups && state.groups.version === state.mol.version ? state.groups : null);
 const litGroup = () => openGroups()?.kinds?.find((k) => k.name === state.groups.on) || null;
 
@@ -636,6 +647,7 @@ function redrawIr() {
   const inCard = openGroups()?.ir && $('#card .ir'), inPanel = !$('#sheet').hidden && $('#ir .ir');
   if (inCard) { inCard.innerHTML = irChart('card'); shownCard = cardHtml(); }
   if (inPanel && panelAt === state.at) inPanel.innerHTML = irChart('panel');
+  renewAcid();
 }
 let panelAt = -1;                                     // the step of the history that the open panel is about
 
@@ -674,6 +686,98 @@ function irPart(mol) {
     <div class="bands">${list.map((b) => `<button data-act="band" data-key="${esc(b.key)}" aria-pressed="${litBand()?.key === b.key}"${litBand()?.key === b.key ? ' class="on"' : ''}><b>${b.at}</b><span>${b.name}<small>${b.of}${b.count > 1 ? ` ×${b.count}` : ''} · ${strengthText(b)}</small></span></button>`).join('')}</div>
     <div class="row"><button class="btn" data-act="ir-svg">${icon('down')}Save IR SVG</button></div>
     <p class="note">Estimated: each kind of bond is put where it usually absorbs, in cm⁻¹. A measured spectrum has more bands, most of them below 1500 cm⁻¹${missing.length ? `. Not in the table, and so not shown here: ${missing.join(', ')}` : ''}.${differs ? ' In a pure compound O–H and N–H groups are hydrogen-bonded to their neighbours; in a dilute solution most are free.' : ''}</p>`;
+}
+
+// ---- acids and bases
+
+let ph = 7.4, phForms = false;                        // the pH chosen in the panel or on the card, and whether the chart shows the forms or the net charge
+const PH = [[2, 'Acidic'], [7.4, 'Physiological'], [12, 'Basic']];
+const litSite = () => (openGroups()?.acid && acidSites(state.mol).find((s) => s.at === state.groups.on)) || null;
+const phText = () => String(+ph.toFixed(1));
+
+function acidChart(place) {
+  const low = lowScreen.matches, w = innerWidth, card = place === 'card';
+  const width = !card ? Math.min(620, w) - 36 : low ? Math.min(350, w * 0.46) - 24 : Math.min(560, w - 16) - 28;
+  return acidSvg(state.mol, { ph, width, height: !card ? 170 : low ? 84 : 120, on: litSite()?.key, forms: phForms, title: state.name || formulaText(state.mol) });
+}
+
+const phSlider = () => `<input type="range" class="ph-slide" min="${LOW}" max="${HIGH}" step="0.1" value="${ph}" aria-label="pH" aria-valuetext="pH ${phText()}">`;
+const phButtons = (long) => PH.map(([v, word]) => `<button class="btn" data-act="ph-set" data-value="${v}">${long ? `<span>${word}<br>pH ${v}</span>` : v}</button>`).join('');
+const phApply = () => { const done = isAt(state.mol, ph); return `<button class="btn main" data-act="ph-apply"${done ? ' disabled' : ''}><span data-part>${done ? 'This form is in 3D' : `Apply pH ${phText()} to 3D`}</span></button>`; };
+const phWords = () => { const t = formText(formAt(state.mol, ph)); return `<b>pH ${phText()}</b>: ${t.startsWith('zwitterion') ? `<b>zwitterion</b>${t.slice(10)}` : t}`; };
+
+function acidCard() {
+  const lit = litSite();
+  return `<div class="head"><h3>Acid–base and pH</h3><button class="icon" data-act="groups-close" aria-label="Close" title="Close">${icon('close')}</button></div>
+    <div class="row sites" data-part>${acidSites(state.mol).map((s) => `<button class="chip${s === lit ? ' on' : ''}" data-act="site" data-site="${s.key}" aria-pressed="${s === lit}">${s.name} <small>${pkaText(s)}</small></button>`).join('')}</div>
+    <div class="ir"><div data-part>${acidChart('card')}</div>${phSlider()}</div>
+    <p data-part>${phWords()}${lit ? `<br><b>${lit.name}</b>, pK<sub>a</sub> about ${pkaText(lit)}: ${shareText(lit, ph)}` : ''}</p>
+    <div class="row">${phButtons(false)}${phApply()}</div>`;
+}
+
+/** The part of the panel about the molecule that is about acids and bases. */
+function acidPart(mol) {
+  const none = acidNone(mol), pi = isoelectric(mol);
+  if (none) return `<p class="note">${none}</p>`;
+  return `${seg('ph-chart', [['net', 'Net charge'], ['forms', 'Share of each form']], phForms ? 'forms' : 'net')}
+    <div class="ir"><div data-part>${acidChart('panel')}</div>${phSlider()}</div>
+    <p data-part>${phWords()}</p>
+    <div class="row presets">${phButtons(true)}</div>
+    <div class="row">${phApply()}</div>
+    <div class="bands" data-part>${acidSites(mol).map((s) => `<button data-act="site" data-site="${s.key}" aria-pressed="${litSite() === s}"${litSite() === s ? ' class="on"' : ''}><b>${s.pkas.map((p) => pkaText({ pkas: [p] })).join('<br>')}</b><span>${s.name}<small>at pH ${phText()}: ${shareText(s, ph)}</small></span></button>`).join('')}</div>
+    <p class="note">Tap a group to see it in 3D. ${pi == null ? '' : `Isoelectric point, where the net charge is zero on average: about pH ${pi.toFixed(1)}. `}The numbers are pK<sub>a</sub> values: at that pH half of the groups have lost their H⁺. They are estimated from a table of typical values in water, not calculated for this molecule, and can be off by one or more. Alcohols and amides keep their H⁺ (pK<sub>a</sub> about 16) and are not listed.</p>`;
+}
+
+/** Shows the pH that is chosen now, in the open panel and on the card. The slider under the finger stays the same element. */
+function renewAcid() {
+  const panel = !$('#sheet').hidden && $('#acid .ph-slide') && panelAt === state.at && $('#acid');
+  if (panel) {
+    const fresh = document.createElement('div');
+    fresh.innerHTML = acidPart(state.mol);
+    renewParts(panel, fresh);
+  }
+  if (openGroups()?.acid) showCard();
+  for (const s of document.querySelectorAll('.ph-slide')) { if (+s.value !== ph) s.value = ph; s.setAttribute('aria-valuetext', `pH ${phText()}`); }
+}
+
+function setPh(value) {
+  ph = Math.max(LOW, Math.min(HIGH, Math.round(value * 10) / 10));
+  renewAcid();
+  return ph;
+}
+
+/** What the panel and the card have in common. True when it was one of these. */
+function acidAct(what, b, e) {
+  if (what === 'ph-set') setPh(+b.dataset.value);
+  else if (what === 'ph-at') { const r = b.getBoundingClientRect(); setPh(LOW + (e.clientX - r.left) / r.width * (HIGH - LOW)); }
+  else return false;
+  return true;
+}
+document.addEventListener('input', (e) => { if (e.target.matches('.ph-slide')) setPh(+e.target.value); });
+
+/** Puts up the card of acids and bases, with one group lit, or none when it is lit already or not given. */
+function showAcid(key) {
+  const site = acidSites(state.mol).find((s) => s.key === key), on = site && litSite() !== site ? site.at : null;
+  if (state.welcome) { state.welcome = false; state.room = 0; store.set('seen', true); }
+  state.selected = []; state.twist = null;
+  state.groups = { version: state.mol.version, acid: true, on };
+  refresh();
+  redraw();
+  if (key != null) $(`#card [data-site="${key}"]`)?.focus({ preventScroll: true });
+}
+
+/** Gives the molecule the form it mostly has at the chosen pH, as one step to undo, and puts up the card. Returns how many H⁺ moved. */
+function usePh() {
+  const on = litSite()?.at, moved = isAt(state.mol, ph) ? 0 : (remember(), applyPh(state.mol, ph));
+  if (moved) {
+    gesture = null; state.ghost = null; state.hover = null; state.selected = []; state.twist = null;
+    if (state.name) state.name = `${state.name.replace(/, pH [\d.]+$/, '')}, pH ${phText()}`;      // no longer the form that has the name alone
+    commit();
+  }
+  showAcid();
+  state.groups.on = acidSites(state.mol).some((s) => s.at === on) ? on : null;
+  refresh();
+  return moved;
 }
 
 // ---- turning a bond
@@ -1073,6 +1177,9 @@ $('#card').addEventListener('click', (e) => {
   else if (what === 'element-next' || what === 'element-back') stepElement(what === 'element-next' ? 1 : -1);
   else if (what === 'band') showBand(b.dataset.key);
   else if (what === 'band-next' || what === 'band-back') stepBand(what === 'band-next' ? 1 : -1);
+  else if (what === 'site') showAcid(b.dataset.site);
+  else if (what === 'ph-apply') { usePh(); $('#card .ph-slide').focus({ preventScroll: true }); }
+  else if (acidAct(what, b, e)) return;
   else if (what === 'groups-close') closeGroups();
   else if (what === 'newman') lookAlong(state.twist);
   else if (what === 'newman-svg') saveNewman();
@@ -1117,7 +1224,7 @@ window.addEventListener('keydown', (e) => {
   const inSheet = !$('#sheet').hidden;
   if (inSheet && e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); stepFocus(e.shiftKey); return; }
   if (inSheet && e.key === 'Escape' && !e.isComposing) { closeSheet(); return; }
-  if (e.target.matches('input, textarea')) return;
+  if (e.target.matches('input:not([type=range]), textarea')) return;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
   if (mod && key === 'z') { e.preventDefault(); travel(state.at + (e.shiftKey ? 1 : -1)); }
   else if (mod && key === 'y') { e.preventDefault(); travel(state.at + 1); }
@@ -1727,6 +1834,8 @@ const sheets = {
       </dl>
       <div class="row" style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 4px"><button class="btn main" data-act="name">Name it with PubChem</button><button class="btn" data-act="copy">Copy SMILES</button>${hands ? '<button class="btn" data-act="mirror">Make mirror image</button>' : ''}</div>
       <p id="name-status" role="status"></p>
+      <h3>Acid–base and pH</h3>
+      <div id="acid">${acidPart(mol)}</div>
       <h3>Infrared spectrum</h3>
       <div id="ir">${irPart(mol)}</div>
       <h3>Strain in the model</h3>
@@ -1735,8 +1844,8 @@ const sheets = {
       <div class="legend">${share.map(([k, [v, c]]) => `<span><i style="background:${c}"></i>${k} ${(v * KJ).toFixed(1)}</span>`).join('')}</div>
       <p class="note">From Vesper's own small force field (springs for bonds and angles, a term for each rotation, contacts between atoms; no charges). Good for comparing shapes of the same molecule, such as conformers. Not a quantum calculation.</p>`;
     panelAt = at;
-    openSheet(state.name || 'This molecule', html, async (act, b) => {
-      if (['mirror', 'group', 'element', 'svg', 'band', 'ir-svg', 'sample'].includes(act) && at !== state.at) return sheets.about();        // Ctrl+Z has brought up another one behind the panel
+    openSheet(state.name || 'This molecule', html, async (act, b, e) => {
+      if (['mirror', 'group', 'element', 'svg', 'band', 'ir-svg', 'sample', 'site', 'ph-apply', 'ph-set', 'ph-at', 'ph-chart'].includes(act) && at !== state.at) return sheets.about();        // Ctrl+Z has brought up another one behind the panel
       if (act === 'mirror') { closeSheet(); mirror(); }
       if (act === 'svg') saveFormula();
       if (act === 'group') { closeSheet(); showGroups(b.dataset.group); }
@@ -1749,6 +1858,15 @@ const sheets = {
         $(`#ir [data-value=${b.dataset.value}]`).focus({ preventScroll: true });
         refresh(); redraw();                          // the card behind the panel may show the spectrum too
       }
+      if (act === 'site') { closeSheet(); showAcid(b.dataset.site); }
+      if (act === 'ph-apply') { closeSheet(); usePh(); }
+      if (act === 'ph-chart') {
+        phForms = b.dataset.value === 'forms';
+        $('#acid').innerHTML = acidPart(mol);
+        $(`#acid [data-act=ph-chart][data-value=${b.dataset.value}]`).focus({ preventScroll: true });
+        renewAcid();
+      }
+      acidAct(act, b, e);
       if (act === 'copy') { try { await navigator.clipboard.writeText(smiles); toast('SMILES copied'); } catch (e) { toast('Select the SMILES above and copy it'); } }
       if (act === 'name') {
         const status = $('#name-status');
@@ -1865,7 +1983,7 @@ async function loadAgent() {
   const [{ createAgent, listen }, tools] = await Promise.all([import('./agent.js'), fetch(new URL('./agent-tools.json', import.meta.url)).then((r) => r.json())]);
   agent = agent || createAgent({
     state, settings, camera, store, commit, travel, open, openExample, openRecord, keep, closeSheet, saveSetting, setTool, refresh, redraw,
-    remember, chooseTwist, twistTo, settleHeld, goToLowest, lookAlong, flyTo, bestView, fitDistance, bounds, frame, picture, linkTo, loadLibrary, toast,
+    remember, chooseTwist, setPh, usePh, twistTo, settleHeld, goToLowest, lookAlong, flyTo, bestView, fitDistance, bounds, frame, picture, linkTo, loadLibrary, toast,
     arranging: () => layoutTimer !== 0,
   }, tools);
   return { run: agent, tools, listen };
