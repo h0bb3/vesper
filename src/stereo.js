@@ -321,12 +321,13 @@ export function stereoSites(mol) {
 
 /** Whether a molecule that is its own mirror image has stereocentres that could make it chiral: those with a label, or, where the first
  *  CIP rule gives none (inositols), those that make another molecule with a hand when some of them are turned. Null when there are
- *  too many patterns to try them all, and none of those tried has a hand. */
-function isMeso(mol) {
+ *  too many patterns to try them all, and none of those tried has a hand. `size`: all atoms on the table, since a try takes longer
+ *  in a large molecule and every molecule there may need its own. */
+function isMeso(mol, size) {
   if (stereoSites(mol).some((s) => s.atom && !s.shares)) return true;
   if (hands(mol).filter((f) => f.centre).length < 2) return false;      // a long chain: nothing to look for, and centresOf is slow
   const even = evenEnds(mol).centres, list = [...centresOf(mol)].filter((a) => !even.has(a)), n = list.length;
-  const handed = (turned) => ownMirror(mol, new Set(turned)) === false, size = mol.atoms.length;      // a try takes longer in a large molecule
+  const handed = (turned) => ownMirror(mol, new Set(turned)) === false;
   // which patterns are tried goes by numbers only, never by the order of the atoms: all, or every one and two centres, or none
   if (n <= 9 && 2 ** (n - 1) * size <= 12000) {
     for (let k = 1; k < 2 ** (n - 1); k++) if (handed(list.filter((_, at) => k >> at & 1))) return true;
@@ -346,7 +347,7 @@ export function stereoKind(mol) {
   const each = pieces.length > 1 ? pieces.map(alone) : [mol];
   if (each.length > 1 && each.some((m) => isOwnMirror(m) === false)) return { kind: 'Achiral', why: 'as a whole: each chiral molecule here has its mirror image beside it' };
   let open = false;
-  if (each.some((m) => { const is = isMeso(m); open ||= is === null; return is; })) return { kind: 'Meso', why: `it has stereocentres${labelled ? '' : ', though the first CIP rule cannot label them'}, yet the mirror image is the same molecule: achiral` };
+  if (each.some((m) => { const is = isMeso(m, mol.atoms.length); open ||= is === null; return is; })) return { kind: 'Meso', why: `it has stereocentres${labelled ? '' : ', though the first CIP rule cannot label them'}, yet the mirror image is the same molecule: achiral` };
   return { kind: 'Achiral', why: `the mirror image is the same molecule${open ? '. It has so many centres without a label that Vesper has not tried whether it is meso' : ''}` };
 }
 
