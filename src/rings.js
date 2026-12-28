@@ -206,11 +206,15 @@ function whyHeld(mol, { atoms, kind, groups }) {
 
 // ---- the flip
 
-/** S or P with three neighbours and a lone pair that stands out, which keeps its hand (N turns over by itself), unless two of the three are the same small group. */
+/** S or P with three neighbours and a lone pair, which keeps its hand (N turns over by itself), unless two of the three are the same small group.
+ *  Also beside an aromatic ring, where perceive lets the ring share the lone pair (see `hands` in stereo.js). */
 function handed(a, info) {
-  if ((a.el !== 16 && a.el !== 15) || a.bonds.length !== 3 || info.lpShape !== 1) return false;
-  const small = neighbours(a).map((n) => { const ends = neighbours(n).filter((x) => x !== a); return ends.every((x) => x.bonds.length === 1) ? [n, ...ends].map((x) => `${x.el}.${x.q}.${x.bonds.find((b) => other(b, x) === a)?.order}`).sort().join() : n; });
-  return new Set(small).size === 3;
+  if ((a.el !== 16 && a.el !== 15) || a.bonds.length !== 3 || info.lp !== 1) return false;
+  const kinds = a.bonds.map((bond) => {
+    const n = other(bond, a), ends = n.bonds.filter((b) => b !== bond), sign = (x, b) => `${x.el}.${x.q}.${b.order}`;
+    return ends.every((b) => other(b, n).bonds.length === 1) ? [sign(n, bond), ...ends.map((b) => sign(other(b, n), b)).sort()].join() : n;
+  });
+  return new Set(kinds).size === 3;
 }
 
 /** The hand of every atom with four neighbours, and of S and P with three, and every E and Z. */

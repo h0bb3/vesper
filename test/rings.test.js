@@ -5,7 +5,9 @@ import { fromCentre, fromDrawing, grow, settle, setBondOrder } from '../src/buil
 import { ForceField } from '../src/forcefield.js';
 import { perceive } from '../src/chem.js';
 import { EXAMPLES } from '../src/library.js';
-import { stereoLabels, corner, FLAT } from '../src/stereo.js';
+import { parseMol } from '../src/formats.js';
+import handed from './hands-data.js';
+import { stereoKind, stereoLabels, corner, FLAT } from '../src/stereo.js';
 import { chairWords, flipRing, groupWords, kindOf, layRing, puckering, ringConformations, ringSvg, ringView, sixRings } from '../src/rings.js';
 import * as V from '../src/vec.js';
 
@@ -195,6 +197,15 @@ test('S and P without a hand of their own never stand in the way', () => {
   const m = example('Cyclohexane'), s = m.addAtom(16, [9, 0, 0.02]);
   for (const d of [0, 120, 240]) m.addBond(s, m.addAtom(8, [9 + 1.43 * Math.cos(d / 57.29578), 1.43 * Math.sin(d / 57.29578), 0]), 2);
   equal(flipRing(m, 0), { ok: true });
+});
+
+test('groups that differ by a double bond alone, and S beside an aromatic ring: the hand is kept or nothing moves', () => {
+  for (const [name, text] of Object.entries(handed)) {
+    const { mol: m } = parseMol(text), { kind } = stereoKind(m), was = [hands(m), labels(m), kind], at = JSON.stringify(m.toJSON()), r = flipRing(m, 0);
+    note(`${name}: ${kind}, ${r.ok ? 'flipped' : r.why}`);
+    equal([hands(m), labels(m), stereoKind(m).kind], was, name);
+    if (!r.ok) equal(JSON.stringify(m.toJSON()), at);
+  }
 });
 
 test('a half-chair that settles flat is not said to have flipped', () => {
