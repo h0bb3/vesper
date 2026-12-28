@@ -888,7 +888,7 @@ function uvPart(mol) {
 // ---- drug-likeness and properties
 
 const litDrug = () => (openGroups()?.drug && drugProfile(state.mol).marks.find((m) => m.key === state.groups.on)) || null;
-const drugChart = (place) => drugSvg(drugProfile(state.mol), { page: true, width: chartWidth(place), height: place !== 'card' ? 240 : lowScreen.matches || smallPhone.matches ? 150 : 184, on: litDrug()?.key, title: state.name || formulaText(state.mol) });
+const drugChart = (place) => drugSvg(drugProfile(state.mol), { page: true, width: chartWidth(place), height: place !== 'card' ? 240 : lowScreen.matches || smallPhone.matches ? 132 : 184, on: litDrug()?.key, title: state.name || formulaText(state.mol) });
 
 /** Lipinski and Veber as a line of words. */
 function ruleWords(p) {

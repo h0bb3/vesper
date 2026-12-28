@@ -14,8 +14,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
 from browser import Browser  # noqa: E402
 from e2e_groups import GLOW, LIT  # noqa: E402
-from e2e_layout import READABLE, WRONG  # noqa: E402
-from e2e_mirror import PANEL_UP, first_visit  # noqa: E402
+# first_visit names a relay, so Connect stands with the other side buttons as it does on the site: the card is tall here, and met them at 320 px
+from e2e_layout import READABLE, WRONG, first_visit  # noqa: E402
+from e2e_mirror import PANEL_UP  # noqa: E402
 from e2e_skeletal import CATCH  # noqa: E402
 from e2e_uvvis import CHART, CONTRAST  # noqa: E402
 
