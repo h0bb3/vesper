@@ -132,6 +132,17 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 - The colours `--cip1` to `--cip4` are in both themes, and as `INK` for files. `tint` in `src/view.js` gives what is lit another colour than the accent, and draws a hydrogen that is otherwise hidden. The numbers (`ranks`) are written even when an atom hides theirs: 4 stands behind the centre.
 - The card is that of functional groups (`state.groups`, with `stereo: true`) and keeps the site's key.
 
+## Ring conformations
+
+- `src/rings.js`. A ring counts when it has six atoms, is not aromatic and has at least one atom with four electron domains. It is read from the shape each time (`ringConformations`), and only which rings there are is kept (`sixRings`). Rings are numbered the same however the atoms were found, since the panel, the card and the agent's `ring` (from 1) must mean the same one.
+- The kind is by Cremer and Pople's Q, θ and φ: an envelope counts as a half-chair (`envelope` says so). A group is axial or equatorial by its angle to the normal of the mean plane, and isoclinal between the two (the C2 positions of a twist-boat).
+- The A-values are from the UBC CHEM 330 table, Wikipedia's and Eliel and Wilen, in kcal/mol as there, shown in kJ/mol. A group without a value in the table makes the comparison null and is named: never guess one, and do not add up what is left.
+- `flipRing` works on a copy and touches the molecule only when the new shape holds: it pins the ring to the mirrored puckering, settles, lets go, settles again, and then checks the kind of the ring and every R, S, E and Z. Rings fused to it are flipped along (cis-decalin). Whatever does not hold is refused with the reason, and `held` tells the page the same beforehand where it follows from the bonds. `ForceField.sync` writes into the arrays of `a.p`: copy positions that are to be kept.
+- A drawn molecule often settles in a twist-boat, so a boat goes to the lower of the two chairs.
+- The drawing is an ideal ring, not a projection of the atoms, which would tremble while the molecule settles and hide one atom behind another. `standing` chooses the atom to the right by the bonds alone, so each atom keeps its corner in a flip, and tilts the two chairs to opposite sides, as textbooks draw them. A pyranose has its O at the back right and C1 to the right. `ringView` turns the molecule to match. The corners have no numbers: they would be taken for the numbers of the name.
+- `flip` in `src/app.js` is the one way to flip, for the buttons and for `flip_ring`: `remember`, flip, `commit`, and then the card is put up again, since `commit` gives the molecule a new version. While a ring is lit the R and S labels are hidden: they covered the ax and eq.
+- On the page and in the file A‑value is written with U+2011, so that it does not break at the hyphen.
+
 ## 2D formula
 
 - `depict` in `src/skeletal.js` makes the layout from the bonds, not by projecting the 3D shape: a folded molecule would lie on itself. The shape gives only E and Z, the wedges, and the starting points for bridged rings, which are eased into place from many views and the best one kept.

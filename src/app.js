@@ -7,6 +7,7 @@ import { EL, tableCell } from './periodic.js';
 import { Renderer } from './renderer.js';
 import { Camera, Scene, pick, pickDashes, drawOverlay, dipoleArrow, symmetryShapes } from './view.js';
 import { stereoLabels, isOwnMirror, siteGroups, siteView, siteWhys, siteWords, stereoDetails, stereoSites, stereoSvg } from './stereo.js';
+import { chairWords, flipRing, groupWords, isBoat, kindNote, PLACES, ringConformations, ringSvg, ringView, toneOf } from './rings.js';
 import { parseMol, records, writeMol, writeSdf, writeXyz, pack, unpack, toSmiles } from './formats.js';
 import { skeletalSvg } from './skeletal.js';
 import { newman, newmanSvg, conformation, angleText, reference, along } from './newman.js';
@@ -71,7 +72,7 @@ build.settings.autoH = settings.autoH;
 const state = {
   mol: new Molecule(), name: '', tool: 'build', element: 6, group: null,
   selected: [], twist: null, hover: null, ghost: null,
-  groups: null,                                       // the card of functional groups, of symmetry, of the infrared, an NMR, the mass or the UV–Vis spectrum or of acids and bases: see showGroups, showElement, showBand, showSignal, showPeak, showUv and showAcid
+  groups: null,                                       // the card of functional groups, of symmetry, of the infrared, an NMR, the mass or the UV–Vis spectrum or of acids and bases: see showGroups, showElement, showBand, showSignal, showPeak, showUv, showStereo, showRing and showAcid
   history: [], at: -1, ff: null, relax: null, fly: null, welcome: false,
   centre: [0, 0, 0], radius: 2, room: 0, insetTo: null,
 };
@@ -167,11 +168,11 @@ function frame(now) {
 }
 
 function draw() {
-  const site = litStereo(), ranks = site && ranksOf(site);
+  const site = litStereo(), ring = !site && litRing(), ranks = site ? ranksOf(site) : ring ? placesOf(ring) : null;
   const lit = litGroup() || litBand() || litSignal() || litPeak() || litUv() || litDrug() || litSite() || ranks;
   scene.build(state.mol, {
     style: settings.style, pairs: settings.pairs, polarity: settings.polarity, hbonds: settings.hbonds, back: camera.axes().back, hydrogens: settings.hydrogens, theme,
-    selected: new Set(state.selected), marked: new Set(state.twist ? [state.twist.bond] : []), lit: new Set(lit ? [...lit.atoms, ...lit.bonds] : []), tint: ranks?.tint, shown: new Set(ranks?.list.map((x) => x.atom)), dim: new Set(lit?.gone || []), hover: state.hover, ghost: state.ghost, symmetry: elementShapes(),
+    selected: new Set(state.selected), marked: new Set(state.twist ? [state.twist.bond] : []), lit: new Set(lit ? [...lit.atoms, ...lit.bonds] : []), tint: ranks?.tint, shown: new Set(ranks?.places ? ranks.atoms : ranks?.list.map((x) => x.atom)), dim: new Set(lit?.gone || []), hover: state.hover, ghost: state.ghost, symmetry: elementShapes(),
   });
   if (settings.surface) scene.skin = skin.of(state.mol, !!state.relax || curveHeld || gesture?.kind === 'twist');
   else { skin.clear(); scene.skin = null; }
@@ -187,7 +188,7 @@ function draw() {
     glassBalls: scene.glassBalls, glassBallCount: scene.glassBallCount, glassRods: scene.glassRods, glassRodCount: scene.glassRodCount, skin: scene.skin, skinDense: settings.style === 'fill' ? 0.6 : 0.38,      // space-filling atoms would outshine a clear one
   });
   drawOverlay(octx, camera, scene, {
-    labels: settings.labels, stereo: settings.stereo ? stereoLabels(state.mol) : null, theme, ratio, ranks, group: settings.symmetry && !state.welcome && state.mol.atoms.length ? symmetry(state.mol).name : null,
+    labels: settings.labels, stereo: settings.stereo && !ring ? stereoLabels(state.mol) : null, theme, ratio, ranks, group: settings.symmetry && !state.welcome && state.mol.atoms.length ? symmetry(state.mol).name : null,
     measure: state.tool === 'inspect' ? state.selected : state.twist ? [state.twist.i, state.twist.j, state.twist.k, state.twist.l] : null,
   });
 }
@@ -442,6 +443,11 @@ function refresh() {
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', on);
   }
+  for (const b of document.querySelectorAll('#rings button[data-key]')) {
+    const on = litRing()?.key === b.dataset.key;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
+  }
   for (const b of document.querySelectorAll('#acid button[data-site]')) {
     const on = litSite()?.key === b.dataset.site;
     b.classList.toggle('on', on);
@@ -481,6 +487,7 @@ function cardHtml() {
   if (openGroups()?.drug) return drugCard();
   if (openGroups()?.acid) return acidCard();
   if (openGroups()?.stereo) return stereoCard();
+  if (openGroups()?.ring) return ringCard();
   if (openGroups()) {
     const lit = litGroup();
     return `<div class="head"><h3>Functional groups</h3><button class="icon" data-act="groups-close" aria-label="Close" title="Close">${icon('close')}</button></div>
@@ -557,7 +564,7 @@ function groupKinds(mol) {
   return [...kinds.values()];
 }
 
-/** The card of functional groups, of symmetry, of the infrared, an NMR, the mass or the UV–Vis spectrum, of stereochemistry or of acids and bases, while it is up and the bonds are still those it was made for. */
+/** The card of functional groups, of symmetry, of the infrared, an NMR, the mass or the UV–Vis spectrum, of stereochemistry, of ring conformations or of acids and bases, while it is up and the bonds are still those it was made for. */
 const openGroups = () => (state.groups && state.groups.version === state.mol.version ? state.groups : null);
 const litGroup = () => openGroups()?.kinds?.find((k) => k.name === state.groups.on) || null;
 
@@ -1001,8 +1008,12 @@ function showStereo(key) {
 /** Turns the molecule as the figure shows it, with all of it in the room that the card leaves. */
 function faceStereo() {
   const site = litStereo();
-  if (!site) return;
-  const { right, up, back } = siteView(site), was = { ...camera.inset };
+  if (site) face(siteView(site));
+}
+
+/** Turns the molecule so that `right`, `up` and `back` (towards the eye) of a figure are those of the screen. */
+function face({ right, up, back }) {
+  const was = { ...camera.inset };
   bounds();
   Object.assign(camera.inset, freeRoom());            // the card has just come up: the view is on its way there
   const dist = fitDistance();
@@ -1025,6 +1036,86 @@ function stereoPart({ kind, why, sites, open }) {
     <div class="bands">${sites.map((x) => `<button data-act="stereo" data-key="${x.key}" aria-pressed="${lit === x.key}"${lit === x.key ? ' class="on"' : ''}><b>${x.label}</b><span>${siteRanks(x)}<small>${x.atom ? `At ${EL[x.atom.el].sym}` : `${EL[x.bond.a.el].sym}=${EL[x.bond.b.el].sym}`}. ${siteWhys(x).map(([which, says]) => `${esc(which)}: ${esc(says)}`).join('. ')}.</small></span></button>`).join('')}</div>
     <div class="row"><button class="btn" data-act="stereo-svg">${icon('down')}Save diagram SVG</button></div>` : ''}
     <p class="note">Priorities by the first Cahn–Ingold–Prelog rule: the higher atomic number goes first, and a tie is settled sphere by sphere outwards. An atom at a double or triple bond counts once for each. Where that rule does not decide, no label is given.${open ? ` ${open}.` : ''}</p>`;
+}
+
+// ---- ring conformations
+
+const litRing = () => (openGroups()?.ring && state.groups.on && ringConformations(state.mol).find((r) => r.key === state.groups.on)) || null;
+
+/** What a ring lights up in 3D: each group in the colour of its place, and the groups that are not hydrogen with the place written at them. */
+function placesOf(ring) {
+  const { mol } = state, atoms = [], bonds = [], tint = new Map(), list = [];
+  for (const g of ring.groups) {
+    if (g.place === 'in plane') continue;
+    const mine = new Set(g.atoms), own = [g.bond, ...mol.bonds.filter((x) => mine.has(x.a) && mine.has(x.b))];
+    atoms.push(...g.atoms); bonds.push(...own);
+    for (const x of [...g.atoms, ...own]) tint.set(x, theme.cip[toneOf(g.place)]);
+    if (g.text !== 'H') list.push({ atom: g.atom, text: { axial: 'ax', equatorial: 'eq', isoclinal: 'iso' }[g.place], tone: toneOf(g.place) });
+  }
+  return { atoms, bonds, tint, from: ring.centre, list, places: true };
+}
+
+const ringChart = (ring) => `<div class="ir cip chair">${ringSvg(ring, { page: true, title: state.name || formulaText(state.mol) })}</div>`;
+const placeLines = (ring) => PLACES.map((p) => [p, groupWords(ring, p)]).filter(([, t]) => t).map(([p, t]) => `<span class="place t${toneOf(p)}">${p[0].toUpperCase()}${p.slice(1)}</span> ${esc(t)}`);
+const flipButton = (ring) => `<button class="btn main" data-act="ring-flip"${ring.held ? ' disabled' : ''} title="${isBoat(ring) ? 'Settle the ring in a chair' : 'Turn the ring over: axial becomes equatorial'}">${isBoat(ring) ? 'Flip to chair' : 'Flip ring'}</button>`;
+const chairFile = (ring) => (ring.kind === 'Chair' ? 'Save chair SVG' : 'Save ring SVG');
+
+function ringCard() {
+  const list = ringConformations(state.mol), lit = litRing(), at = lit ? list.findIndex((r) => r.key === lit.key) : -1;
+  return `<div class="head"><h3>${lit ? lit.kind : 'Rings'}</h3>${list.length > 1 || !lit ? `<span class="step"><button data-act="ring-back" aria-label="The ring before">‹</button><output>${lit ? `${at + 1} of ${list.length}` : plural(list.length, 'ring')}</output><button data-act="ring-next" aria-label="The next ring">›</button></span>` : ''}<button class="icon" data-act="groups-close" aria-label="Close" title="Close">${icon('close')}</button></div>
+    ${lit ? `${ringChart(lit)}
+    <p>${placeLines(lit).join('<br>')}</p>
+    ${chairWords(lit) || kindNote(lit) ? `<p>${esc(chairWords(lit) || kindNote(lit))}</p>` : ''}
+    <div class="row">${flipButton(lit)}<button class="btn" data-act="ring-look" title="Turn the molecule as the drawing shows the ring">Turn to view</button><button class="btn" data-act="ring-svg" title="Save the drawing with its groups as an SVG file">${chairFile(lit)}</button></div>` : '<p>Step through the rings to see their shape.</p>'}`;
+}
+
+/** Lights up what is axial and equatorial on one ring and turns the molecule as the drawing shows it, or puts it out. */
+function showRing(key) {
+  const on = litRing()?.key === key ? null : key;
+  if (state.welcome) { state.welcome = false; state.room = 0; store.set('seen', true); }
+  state.selected = []; state.twist = null;
+  state.groups = { version: state.mol.version, ring: true, on };
+  refresh();
+  if (on) faceRing();
+  redraw();
+  $('#card [data-act=ring-flip]:not(:disabled), #card [data-act=ring-look]')?.focus({ preventScroll: true });
+}
+
+const faceRing = () => { const ring = litRing(); if (ring) face(ringView(ring)); };
+
+function stepRing(by) {
+  const list = ringConformations(state.mol), at = list.findIndex((r) => r.key === litRing()?.key), to = at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length;
+  if (list.length && to !== at) showRing(list[to].key);
+  $(`#card [data-act=ring-${by > 0 ? 'next' : 'back'}]`)?.focus({ preventScroll: true });
+}
+
+/** Flips a ring as one step to undo, and leaves its card up. Returns why not, or ''. */
+function flip(index) {
+  const { mol } = state, key = ringConformations(mol)[index]?.key;
+  remember();                                         // undo brings back what was seen, also in the middle of settling
+  const r = flipRing(mol, index);
+  if (!r.ok) return toast(r.why, 5000);
+  gesture = null; state.ghost = null; state.hover = null; state.selected = []; state.twist = null;
+  commit();
+  state.groups = { version: mol.version, ring: true, on: key };
+  refresh();
+  faceRing();
+  return '';
+}
+
+function flipLit(ring) {
+  flip(ringConformations(state.mol).findIndex((r) => r.key === ring?.key));
+  $('#card [data-act=ring-flip]')?.focus({ preventScroll: true });
+}
+
+/** The part of the panel about the molecule that tells of its rings. */
+function ringPart(list) {
+  const lit = litRing()?.key, shown = list.find((r) => r.key === lit) || list[0], says = [chairWords(shown), kindNote(shown)].filter(Boolean).map(esc).join(' ');
+  return `${ringChart(shown)}
+    <p class="note"><b>${list.length > 1 ? `Ring ${list.indexOf(shown) + 1}: ${shown.kind.toLowerCase()}` : shown.kind}</b>. ${says}${says ? ' ' : ''}Tap ${list.length > 1 ? 'a' : 'the'} ring to see its groups in 3D.</p>
+    <div class="bands">${list.map((r, k) => `<button data-act="ring" data-key="${r.key}" aria-pressed="${lit === r.key}"${lit === r.key ? ' class="on"' : ''}><b>${k + 1}</b><span>${r.kind}<small>${placeLines(r).join('<br>')}</small></span></button>`).join('')}</div>
+    <div class="row">${flipButton(shown)}<button class="btn" data-act="ring-svg">${icon('down')}${chairFile(shown)}</button></div>
+    <p class="note">The shape is read from the puckering of the ring as it is now (Cremer and Pople: Q ${shown.Q.toFixed(2)} Å, θ ${shown.theta.toFixed(0)}°, φ ${shown.phi.toFixed(0)}°). An A‑value is how much lower a cyclohexane with one group is when the group is equatorial. The comparison adds them up from a table: an estimate, which does not count groups that touch each other, solvent or hydrogen bonds.</p>`;
 }
 
 // ---- acids and bases
@@ -1527,6 +1618,10 @@ $('#card').addEventListener('click', (e) => {
   else if (what === 'stereo-next' || what === 'stereo-back') stepStereo(what === 'stereo-next' ? 1 : -1);
   else if (what === 'stereo-look') faceStereo();
   else if (what === 'stereo-svg') saveStereo(litStereo());
+  else if (what === 'ring-next' || what === 'ring-back') stepRing(what === 'ring-next' ? 1 : -1);
+  else if (what === 'ring-look') faceRing();
+  else if (what === 'ring-flip') flipLit(litRing());
+  else if (what === 'ring-svg') saveRing(litRing());
   else if (what === 'drug') showDrug(b.dataset.key);
   else if (what === 'drug-next' || what === 'drug-back') stepDrug(what === 'drug-next' ? 1 : -1);
   else if (what === 'peak-next' || what === 'peak-back') stepPeak(what === 'peak-next' ? 1 : -1);
@@ -1693,6 +1788,12 @@ function saveDrug() {
 
 function saveStereo(site) {
   if (site) download(`${fileName()} ${site.label}-${site.key.slice(1)}.svg`, stereoSvg(site, { title: state.name || formulaText(state.mol) }), 'image/svg+xml');
+}
+
+function saveRing(ring) {
+  if (!ring) return;
+  const list = ringConformations(state.mol), n = list.length > 1 ? ` ${list.findIndex((r) => r.key === ring.key) + 1}` : '';
+  download(`${fileName()} ${ring.kind.toLowerCase()}${n}.svg`, ringSvg(ring, { title: state.name || formulaText(state.mol) }), 'image/svg+xml');
 }
 
 const STYLES = [['ball', 'Ball and stick'], ['fill', 'Space-filling'], ['stick', 'Sticks']];
@@ -2190,7 +2291,7 @@ const sheets = {
     const share = Object.entries({ Bonds: [parts.bonds, '#5a48d6'], Angles: [parts.angles, '#e0a030'], Rotations: [parts.torsions, '#2f9e7a'], Contacts: [Math.max(0, parts.contacts), '#c9503c'] });
     const sum = share.reduce((s, [, [v]]) => s + Math.max(0, v), 0) || 1;
     const smiles = toSmiles(mol), marks = [...stereoLabels(mol).values()], at = state.at;
-    const stereo = stereoDetails(mol), hands = marks.some((m) => m === 'R' || m === 'S') || stereo.kind === 'Chiral', polar = polarityWords(mol), hb = hBondCounts(mol), kinds = groupKinds(mol);
+    const stereo = stereoDetails(mol), hands = marks.some((m) => m === 'R' || m === 'S') || stereo.kind === 'Chiral', polar = polarityWords(mol), hb = hBondCounts(mol), kinds = groupKinds(mol), sixes = ringConformations(mol);
     const sym = symmetry(mol), says = symmetryWords(sym, mol.pieces().length === 1 && !mol.atoms.reduce((s, a) => s + a.q, 0));
     let drawing;
     try { drawing = `${skeletalSvg(mol, { title: state.name || formulaText(mol), page: true })}<button class="btn" data-act="svg">${icon('down')}Save 2D SVG</button>`; } catch (e) { drawing = `<p class="note">${esc(e.message)}.</p>`; }
@@ -2211,6 +2312,8 @@ const sheets = {
       <p id="name-status" role="status"></p>
       ${stereo.sites.length || stereo.open || stereo.kind !== 'Achiral' ? `<h3>Stereochemistry</h3>
       <div id="stereo">${stereoPart(stereo)}</div>` : ''}
+      ${sixes.length ? `<h3>Ring conformations</h3>
+      <div id="rings">${ringPart(sixes)}</div>` : ''}
       <h3>Acid–base and pH</h3>
       <div id="acid">${acidPart(mol)}</div>
       <h3>Infrared spectrum</h3>
@@ -2230,7 +2333,7 @@ const sheets = {
       <p class="note">From Vesper's own small force field (springs for bonds and angles, a term for each rotation, contacts between atoms; no charges). Good for comparing shapes of the same molecule, such as conformers. Not a quantum calculation.</p>`;
     panelAt = at;
     openSheet(state.name || 'This molecule', html, async (act, b, e) => {
-      if (['mirror', 'group', 'element', 'svg', 'band', 'ir-svg', 'sample', 'signal', 'nmr-svg', 'nucleus', 'peak', 'ms-svg', 'ms-view', 'uv', 'uv-svg', 'drug', 'drug-svg', 'stereo', 'stereo-svg', 'site', 'ph-apply', 'ph-set', 'ph-at', 'ph-chart'].includes(act) && at !== state.at) return sheets.about();        // Ctrl+Z has brought up another one behind the panel
+      if (['mirror', 'group', 'element', 'svg', 'band', 'ir-svg', 'sample', 'signal', 'nmr-svg', 'nucleus', 'peak', 'ms-svg', 'ms-view', 'uv', 'uv-svg', 'drug', 'drug-svg', 'stereo', 'stereo-svg', 'ring', 'ring-flip', 'ring-svg', 'site', 'ph-apply', 'ph-set', 'ph-at', 'ph-chart'].includes(act) && at !== state.at) return sheets.about();        // Ctrl+Z has brought up another one behind the panel
       if (act === 'mirror') { closeSheet(); mirror(); }
       if (act === 'svg') saveFormula();
       if (act === 'group') { closeSheet(); showGroups(b.dataset.group); }
@@ -2267,6 +2370,9 @@ const sheets = {
       if (act === 'drug-svg') saveDrug();
       if (act === 'stereo') { closeSheet(); showStereo(b.dataset.key); }
       if (act === 'stereo-svg') saveStereo(litStereo() || stereoSites(mol)[0]);
+      if (act === 'ring') { closeSheet(); showRing(b.dataset.key); }
+      if (act === 'ring-flip') { closeSheet(); flipLit(litRing() || ringConformations(mol)[0]); }
+      if (act === 'ring-svg') saveRing(litRing() || ringConformations(mol)[0]);
       if (act === 'site') { closeSheet(); showAcid(b.dataset.site); }
       if (act === 'ph-apply') { closeSheet(); usePh(); }
       if (act === 'ph-chart') {
@@ -2392,7 +2498,7 @@ async function loadAgent() {
   const [{ createAgent, listen }, tools] = await Promise.all([import('./agent.js'), fetch(new URL('./agent-tools.json', import.meta.url)).then((r) => r.json())]);
   agent = agent || createAgent({
     state, settings, camera, store, commit, travel, open, openExample, openRecord, keep, closeSheet, saveSetting, setTool, refresh, redraw,
-    remember, chooseTwist, setPh, usePh, twistTo, settleHeld, goToLowest, lookAlong, flyTo, bestView, fitDistance, bounds, frame, picture, linkTo, loadLibrary, toast,
+    remember, chooseTwist, setPh, usePh, flip, twistTo, settleHeld, goToLowest, lookAlong, flyTo, bestView, fitDistance, bounds, frame, picture, linkTo, loadLibrary, toast,
     arranging: () => layoutTimer !== 0,
   }, tools);
   return { run: agent, tools, listen };
