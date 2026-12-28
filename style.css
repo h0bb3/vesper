@@ -9,6 +9,7 @@
   --accent: #5a48d6; --accent-ink: #ffffff; --accent-soft: #e9e6ff;
   --edge: #252a33; --pair: #8f7cf2; --dot: #2a2060; --dipole: #0f8f86; --hbond: #1286f0;
   --axis: #c26a00; --plane: #1b87b8; --centre: #c9286a;
+  --cip1: #c9286a; --cip2: #a85a00; --cip3: #1b6fb8; --cip4: #646b78;
   --plus: #c9372c; --minus: #2f5fd0; --badge: #1c2028; --badge-ink: #ffffff; --over: #a93226;
   --atom-n: #2447c4; --atom-o: #c4161c; --atom-hal: #1a7f2e; --atom-br: #9a3b12; --atom-i: #7a1fa2; --atom-p: #b35400; --atom-s: #7a6000;
   --shadow: 0 6px 24px rgba(30, 30, 60, .14), 0 1px 3px rgba(30, 30, 60, .10);
@@ -23,6 +24,7 @@
   --accent: #a596ff; --accent-ink: #14122e; --accent-soft: #343068;
   --edge: #05060f; --pair: #b9adff; --dot: #f4f1ff; --dipole: #35cfc0; --hbond: #6fd0ff;
   --axis: #ffb44d; --plane: #62c4f0; --centre: #ff79ac;
+  --cip1: #ff79ac; --cip2: #ffb44d; --cip3: #62c4f0; --cip4: #a2a7c4;
   --plus: #ff7a6b; --minus: #7da2ff; --badge: #eef0fb; --badge-ink: #14122e; --over: #ff9d90;
   --atom-n: #8fb0ff; --atom-o: #ff8a80; --atom-hal: #6fd68a; --atom-br: #f0a07a; --atom-i: #d79cf5; --atom-p: #ffb057; --atom-s: #e8cf55;
   --shadow: 0 6px 24px rgba(0, 0, 0, .45), 0 1px 3px rgba(0, 0, 0, .3);
@@ -188,6 +190,12 @@ sub { font-size: .72em; line-height: 0; }
 #card .head .step { margin-left: auto; }
 #card .head .step output { min-width: 64px; }
 #card h3 small { font-size: 12.5px; font-weight: 500; color: var(--soft); }
+/* the figure of a stereocentre or a double bond, at its own size: its letters do not grow with the card */
+.cip { display: grid; place-items: center; }
+.cip svg { width: auto; max-width: 100%; }
+.rank { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-right: 4px; border-radius: 9px; font-size: 12px; font-weight: 700; color: var(--badge-ink); background: var(--cip4); }
+.rank.t0 { background: var(--cip1); } .rank.t1 { background: var(--cip2); } .rank.t2 { background: var(--cip3); }
+.ranked { white-space: nowrap; margin-right: 8px; }
 /* the pH: the slider runs under the chart from its 0 to its 14 (EDGE in src/acidbase.js), its thumb 22 px wide */
 .ph-slide { display: block; appearance: none; -webkit-appearance: none; width: calc(100% - 32px); height: 34px; margin: 0 0 0 29px; background: none; cursor: ew-resize; touch-action: pan-y; }
 .ph-slide::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--plus), var(--line) 50%, var(--minus)); }
@@ -259,6 +267,21 @@ sub { font-size: .72em; line-height: 0; }
 @media (min-height: 501px) and (max-height: 600px) and (max-width: 559px) {
   #card .ir ~ p ~ p { display: none; }      /* the why of it: the saved file has the sums too */
   #side .icon { height: 38px; }
+}
+
+/* the card of a stereocentre: its heading is long and its figure high */
+#card h3 .long { margin-left: -8px; }
+@media (max-width: 359px), (max-height: 500px) and (max-width: 760px) { #card h3 .long { display: none; } }
+@media (max-height: 700px) and (max-width: 559px) {
+  #card p .long { display: none; }
+  #card .cip { margin-bottom: 2px; padding: 2px 6px; }
+  #card .cip svg { height: 98px; }
+  #card .cip ~ .row { margin-top: 4px; }
+  #card .cip ~ .row .btn { height: 34px; }
+}
+
+@media (min-height: 501px) and (max-height: 700px) and (max-width: 559px) {
+  #dock > #card:has(.cip) { max-height: calc(100dvh - 332px); }      /* with a note it would reach the buttons at the side: it scrolls instead */
 }
 
 /* ---- sheets */

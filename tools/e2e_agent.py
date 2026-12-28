@@ -75,7 +75,7 @@ def main():
 
         check('the server says what it is', [agent.hello['serverInfo']['name'], agent.hello['protocolVersion']], ['vesper', '2025-06-18'])
         tools = [t['name'] for t in agent.ask('tools/list')['tools']]
-        check('it lists its tools', len(tools), 18)
+        check('it lists its tools', len(tools), 19)
         check('an unknown method is an error', agent.ask('nonsense').get('code'), -32601)
 
         # opening
@@ -230,6 +230,27 @@ def main():
         check("and how donors and acceptors are counted, which is not PubChem's way", "PubChem counts donor atoms" in got["hydrogen_bonds_counted_as"], True)
         use('load_molecule', name='Water dimer')
         check('several molecules have no profile, but the reason', [use('drug_likeness'), use('export_molecule', format='druglike')], lambda v: 'several molecules' in v[0]['note'] and len(v[0]) == 1 and 'several molecules' in v[1])
+        use('load_molecule', name='L-Alanine')
+        before = p.js('JSON.stringify(vesper.camera.state())')
+        got = use('stereochemistry')
+        a = got['stereocentres'][0]
+        check('the stereochemistry is read out', [got['kind'], a['element'], a['label'], [[q['priority'], q['group'], len(q['atoms']), q['atom'] in q['atoms']] for q in a['priorities']], got['double_bonds']],
+              ['Chiral', 'C', 'S', [[1, 'NH₂', 3, True], [2, 'COOH', 4, True], [3, 'CH₃', 4, True], [4, 'H', 1, True]], []])
+        check('with the first points of difference', [[d['higher'], d['lower'], d['why']] for d in a['first_differences']], [[1, 2, 'N before C, atomic number 7 > 6'], [2, 3, 'C(O, O, O) before C(H, H, H) in sphere 2'], [3, 4, 'C before H, atomic number 6 > 1']])
+        check('and nothing on the screen has moved', p.js('JSON.stringify(vesper.camera.state())'), before)
+        check('its figure is drawn, asked for by atom or not', [use('export_molecule', format='stereo'), use('export_molecule', format='stereo', atom=a['atom'])], lambda v: v[0] == v[1] and v[0].startswith('<svg xmlns=') and 'L-Alanine: stereocentre S, NH₂ &gt; COOH &gt; CH₃ &gt; H</title>' in v[0])
+        check('an atom without R or S has no figure', use('export_molecule', format='stereo', atom=a['priorities'][0]['atom']), lambda t: 'has no R or S' in t)
+        use('load_molecule', name='meso-Tartaric acid')
+        got = use('stereochemistry')
+        check('meso-tartaric acid is meso', [got['kind'], sorted(c['label'] for c in got['stereocentres'])], ['Meso', ['R', 'S']])
+        use('load_molecule', name='(E)-2-Butene')
+        got = use('stereochemistry')
+        b = got['double_bonds'][0]
+        check('a double bond with what is at each end', [got['kind'], b['label'], [[q['group'] for q in e['priorities']] for e in b['ends']]], ['Achiral', 'E', [['CH₃', 'H'], ['CH₃', 'H']]])
+        check('and its figure', use('export_molecule', format='stereo', bond=b['bond']), lambda t: '(E)-2-Butene: double bond E' in t and 'opposite sides' in t)
+        check('a single bond has none', use('export_molecule', format='stereo', bond=[b['ends'][0]['atom'], b['ends'][0]['priorities'][0]['atom']]), lambda t: 'no double bond with E or Z' in t)
+        use('load_molecule', name='Water')
+        check('water is achiral and has nothing to draw', [use('stereochemistry')['kind'], use('export_molecule', format='stereo')], lambda v: v[0] == 'Achiral' and 'no stereocentre' in v[1])
         use('load_molecule', name='Acetone')
         use('load_molecule', name='Chloroform')
         got = use('mass_spectrum')

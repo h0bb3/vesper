@@ -6,7 +6,7 @@ import * as build from './builder.js';
 import { EL, tableCell } from './periodic.js';
 import { Renderer } from './renderer.js';
 import { Camera, Scene, pick, pickDashes, drawOverlay, dipoleArrow, symmetryShapes } from './view.js';
-import { stereoLabels, isOwnMirror } from './stereo.js';
+import { stereoLabels, isOwnMirror, siteGroups, siteView, siteWhys, siteWords, stereoDetails, stereoSites, stereoSvg } from './stereo.js';
 import { parseMol, records, writeMol, writeSdf, writeXyz, pack, unpack, toSmiles } from './formats.js';
 import { skeletalSvg } from './skeletal.js';
 import { newman, newmanSvg, conformation, angleText, reference, along } from './newman.js';
@@ -93,6 +93,7 @@ function readTheme() {
   const rgb = (name) => { const h = text(name).replace('#', ''); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255); };
   theme = {
     top: rgb('--bg-top'), bottom: rgb('--bg-bottom'), fog: rgb('--fog'), edge: rgb('--edge'), accent: rgb('--accent'), pair: rgb('--pair'), dot: rgb('--dot'), dipole: rgb('--dipole'), hbond: rgb('--hbond'), axis: rgb('--axis'), plane: rgb('--plane'), centre: rgb('--centre'),
+    cip: [1, 2, 3, 4].map((k) => rgb(`--cip${k}`)), cipCss: [1, 2, 3, 4].map((k) => text(`--cip${k}`)),
     axisCss: text('--axis'), planeCss: text('--plane'), centreCss: text('--centre'),
     accentCss: text('--accent'), softCss: text('--soft'), inkCss: text('--ink'), plus: text('--plus'), minus: text('--minus'), badge: text('--badge'), badgeText: text('--badge-ink'), halo: text('--fog'),
   };
@@ -166,10 +167,11 @@ function frame(now) {
 }
 
 function draw() {
-  const lit = litGroup() || litBand() || litSignal() || litPeak() || litUv() || litDrug() || litSite();
+  const site = litStereo(), ranks = site && ranksOf(site);
+  const lit = litGroup() || litBand() || litSignal() || litPeak() || litUv() || litDrug() || litSite() || ranks;
   scene.build(state.mol, {
     style: settings.style, pairs: settings.pairs, polarity: settings.polarity, hbonds: settings.hbonds, back: camera.axes().back, hydrogens: settings.hydrogens, theme,
-    selected: new Set(state.selected), marked: new Set(state.twist ? [state.twist.bond] : []), lit: new Set(lit ? [...lit.atoms, ...lit.bonds] : []), dim: new Set(lit?.gone || []), hover: state.hover, ghost: state.ghost, symmetry: elementShapes(),
+    selected: new Set(state.selected), marked: new Set(state.twist ? [state.twist.bond] : []), lit: new Set(lit ? [...lit.atoms, ...lit.bonds] : []), tint: ranks?.tint, shown: new Set(ranks?.list.map((x) => x.atom)), dim: new Set(lit?.gone || []), hover: state.hover, ghost: state.ghost, symmetry: elementShapes(),
   });
   if (settings.surface) scene.skin = skin.of(state.mol, !!state.relax || curveHeld || gesture?.kind === 'twist');
   else { skin.clear(); scene.skin = null; }
@@ -185,7 +187,7 @@ function draw() {
     glassBalls: scene.glassBalls, glassBallCount: scene.glassBallCount, glassRods: scene.glassRods, glassRodCount: scene.glassRodCount, skin: scene.skin, skinDense: settings.style === 'fill' ? 0.6 : 0.38,      // space-filling atoms would outshine a clear one
   });
   drawOverlay(octx, camera, scene, {
-    labels: settings.labels, stereo: settings.stereo ? stereoLabels(state.mol) : null, theme, ratio, group: settings.symmetry && !state.welcome && state.mol.atoms.length ? symmetry(state.mol).name : null,
+    labels: settings.labels, stereo: settings.stereo ? stereoLabels(state.mol) : null, theme, ratio, ranks, group: settings.symmetry && !state.welcome && state.mol.atoms.length ? symmetry(state.mol).name : null,
     measure: state.tool === 'inspect' ? state.selected : state.twist ? [state.twist.i, state.twist.j, state.twist.k, state.twist.l] : null,
   });
 }
@@ -435,6 +437,11 @@ function refresh() {
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', on);
   }
+  for (const b of document.querySelectorAll('#stereo button[data-key]')) {
+    const on = litStereo()?.key === b.dataset.key;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
+  }
   for (const b of document.querySelectorAll('#acid button[data-site]')) {
     const on = litSite()?.key === b.dataset.site;
     b.classList.toggle('on', on);
@@ -473,6 +480,7 @@ function cardHtml() {
   if (openGroups()?.uv) return uvCard();
   if (openGroups()?.drug) return drugCard();
   if (openGroups()?.acid) return acidCard();
+  if (openGroups()?.stereo) return stereoCard();
   if (openGroups()) {
     const lit = litGroup();
     return `<div class="head"><h3>Functional groups</h3><button class="icon" data-act="groups-close" aria-label="Close" title="Close">${icon('close')}</button></div>
@@ -549,7 +557,7 @@ function groupKinds(mol) {
   return [...kinds.values()];
 }
 
-/** The card of functional groups, of symmetry, of the infrared, an NMR, the mass or the UV–Vis spectrum or of acids and bases, while it is up and the bonds are still those it was made for. */
+/** The card of functional groups, of symmetry, of the infrared, an NMR, the mass or the UV–Vis spectrum, of stereochemistry or of acids and bases, while it is up and the bonds are still those it was made for. */
 const openGroups = () => (state.groups && state.groups.version === state.mol.version ? state.groups : null);
 const litGroup = () => openGroups()?.kinds?.find((k) => k.name === state.groups.on) || null;
 
@@ -936,6 +944,87 @@ function drugPart(mol) {
     <div class="bands">${p.marks.map((m) => `<button data-act="drug" data-key="${esc(m.key)}" aria-pressed="${lit === m.key}"${lit === m.key ? ' class="on"' : ''}><b>${m.key === 'tpsa' ? p.tpsa.total.toFixed(0) : m.key === 'rot' ? p.rotatable.count : m.key === 'hbd' ? p.donors : p.acceptors}</b><span>${m.name}<small>${m.says}</small></span></button>`).join('')}</div>` : ''}
     <div class="row"><button class="btn" data-act="drug-svg">${icon('down')}Save profile SVG</button></div>
     <p class="note">Estimated: LogP by the atom contributions of Wildman and Crippen, the polar surface area (TPSA) by Ertl's table of areas for N and O. Neither is measured; LogP is usually within one log unit. The shaded zone of the radar is where oral drugs mostly fall. Donors and acceptors are counted as elsewhere in Vesper: H on N, O or F, and N, O and F with a free lone pair.${notes ? ` ${notes}` : ''}</p>`;
+}
+
+// ---- stereochemistry
+
+const litStereo = () => (openGroups()?.stereo && state.groups.on && stereoSites(state.mol).find((x) => x.key === state.groups.on)) || null;
+
+/** What a site lights up in 3D, each group in the colour of its priority: at a centre all four, at a double bond the higher one at each end. */
+function ranksOf(site) {
+  const atoms = [], bonds = [], tint = new Map(), list = [], { mol } = state;
+  const group = (from, b, tone, glow) => {
+    if (!b.atom) return;
+    list.push({ atom: b.atom, text: String(b.rank), tone });
+    if (!glow) return;
+    const mine = new Set(b.atoms), own = [mol.bondBetween(from, b.atom), ...mol.bonds.filter((x) => mine.has(x.a) && mine.has(x.b))];
+    atoms.push(...b.atoms); bonds.push(...own);
+    for (const x of [...b.atoms, ...own]) tint.set(x, theme.cip[tone]);
+  };
+  if (site.atom) {
+    atoms.push(site.atom);
+    for (const b of site.branches) group(site.atom, b, b.rank - 1, true);
+    return { atoms, bonds, tint, from: site.atom.p, list };
+  }
+  atoms.push(site.bond.a, site.bond.b); bonds.push(site.bond);
+  for (const { atom, high, low } of site.ends) { group(atom, high, 0, true); group(atom, low, 3, false); }
+  return { atoms, bonds, tint, from: V.lerp(site.bond.a.p, site.bond.b.p, 0.5), list };
+}
+
+const stereoChart = (site) => `<div class="ir cip">${stereoSvg(site, { page: true, title: state.name || formulaText(state.mol) })}</div>`;
+const ranked = (rank, tone, text) => `<span class="ranked"><span class="rank t${tone}">${rank}</span>${esc(text)}</span>`;
+const siteRanks = (site) => (site.atom ? site.branches.map((b) => ranked(b.rank, b.rank - 1, b.text)).join(' ') : site.ends.map((e) => ranked(1, 0, e.high.text) + ranked(2, 3, e.low.text)).join(' '));
+const whyText = (site) => siteWhys(site).map(([which, why]) => `<b>${esc(which)}</b>: ${esc(why.replace(' > ', '\u00a0>\u00a0'))}`).join('. ');
+
+function stereoCard() {
+  const list = stereoSites(state.mol), lit = litStereo(), at = lit ? list.findIndex((x) => x.key === lit.key) : -1;
+  return `<div class="head"><h3>Stereo<span class="long">chemistry</span></h3>${list.length ? `<span class="step"><button data-act="stereo-back" aria-label="The one before">‹</button><output>${lit ? `${at + 1} of ${list.length}` : plural(list.length, 'site')}</output><button data-act="stereo-next" aria-label="The next one">›</button></span>` : ''}<button class="icon" data-act="groups-close" aria-label="Close" title="Close">${icon('close')}</button></div>
+    ${lit ? `${stereoChart(lit)}
+    <p><b>${siteWords(lit)}</b>${lit.atom ? '<span class="long">, with 4 pointing away</span>' : ''}${lit.note ? `. ${esc(lit.note)}` : ''}</p>
+    <p>${whyText(lit)}.</p>
+    <div class="row"><button class="btn" data-act="stereo-look" title="Turn the molecule as the figure shows it">Turn to view</button><button class="btn" data-act="stereo-svg" title="Save the figure with the priorities as an SVG file">Save SVG</button></div>` : '<p>Step through the stereocentres and double bonds to see their priorities.</p>'}`;
+}
+
+/** Lights up the groups round one centre or double bond by their priorities and turns the molecule so that its label can be read off,
+ *  or puts them out. */
+function showStereo(key) {
+  const on = litStereo()?.key === key ? null : key;
+  if (state.welcome) { state.welcome = false; state.room = 0; store.set('seen', true); }
+  state.selected = []; state.twist = null;
+  state.groups = { version: state.mol.version, stereo: true, on };
+  refresh();
+  if (on) faceStereo();
+  redraw();
+  $('#card [data-act=stereo-next]')?.focus({ preventScroll: true });
+}
+
+/** Turns the molecule as the figure shows it, with all of it in the room that the card leaves. */
+function faceStereo() {
+  const site = litStereo();
+  if (!site) return;
+  const { right, up, back } = siteView(site), was = { ...camera.inset };
+  bounds();
+  Object.assign(camera.inset, freeRoom());            // the card has just come up: the view is on its way there
+  const dist = fitDistance();
+  Object.assign(camera.inset, was);
+  flyTo({ target: state.centre.slice(), q: V.qFromBasis(right, up, back), dist }, 500);
+}
+
+function stepStereo(by) {
+  const list = stereoSites(state.mol), on = litStereo()?.key, at = list.findIndex((x) => x.key === on), to = at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length;
+  if (list.length && to !== at) showStereo(list[to].key);
+  $(`#card [data-act=stereo-${by > 0 ? 'next' : 'back'}]`)?.focus({ preventScroll: true });
+}
+
+/** The part of the panel about the molecule that explains R and S, E and Z. */
+function stereoPart({ kind, why, sites }) {
+  const lit = litStereo()?.key, shown = sites.find((x) => x.key === lit) || sites[0];
+  return `<dl class="facts"><dt>As a whole</dt><dd>${kind || 'Cannot be told'}<small>${why[0].toUpperCase()}${why.slice(1)}.</small></dd></dl>
+    ${shown ? `${stereoChart(shown)}
+    <p class="note"><b>${siteWords(shown)}</b>${shown.atom ? ', with 4 pointing away' : ''}. Tap a row to turn the molecule that way and see its groups in 3D.</p>
+    <div class="bands">${sites.map((x) => `<button data-act="stereo" data-key="${x.key}" aria-pressed="${lit === x.key}"${lit === x.key ? ' class="on"' : ''}><b>${x.label}</b><span>${siteRanks(x)}<small>${x.atom ? `At ${EL[x.atom.el].sym}` : `${EL[x.bond.a.el].sym}=${EL[x.bond.b.el].sym}`}. ${siteWhys(x).map(([which, says]) => `${esc(which)}: ${esc(says)}`).join('. ')}.${x.note ? ` ${esc(x.note)}` : ''}</small></span></button>`).join('')}</div>
+    <div class="row"><button class="btn" data-act="stereo-svg">${icon('down')}Save diagram SVG</button></div>` : ''}
+    <p class="note">Priorities by the first Cahn–Ingold–Prelog rule: the higher atomic number goes first, and a tie is settled sphere by sphere outwards. An atom at a double or triple bond counts once for each. Where that rule does not decide, no label is given.</p>`;
 }
 
 // ---- acids and bases
@@ -1435,6 +1524,9 @@ $('#card').addEventListener('click', (e) => {
   else if (what === 'peak') showPeak(b.dataset.key);
   else if (what === 'uv') showUv(b.dataset.key);
   else if (what === 'uv-next' || what === 'uv-back') stepUv(what === 'uv-next' ? 1 : -1);
+  else if (what === 'stereo-next' || what === 'stereo-back') stepStereo(what === 'stereo-next' ? 1 : -1);
+  else if (what === 'stereo-look') faceStereo();
+  else if (what === 'stereo-svg') saveStereo(litStereo());
   else if (what === 'drug') showDrug(b.dataset.key);
   else if (what === 'drug-next' || what === 'drug-back') stepDrug(what === 'drug-next' ? 1 : -1);
   else if (what === 'peak-next' || what === 'peak-back') stepPeak(what === 'peak-next' ? 1 : -1);
@@ -1597,6 +1689,10 @@ function saveUv() {
 
 function saveDrug() {
   download(`${fileName()} drug-likeness.svg`, drugSvg(drugProfile(state.mol), { title: state.name || formulaText(state.mol), notes: drugNotes(state.mol) }), 'image/svg+xml');
+}
+
+function saveStereo(site) {
+  if (site) download(`${fileName()} ${site.label}-${site.key.slice(1)}.svg`, stereoSvg(site, { title: state.name || formulaText(state.mol) }), 'image/svg+xml');
 }
 
 const STYLES = [['ball', 'Ball and stick'], ['fill', 'Space-filling'], ['stick', 'Sticks']];
@@ -2094,7 +2190,7 @@ const sheets = {
     const share = Object.entries({ Bonds: [parts.bonds, '#5a48d6'], Angles: [parts.angles, '#e0a030'], Rotations: [parts.torsions, '#2f9e7a'], Contacts: [Math.max(0, parts.contacts), '#c9503c'] });
     const sum = share.reduce((s, [, [v]]) => s + Math.max(0, v), 0) || 1;
     const smiles = toSmiles(mol), marks = [...stereoLabels(mol).values()], at = state.at;
-    const hands = marks.some((m) => m === 'R' || m === 'S') || isOwnMirror(mol) === false, polar = polarityWords(mol), hb = hBondCounts(mol), kinds = groupKinds(mol);
+    const stereo = stereoDetails(mol), hands = marks.some((m) => m === 'R' || m === 'S') || stereo.kind === 'Chiral', polar = polarityWords(mol), hb = hBondCounts(mol), kinds = groupKinds(mol);
     const sym = symmetry(mol), says = symmetryWords(sym, mol.pieces().length === 1 && !mol.atoms.reduce((s, a) => s + a.q, 0));
     let drawing;
     try { drawing = `${skeletalSvg(mol, { title: state.name || formulaText(mol), page: true })}<button class="btn" data-act="svg">${icon('down')}Save 2D SVG</button>`; } catch (e) { drawing = `<p class="note">${esc(e.message)}.</p>`; }
@@ -2113,6 +2209,8 @@ const sheets = {
       </dl>
       <div class="row" style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 4px"><button class="btn main" data-act="name">Name it with PubChem</button><button class="btn" data-act="copy">Copy SMILES</button>${hands ? '<button class="btn" data-act="mirror">Make mirror image</button>' : ''}</div>
       <p id="name-status" role="status"></p>
+      ${stereo.sites.length || stereo.kind !== 'Achiral' ? `<h3>Stereochemistry</h3>
+      <div id="stereo">${stereoPart(stereo)}</div>` : ''}
       <h3>Acid–base and pH</h3>
       <div id="acid">${acidPart(mol)}</div>
       <h3>Infrared spectrum</h3>
@@ -2132,7 +2230,7 @@ const sheets = {
       <p class="note">From Vesper's own small force field (springs for bonds and angles, a term for each rotation, contacts between atoms; no charges). Good for comparing shapes of the same molecule, such as conformers. Not a quantum calculation.</p>`;
     panelAt = at;
     openSheet(state.name || 'This molecule', html, async (act, b, e) => {
-      if (['mirror', 'group', 'element', 'svg', 'band', 'ir-svg', 'sample', 'signal', 'nmr-svg', 'nucleus', 'peak', 'ms-svg', 'ms-view', 'uv', 'uv-svg', 'drug', 'drug-svg', 'site', 'ph-apply', 'ph-set', 'ph-at', 'ph-chart'].includes(act) && at !== state.at) return sheets.about();        // Ctrl+Z has brought up another one behind the panel
+      if (['mirror', 'group', 'element', 'svg', 'band', 'ir-svg', 'sample', 'signal', 'nmr-svg', 'nucleus', 'peak', 'ms-svg', 'ms-view', 'uv', 'uv-svg', 'drug', 'drug-svg', 'stereo', 'stereo-svg', 'site', 'ph-apply', 'ph-set', 'ph-at', 'ph-chart'].includes(act) && at !== state.at) return sheets.about();        // Ctrl+Z has brought up another one behind the panel
       if (act === 'mirror') { closeSheet(); mirror(); }
       if (act === 'svg') saveFormula();
       if (act === 'group') { closeSheet(); showGroups(b.dataset.group); }
@@ -2167,6 +2265,8 @@ const sheets = {
       if (act === 'uv-svg') saveUv();
       if (act === 'drug') { closeSheet(); showDrug(b.dataset.key); }
       if (act === 'drug-svg') saveDrug();
+      if (act === 'stereo') { closeSheet(); showStereo(b.dataset.key); }
+      if (act === 'stereo-svg') saveStereo(litStereo() || stereoSites(mol)[0]);
       if (act === 'site') { closeSheet(); showAcid(b.dataset.site); }
       if (act === 'ph-apply') { closeSheet(); usePh(); }
       if (act === 'ph-chart') {
@@ -2242,7 +2342,7 @@ const sheets = {
       <h3>Looking</h3>
       <p>One finger on the background turns the molecule, two fingers zoom, slide and roll it. With a mouse: drag, wheel, and right-drag to slide. The eye button changes the style and shows <b>lone pairs</b>, <b>R/S, E/Z</b> labels and <b>polarity</b>: δ+ and δ− on the atoms and an arrow for the dipole, whose crossed end is the positive one. The <b>electrostatic surface</b> there is red where the molecule is negative and blue where it is positive. <b>Hydrogen bonds</b> are dashed lines, within a molecule or between two: the examples have some. <b>Symmetry</b> draws the mirror planes, the rotation axes and the centre of inversion.</p>
       <h3>Learning from it</h3>
-      <p><b>Measure</b>: tap one atom for its hybridisation, shape (AXE notation) and formal charge; two, three or four atoms for a distance, angle or dihedral. <b>Twist</b>: tap a bond to see the energy of a full turn around it, and drag to the conformer you want: staggered and eclipsed ethane, anti and gauche butane. The <b>Newman projection</b> beside it turns with the bond. <b>Move</b>: pull an atom and feel a ring resist. Tap the formula for the <b>2D skeletal formula</b>, the molar mass, <b>functional groups</b> (tap one to light it up in the molecule), polarity, the point group (tap an axis or a plane to see it), estimated infrared, NMR, mass and UV–Vis spectra with the colour, hydrogen bond donors and acceptors, SMILES and the name from PubChem.</p>
+      <p><b>Measure</b>: tap one atom for its hybridisation, shape (AXE notation) and formal charge; two, three or four atoms for a distance, angle or dihedral. <b>Twist</b>: tap a bond to see the energy of a full turn around it, and drag to the conformer you want: staggered and eclipsed ethane, anti and gauche butane. The <b>Newman projection</b> beside it turns with the bond. <b>Move</b>: pull an atom and feel a ring resist. Tap the formula for the <b>2D skeletal formula</b>, the molar mass, <b>functional groups</b> (tap one to light it up in the molecule), polarity, the point group (tap an axis or a plane to see it), <b>stereochemistry</b> (why each centre is R or S and each double bond E or Z, with the molecule turned so that priority 4 points away), estimated infrared, NMR, mass and UV–Vis spectra with the colour, hydrogen bond donors and acceptors, SMILES and the name from PubChem.</p>
       <h3>With an AI agent</h3>
       <p>Claude Code, Codex, ChatGPT and other AI agents can work in Vesper: ask for a molecule and it comes up here. ${mayConnect ? 'Choose <b>Connect an AI agent</b> in the menu. ' : ''}<a href="https://github.com/h0bb3/vesper#let-an-ai-agent-drive-it" target="_blank" rel="noopener">What an agent can do</a>.</p>
       <h3>What it is not</h3>
