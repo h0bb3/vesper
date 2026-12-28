@@ -224,13 +224,13 @@ function handed(mol) {
   return new Set(list.filter((a) => new Set(a.bonds.map((b) => { const n = other(b, a); return [...beyond(n, new Set([a]))].every(sure) ? `${order(b)}:${kind[n.i]}` : n; })).size === 3));
 }
 
-/** The hand of every atom with four neighbours, and of those in `three`, and every E and Z. */
+/** The hand of every atom with four neighbours, and of those in `three` (flat below 0.1, as for `stereoKind`), and every label. */
 const handsOf = (mol, three) => [
   ...mol.atoms.map((a) => {
     const four = a.bonds.length === 4, v = four ? corner(neighbours(a)) : three.has(a) ? corner([a, ...neighbours(a)]) : 0;
-    return Math.abs(v) > (four ? FLAT : 0.05) ? Math.sign(v) : 0;
+    return Math.abs(v) > (four ? FLAT : 0.1) ? Math.sign(v) : 0;
   }),
-  ...[...stereoLabels(mol)].filter(([x]) => x.order).map(([x, t]) => `${x.a.i}-${x.b.i}${t}`),
+  ...[...stereoLabels(mol)].map(([x, t]) => `${x.order ? `${x.a.i}-${x.b.i}` : x.i}${t}`),
 ].join();
 
 const turnFrom = (u, r) => { const e = V.norm(V.addScaled(r, u, -V.dot(r, u))); return [u, e, V.cross(u, e)]; };
