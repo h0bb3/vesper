@@ -198,6 +198,10 @@ await test('SMILES of a row of double bonds says the same in whatever order they
   }
 });
 
+await test('SMILES gives a flat centre no hand', () => {
+  for (const order of [[1, 2, 3, 4], [1, 3, 2, 4]]) equal(toSmiles(Molecule.fromJSON({ a: [[6, 0, 0, 0, 0], [9, 1, 0, 0, 0], [17, 0, 1, 0, 0], [35, -1, 0, 0, 0], [53, 0, -1, 0, 0]], b: order.map((k) => [0, k, 1]) })).includes('@'), false);
+});
+
 await test('R and S, E and Z of molecules whose labels are known', () => {
   const known = {
     '(R)-2-Butanol': 'R', '(S)-2-Butanol': 'S', '(Z)-2-Butene': 'Z', '(E)-2-Butene': 'E',

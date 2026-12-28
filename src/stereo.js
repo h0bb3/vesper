@@ -91,7 +91,7 @@ function split(list, by) {
   return out;
 }
 
-const WORK = 400000, LEAST = 8000;                  // places looked at for all centres of a molecule, though LEAST for each: cages have paths without end
+const WORK = 2000000, LEAST = 8000;                 // places looked at for each centre: WORK shared by all atoms, since their number is the same in every drawing. Cages have paths without end
 
 /** The groups at `centre` from highest to lowest priority, with where each first differs from the next: { order, whys: [{ sphere, from, a, b }] }.
  *  Null when two of them tie to the ends of all paths, undefined when that is more than `work` places.
@@ -100,9 +100,11 @@ const WORK = 400000, LEAST = 8000;                  // places looked at for all 
  *  what follows one place, and the sets in the order of those places. Places that tied so far are put in order by what the new sphere has
  *  beyond them, from the outside in. So nothing hangs on the order of the bonds, and nor does the work. */
 function ranked(centre, list, mean, work) {
+  // whys: group → { sphere, from, a: what it has there, b: Map of what each of those that come next has }
   const whys = new Map(), top = list.map((atom) => ({ atom, z: atom.el, up: null }));
   let tied = split(top, higher);
-  tied.forEach((g, k) => { if (tied[k + 1]) for (const x of g) whys.set(x, { sphere: 1, from: centre.el, a: [x], b: [tied[k + 1][0]] }); });
+  const bare = (list) => list.map(({ z, mixed }) => ({ z, mixed }));
+  tied.forEach((g, k) => { if (tied[k + 1]) for (const x of g) whys.set(x, { sphere: 1, from: centre.el, a: bare([x]), b: new Map(tied[k + 1].map((y) => [y, bare([y])])) }); });
   let spheres = [top];
   for (let sphere = 2; tied.some((g) => g.length > 1); sphere++) {
     const open = new Set(tied.filter((g) => g.length > 1).flat());
@@ -125,13 +127,12 @@ function ranked(centre, list, mean, work) {
       spheres[k] = spheres[k].filter((n) => n.row.length);
     }
     if (work < 0) return undefined;
-    const bare = (list) => list.map(({ z, mixed }) => ({ z, mixed }));
     tied = tied.flatMap((g) => {
       const parts = g.length > 1 ? split(g, byRow) : [g];
       parts.forEach((part, k) => {
         if (!parts[k + 1]) return;
-        const { at } = apart(part[0].row, parts[k + 1][0].row), p = part[0].row[at], q = parts[k + 1][0].row[at];
-        for (const x of part) whys.set(x, { sphere, from: p.z, a: bare(p.next), b: bare(q.next) });
+        const { at } = apart(part[0].row, parts[k + 1][0].row), b = new Map(parts[k + 1].map((y) => [y, bare(y.row[at].next)]));
+        for (const x of part) whys.set(x, { sphere, from: x.row[at].z, a: bare(x.row[at].next), b });
       });
       return parts;
     });
@@ -140,7 +141,7 @@ function ranked(centre, list, mean, work) {
     spheres.push(next);
   }
   const order = tied.flat();
-  return { order: order.map((n) => n.atom), whys: order.slice(0, -1).map((n) => whys.get(n)) };
+  return { order: order.map((n) => n.atom), whys: order.slice(0, -1).map((n, k) => ({ ...whys.get(n), b: whys.get(n).b.get(order[k + 1]) })) };
 }
 
 /** What can carry a label, from the bonds alone: cached until they change. `open`: the centres and double bonds whose groups have too many
@@ -167,7 +168,7 @@ function analyse(mol) {
     }
     if (ends.length === 2) sites.push({ bond, ends });
   }
-  const share = Math.max(LEAST, WORK / sites.length);
+  const share = Math.max(LEAST, WORK / mol.atoms.length);
   for (const { atom, bond, ends } of sites) {
     const got = ends.map(([from, list]) => ranked(from, list, mean, share));
     if (got.includes(null)) continue;

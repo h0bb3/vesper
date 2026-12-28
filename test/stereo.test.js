@@ -214,6 +214,14 @@ test('an aromatic ring with nitrogen ranks the same in both drawings, an imidazo
   equal(pyridine, Array(2).fill('C(N, 6.5, C) before C(nothing) in sphere 2, where 6.5 is the mean of the atoms that a double bond of the ring can go to'));
   equal(why([6, 7, 6, 7, 6], [1, 1, 2, 1, 2]), 'C(N, C, C) before C(nothing) in sphere 2');
   const pyrylium = ring([6, 8, 6, 6, 6, 6], [2, 1, 2, 1, 2, 1]); pyrylium.atoms[5].q = 1; pyrylium.touch();
+  // the reason tells of the group it stands by, also when two that tie so far part farther out
+  const pair = [[6, 0, 0, 0], [6, ...CORNERS[0]], [6, ...CORNERS[1]], [6, ...CORNERS[2]], [1, ...CORNERS[3]], [8, 3, 0, 0], [7, 3, 1, 0], [6, 3, 2, 0], ...[8, 6, 6, 6, 6].map((el, k) => [el, -3, k, 0, el === 8 ? 1 : 0])];
+  const links = [[0, 1, 1], [0, 2, 1], [0, 3, 1], [0, 4, 1], [1, 5, 1], [1, 6, 1], [1, 7, 1], [2, 8, 2], [8, 9, 1], [9, 10, 2], [10, 11, 1], [11, 12, 2], [12, 2, 1]];
+  for (let seed = 0; seed < 8; seed++) {
+    const { mol, to } = redrawn(pair, links, seed), s = stereoSites(mol).find((x) => x.atom?.i === to[0]);
+    s.branches.slice(0, 2).forEach((b, k) => { if (to.indexOf(b.atom.i) === 1) ok(!s.whys[k].includes('mean'), s.whys[k]); });
+    equal(s.whys[1].startsWith(to.indexOf(s.branches[1].atom.i) === 1 ? 'C(O, N, C)' : 'C(O, 7, C)'), true, s.whys[1]);
+  }
   equal(stereoSites(pyrylium)[0].whys[1], 'C(O, 7, C) before C(nothing) in sphere 2, where 7 is the mean of the atoms that a double bond of the ring can go to', 'no N where there is none');
 });
 
