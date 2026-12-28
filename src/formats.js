@@ -3,7 +3,7 @@
 import { Molecule, other, neighbours } from './molecule.js';
 import { EL, Z } from './periodic.js';
 import { allowedValences } from './chem.js';
-import { stereoParts } from './stereo.js';
+import { corner, FLAT, stereoParts } from './stereo.js';
 import * as V from './vec.js';
 
 const unixLines = (text) => text.replace(/\r*\n|\r/g, '\n');
@@ -196,15 +196,16 @@ export function toSmiles(mol) {
   // hydrogens are folded into the atom they sit on, unless they are something on their own (H2, H+)
   const folded = (a) => a.el === 1 && a.q === 0 && a.bonds.length === 1 && other(a.bonds[0], a).el !== 1;
   const shown = mol.atoms.filter((a) => !folded(a));
-  const stereo = stereoParts(mol);
-  const chiral = new Map(stereo.centres.filter((c) => c.order.length === 4).map((c) => [c.atom, c]));
+  const stereo = stereoParts(mol), doubles = new Set([...stereo.bonds.map((x) => x.bond), ...stereo.open.filter((x) => x.order)]);
+  const chiral = new Set([...stereo.centres.map((c) => c.atom), ...stereo.open].filter((a) => a.bonds?.length === 4));      // those too large to rank keep their hand too
 
   // a spanning tree: who is written after whom, and which bonds close rings
   const parent = new Map(), kids = new Map(shown.map((a) => [a, []])), rings = new Map(shown.map((a) => [a, []])), roots = [];
   const seen = new Set(), tree = new Set();
   const walk = (a) => {
     seen.add(a);
-    for (const b of a.bonds) {
+    // a double bond with E or Z goes first, so that it never closes a ring: the marks could then contradict each other
+    for (const b of [...a.bonds].sort((p, q) => doubles.has(q) - doubles.has(p))) {
       const x = other(b, a);
       if (folded(x) || tree.has(b)) continue;
       if (seen.has(x)) { if (!rings.get(a).includes(b)) { rings.get(a).push(b); rings.get(x).push(b); } tree.add(b); continue; }
@@ -219,27 +220,31 @@ export function toSmiles(mol) {
   const first = [...shown.filter((a) => ends(a) && a.el === 6), ...shown.filter(ends), ...shown];
   for (const a of first) if (!seen.has(a)) { roots.push(a); walk(a); }
 
-  // E and Z: which side of its double-bond atom a neighbour is written on
-  const marks = new Map();      // single bond → { atom: the double-bond end, up }
-  const sideOf = (dbl, sub) => { const m = marks.get(mol.bondBetween(dbl, sub)); return m ? (m.atom === dbl ? m.up : !m.up) : undefined; };
+  // E and Z: which side of its double-bond atom a neighbour is written on. Single bond → whether its atom b is above a
+  const marks = new Map(), written = new Set(), tied = new Map();
   const treeNeighbour = (x, y) => [parent.get(x), ...kids.get(x)].find((n) => n && n !== y && mol.bondBetween(x, n).order === 1);
-  for (const { bond } of stereo.bonds) {
-    const x = bond.a, y = bond.b, nx = treeNeighbour(x, y), ny = treeNeighbour(y, x);
-    if (!nx || !ny) continue;
-    const cis = Math.abs(V.dihedral(nx.p, x.p, y.p, ny.p)) < Math.PI / 2;
-    let ux = sideOf(x, nx), uy = sideOf(y, ny);
-    if (ux === undefined && uy === undefined) ux = false;
-    if (ux === undefined) ux = cis ? uy : !uy;
-    if (uy === undefined) uy = cis ? ux : !ux;
-    if (!marks.has(mol.bondBetween(x, nx))) marks.set(mol.bondBetween(x, nx), { atom: x, up: ux });
-    if (!marks.has(mol.bondBetween(y, ny))) marks.set(mol.bondBetween(y, ny), { atom: y, up: uy });
+  // two single bonds at a double bond fix each other, so in a row of double bonds all hang together
+  const tie = (x, p, y, q, same) => {
+    const s = mol.bondBetween(x, p), t = mol.bondBetween(y, q), alike = same === ((s.a === x) === (t.a === y));
+    for (const [one, two] of [[s, t], [t, s]]) tied.set(one, [...(tied.get(one) || []), [two, alike]]);
+  };
+  const rows = [...doubles].map((b) => [b.a, b.b, treeNeighbour(b.a, b.b), treeNeighbour(b.b, b.a)]).filter(([, , nx, ny]) => nx && ny);
+  for (const [x, y, nx, ny] of rows) written.add(mol.bondBetween(x, nx)).add(mol.bondBetween(y, ny));
+  for (const [x, y, nx, ny] of rows) {
+    tie(x, nx, y, ny, Math.abs(V.dihedral(nx.p, x.p, y.p, ny.p)) < Math.PI / 2);
+    for (const [a, one, across] of [[x, nx, y], [y, ny, x]]) { const two = neighbours(a).find((n) => n !== one && n !== across && written.has(mol.bondBetween(a, n))); if (two) tie(a, one, a, two, false); }
+  }
+  for (const [x, , nx] of rows) {
+    const first = mol.bondBetween(x, nx), queue = [first];
+    if (marks.has(first)) continue;
+    marks.set(first, first.a !== x);
+    for (const s of queue) for (const [t, alike] of tied.get(s)) if (!marks.has(t)) { marks.set(t, marks.get(s) === alike); queue.push(t); }
   }
   const bondText = (bond, from, to) => {
     if (bond.order === 2) return '=';
     if (bond.order === 3) return '#';
-    const m = marks.get(bond);
-    if (!m) return '';
-    return (m.atom === from ? m.up : !m.up) ? '/' : '\\';      // `to` above `from`: a rising stroke
+    if (!written.has(bond)) return '';
+    return marks.get(bond) === (bond.a === from) ? '/' : '\\';      // `to` above `from`: a rising stroke
   };
 
   const digits = new Map(), free = [];
@@ -267,8 +272,8 @@ export function toSmiles(mol) {
     order.push(...kids.get(a));
     let mark = '';
     if (chiral.has(a) && order.length === 4) {
-      const [, p, q, r] = order.map((x) => V.sub(x.p, a.p));
-      mark = V.dot(V.cross(p, q), r) > 0 ? '@@' : '@';
+      const turn = corner(order);
+      if (Math.abs(turn) > FLAT) mark = turn > 0 ? '@@' : '@';
     }
     const heavy = a.bonds.reduce((s, b) => s + (folded(other(b, a)) ? 0 : b.order), 0);
     const normal = ORGANIC[a.el] && ORGANIC[a.el].find((v) => v >= heavy);
