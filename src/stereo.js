@@ -32,7 +32,8 @@ function children(n) {
   return out.map((c) => ({ c, k: key(c) })).sort((p, q) => q.c.z - p.c.z || lex(q.k, p.k)).map((t) => t.c);
 }
 
-const WORK = 12000, TOO_LONG = new Error('too much to rank in full');      // places looked at for one molecule: cages have paths without end
+const WORK = 12000, TOO_LONG = new Error('too much to rank in full');      // places looked at for all sites of a molecule, though LEAST for each: cages have paths without end
+const LEAST = 2000;
 let work = 0;
 
 /** The same, but equal atoms by all that follows, as far as DEPTH: the full rule. `children` looks one atom ahead only, and leaves
@@ -280,17 +281,18 @@ function reasons(mol) {
   if (found.sites) return found.sites;
   const even = evenEnds(mol).centres;
   const branch = (rank, atom, from, mine) => ({ rank, atom, atoms: atom ? mine.get(atom) : [], text: atom ? groupLabel(mol, atom, from) : LONE });
-  work = WORK;
+  const share = Math.max(LEAST, WORK / (found.centres.length + found.bonds.length));
   /** The order by the full rule; null for one that is not settled within DEPTH, undefined when it would take too long. */
-  const inFull = (from, list) => { try { return ranked(from, list, sorted); } catch (e) { if (e !== TOO_LONG) throw e; } };
+  const inFull = (from, list) => { work = share; try { return ranked(from, list, sorted); } catch (e) { if (e !== TOO_LONG) throw e; } };
   const AHEAD = 'Vesper settles ties between branches one atom ahead, which is not enough here.';
   const open = `${AHEAD} The full rule does not settle them either within the ${DEPTH + 1} spheres that Vesper looks at.`;
+  const unsure = 'The branches here have too many ways to go for Vesper to rank them in full: it has settled ties one atom ahead, and the letter may be another.';
   const odd = (from, to) => { const at = to.map((x) => from.indexOf(x)); return at.reduce((n, x, k) => n + at.slice(k + 1).filter((y) => y < x).length, 0) % 2 === 1; };
   const centres = found.centres.map(({ atom, order: label }) => {
     // the label goes by the order of `analyse`. The full rule may put two pairs otherwise and give the same letter: then its order is told
     const full = inFull(atom, label), agrees = full && !odd(label, full), order = agrees ? full : label;
     const mine = shareOut(order, [atom]), all = order.length < 4 ? [...order, null] : order, shares = even.has(atom);
-    const notes = [shares && `Not a true stereocentre: two of its groups are alike and share the charge, however it is drawn.`, full === null && open,
+    const notes = [shares && `Not a true stereocentre: two of its groups are alike and share the charge, however it is drawn.`, full === null && open, full === undefined && unsure,
       full && !agrees && `${AHEAD} Ranked in full, the groups numbered here follow in the order ${full.map((x) => label.indexOf(x) + 1).join(', ')}, which gives the other letter.`];
     return { key: `a${atom.i}`, atom, shares, branches: all.map((x, k) => branch(k + 1, x, atom, mine)), whys: order.map((x, k) => (k + 1 < all.length ? reason(atom, x, all[k + 1], agrees ? sorted : children) : '')).filter(Boolean), note: notes.filter(Boolean).join(' ') };
   });
@@ -302,7 +304,7 @@ function reasons(mol) {
       const [one, two] = agrees ? full[k] : [high[k], low[k]];
       return { atom: x, high: branch(1, one, x, mine), low: branch(2, two, x, mine), why: reason(x, one, two, agrees ? sorted : children) };
     });
-    const note = full.includes(null) ? open : full.every(Boolean) && !agrees ? `${AHEAD} Ranked in full, 1 and 2 on ${sides.indexOf(turned[0]) ? 'the second' : 'the first'} atom of the double bond (${EL[turned[0].el].sym}) change places, which gives the other letter.` : '';
+    const note = full.includes(null) ? open : full.includes(undefined) ? unsure : full.every(Boolean) && !agrees ? `${AHEAD} Ranked in full, 1 and 2 on ${sides.indexOf(turned[0]) ? 'the second' : 'the first'} atom of the double bond (${EL[turned[0].el].sym}) change places, which gives the other letter.` : '';
     return { key: `b${bond.a.i}-${bond.b.i}`, bond, ends, note };
   });
   return (found.sites = [...centres, ...bonds]);
@@ -318,14 +320,15 @@ export function stereoSites(mol) {
 }
 
 /** Whether a molecule that is its own mirror image has stereocentres that could make it chiral: those with a label, or, where the first
- *  CIP rule gives none (inositols), those that make another molecule with a hand when some of them are turned. */
+ *  CIP rule gives none (inositols), those that make another molecule with a hand when some of them are turned. Null when there are
+ *  too many patterns to try them all, and none of those tried has a hand. */
 function isMeso(mol) {
   if (stereoSites(mol).some((s) => s.atom && !s.shares)) return true;
   if (hands(mol).filter((f) => f.centre).length < 2) return false;      // a long chain: nothing to look for, and centresOf is slow
-  const even = evenEnds(mol).centres, list = [...centresOf(mol)].filter((a) => !even.has(a)).slice(0, 30);
-  // of many centres the first eight are turned: some pattern of those has a hand
-  for (let k = 1; k < Math.min(256, 2 ** (list.length - 1)); k++) if (ownMirror(mol, new Set(list.filter((_, n) => k >> n & 1))) === false) return true;
-  return false;
+  const even = evenEnds(mol).centres, all = [...centresOf(mol)].filter((a) => !even.has(a)), list = all.slice(0, 30);
+  const patterns = 2 ** Math.max(0, all.length - 1), most = Math.min(patterns, 1 + Math.ceil(5000 / mol.atoms.length), 256);      // a try takes longer in a large molecule
+  for (let k = 1; k < most; k++) if (ownMirror(mol, new Set(list.filter((_, n) => k >> n & 1))) === false) return true;
+  return most < patterns ? null : false;
 }
 
 /** 'Chiral', 'Meso' or 'Achiral', or null when it cannot be told, and why: { kind, why }. */
@@ -337,8 +340,9 @@ export function stereoKind(mol) {
   if (flattened(mol)) return { kind: null, why: 'a sulfur here is drawn S⁺ beside a double bond or an aromatic ring, and Vesper lays such a sulfur flat, though a real sulfoxide or sulfonium ion has a hand. Drawn as S=O a sulfoxide keeps it' };
   const each = pieces.length > 1 ? pieces.map(alone) : [mol];
   if (each.length > 1 && each.some((m) => isOwnMirror(m) === false)) return { kind: 'Achiral', why: 'as a whole: each chiral molecule here has its mirror image beside it' };
-  if (each.some(isMeso)) return { kind: 'Meso', why: `it has stereocentres${labelled ? '' : ', though the first CIP rule cannot label them'}, yet the mirror image is the same molecule: achiral` };
-  return { kind: 'Achiral', why: 'the mirror image is the same molecule' };
+  const meso = each.map(isMeso);
+  if (meso.includes(true)) return { kind: 'Meso', why: `it has stereocentres${labelled ? '' : ', though the first CIP rule cannot label them'}, yet the mirror image is the same molecule: achiral` };
+  return { kind: 'Achiral', why: `the mirror image is the same molecule${meso.includes(null) ? '. It has so many centres without a label that Vesper has not tried whether it is meso' : ''}` };
 }
 
 /** Whether a sulfur with three different groups and a lone pair, which has a hand in reality, lies flat here (see `conj` in perceive). */

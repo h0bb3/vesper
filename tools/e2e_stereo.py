@@ -188,6 +188,14 @@ def use(p, press, check, shot):
     press('#card [data-act=groups-close]')
     settle()
 
+    # a sulfoxide drawn S⁺–O⁻ and settled lies flat: that is said, though there is nothing to press
+    p.js('''(() => { const M = vesper.state.mol.constructor, m = new M(), S = m.addAtom(16, [0, 0, 0], 1), a = [0, 1, 2, 3, 4, 5].map((k) => m.addAtom(6, [3.2 + 1.4 * Math.cos(Math.PI + k * Math.PI / 3), 1.4 * Math.sin(k * Math.PI / 3), 0]));
+      m.addBond(S, m.addAtom(8, [-0.6, 1.2, 0], -1)); m.addBond(S, m.addAtom(6, [-0.6, -1.4, 0])); m.addBond(S, a[0]); a.forEach((x, k) => m.addBond(x, a[(k + 1) % 6], k % 2 ? 1 : 2)); vesper.open(m, 'Sulfoxide'); })()''')
+    settle()
+    about()
+    check('a flattened sulfoxide cannot be told, and why', p.js('document.querySelector("#stereo dd")?.textContent'), lambda t: (t or '').startswith('Cannot be told') and 'S=O' in t)
+    press('#sheet-close')
+
     example('Water')
     about()
     check('water has no such part', p.js('!!document.querySelector("#stereo")'), False)

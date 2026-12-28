@@ -262,10 +262,27 @@ test('large cages and long chains are answered at once', () => {
   }
   const m = table(atoms, bonds); stereoLabels(m);
   let t = performance.now(); const sites = stereoSites(m), cage = performance.now() - t;
+  ok(sites.every((s) => s.note.includes('too many ways to go') || !s.note.includes('one atom ahead')), 'what is not ranked in full is said');
   const line = [], links = [];
   for (let k = 0; k < 900; k++) { line.push([6, k * 1.27, k % 2 * 0.8, 0], [1, k * 1.27, k % 2 * 0.8, 1], [1, k * 1.27, k % 2 * 0.8, -1]); links.push([3 * k, 3 * k + 1, 1], [3 * k, 3 * k + 2, 1]); if (k) links.push([3 * k - 3, 3 * k, 1]); }
   const long = table(line, links); stereoLabels(long);
   t = performance.now(); const { kind } = stereoKind(long), chain = performance.now() - t;
   note(`a cage of ${atoms.length} atoms with ${sites.length} centres: ${cage.toFixed(0)} ms, a chain of 900 carbons: ${chain.toFixed(0)} ms`);
   equal(kind, 'Achiral'); ok(cage < 600 && chain < 200, `${cage} ${chain}`);
+});
+
+test('a row of rings with ten centres without a label: achiral, and that meso was not settled', () => {
+  const atoms = [], bonds = [], add = (el, p, on) => { atoms.push([el, ...p]); if (on != null) bonds.push([on, atoms.length - 1, 1]); return atoms.length - 1; };
+  let last = add(6, [-2.9, 0, 0]);
+  for (let n = 0; n < 5; n++) {
+    const x = n * 4.4, ring = [0, 1, 2, 3, 4, 5].map((k) => add(6, [x - 1.45 * Math.cos(k * Math.PI / 3), 1.45 * Math.sin(k * Math.PI / 3), k % 2 ? 0.25 : -0.25]));
+    ring.forEach((a, k) => bonds.push([a, ring[(k + 1) % 6], 1]));
+    bonds.push([last, ring[0], 1]); add(1, [x - 1.6, 0, 1], ring[0]); add(1, [x + 1.6, 0, 1], ring[3]);
+    for (const k of [1, 2, 4, 5]) for (const z of [1, -1]) add(1, [x - 1.8 * Math.cos(k * Math.PI / 3), 1.8 * Math.sin(k * Math.PI / 3), z], ring[k]);
+    last = ring[3];
+  }
+  for (let k = 0; k < 400; k++) { last = add(6, [20.5 + k * 1.27, k % 2 * 0.8, 0], last); }
+  const m = table(atoms, bonds), t = performance.now(), got = stereoKind(m), ms = performance.now() - t;
+  note(`five rings and a chain, ${atoms.length} atoms: ${ms.toFixed(0)} ms`);
+  equal(got.kind, 'Achiral'); ok(got.why.includes('not tried whether it is meso'), got.why); ok(ms < 1500, `${ms} ms`);
 });

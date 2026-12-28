@@ -2209,7 +2209,7 @@ const sheets = {
       </dl>
       <div class="row" style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 4px"><button class="btn main" data-act="name">Name it with PubChem</button><button class="btn" data-act="copy">Copy SMILES</button>${hands ? '<button class="btn" data-act="mirror">Make mirror image</button>' : ''}</div>
       <p id="name-status" role="status"></p>
-      ${stereo.sites.length || stereo.kind === 'Chiral' || stereo.kind === 'Meso' ? `<h3>Stereochemistry</h3>
+      ${stereo.sites.length || stereo.kind !== 'Achiral' ? `<h3>Stereochemistry</h3>
       <div id="stereo">${stereoPart(stereo)}</div>` : ''}
       <h3>Acid–base and pH</h3>
       <div id="acid">${acidPart(mol)}</div>
