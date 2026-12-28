@@ -209,6 +209,9 @@ await test('SMILES has the hand of the label, also at a centre pressed nearly fl
     signs.add((smiles.includes('@@') ? 1 : 0) ^ odd); ok(smiles.includes('@'), smiles);
   }
   equal([...signs], [0], 'I[C@](Br)(Cl)F is S');
+  // all four on one side: the label and the SMILES still go by the same four
+  const over = Molecule.fromJSON({ a: [at[0], [53, 1.8, 0, 0.01, 0], [35, -0.9, 1.5, 0.01, 0], [17, -0.7, -1.2, 0.01, 0], [9, 0, 0, 1.4, 0]], b: [1, 2, 3, 4].map((k) => [0, k, 1]) });
+  equal([labels(over), toSmiles(over).includes('@@')], ['R', true]);
 });
 
 await test('SMILES gives a flat centre no hand', () => {

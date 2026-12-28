@@ -83,13 +83,21 @@ function apart(p, q) {
   return null;
 }
 const byRow = (p, q) => -(apart(p.row, q.row)?.d ?? 0);
+/** Places alike by number may still differ in words (N, or 7 as a mean): these come in the same order in every drawing too. */
+const byWords = (p, q) => {
+  for (let k = 0; k < p.row.length; k++) for (let i = 0; i < p.row[k].next.length; i++) { const d = p.row[k].next[i].mixed - q.row[k].next[i].mixed; if (d) return d; }
+  return 0;
+};
 
-/** A list as its sorted groups of equals. */
-function split(list, by) {
+/** A list as its sorted groups of equals. `within`: the order inside a group. */
+function split(list, by, within = () => 0) {
   const out = [];
-  for (const x of list.slice().sort(by)) { const last = out.at(-1); if (last && !by(last[0], x)) last.push(x); else out.push([x]); }
+  for (const x of list.slice().sort((p, q) => by(p, q) || within(p, q))) { const last = out.at(-1); if (last && !by(last[0], x)) last.push(x); else out.push([x]); }
   return out;
 }
+
+/** The volume that four atoms round a centre span (six times the tetrahedron, in Å³), below which it has no hand. About 11 for four carbons. */
+export const FLAT = 0.1;
 
 const WORK = 400000, LEAST = 8000;                  // places looked at for all centres, and as many for all double bonds, though LEAST for each: cages have paths without end
 
@@ -104,9 +112,6 @@ function ranked(centre, list, mean, work) {
   const whys = new Map(), top = list.map((atom) => ({ atom, z: atom.el, up: null }));
   let tied = split(top, higher);
   const bare = (list) => list.map(({ z, mixed }) => ({ z, mixed }));
-  // of places in a row that are alike by number, the one told of must not hang on the order of the bonds
-  const flags = (n) => n.next.map((x) => +x.mixed).join('');
-  const told = (row, at) => bare(row.filter((n) => n.z === row[at].z && !lex(n.set, row[at].set)).reduce((p, q) => (flags(q) < flags(p) ? q : p)).next);
   tied.forEach((g, k) => { if (tied[k + 1]) for (const x of g) whys.set(x, { sphere: 1, from: centre.el, a: bare([x]), b: new Map(tied[k + 1].map((y) => [y, bare([y])])) }); });
   let spheres = [top];
   for (let sphere = 2; tied.some((g) => g.length > 1); sphere++) {
@@ -122,7 +127,7 @@ function ranked(centre, list, mean, work) {
     }
     for (let k = spheres.length - 2; k >= 0; k--) {
       for (const n of spheres[k]) {
-        n.kids = n.kids.flatMap((g) => (g.length > 1 ? split(g, byRow) : [g]));
+        n.kids = n.kids.flatMap((g) => (g.length > 1 ? split(g, byRow, byWords) : [g]));
         n.row = n.kids.flatMap((g) => g.flatMap((x) => x.row));
         work -= 1 + n.row.length;
       }
@@ -134,8 +139,8 @@ function ranked(centre, list, mean, work) {
       const parts = g.length > 1 ? split(g, byRow) : [g];
       parts.forEach((part, k) => {
         if (!parts[k + 1]) return;
-        const { at } = apart(part[0].row, parts[k + 1][0].row), b = new Map(parts[k + 1].map((y) => [y, told(y.row, at)]));
-        for (const x of part) whys.set(x, { sphere, from: x.row[at].z, a: told(x.row, at), b });
+        const { at } = apart(part[0].row, parts[k + 1][0].row), b = new Map(parts[k + 1].map((y) => [y, bare(y.row[at].next)]));
+        for (const x of part) whys.set(x, { sphere, from: x.row[at].z, a: bare(x.row[at].next), b });
       });
       return parts;
     });
@@ -171,8 +176,8 @@ function analyse(mol) {
     }
     if (ends.length === 2) sites.push({ bond, ends });
   }
-  // shared by numbers that are the same in every drawing: the double bonds that can go elsewhere are counted by themselves
-  const stay = mol.bonds.filter((b) => b.order === 2 && !mean.has(b.a)).length, all = sites.filter((s) => s.atom).length;
+  // shared by numbers that are the same in every drawing, so not by what perceive says: the double bonds that can go elsewhere are counted by themselves
+  const stay = mol.bonds.filter((b) => b.order === 2 && !mean.has(b.a)).length, all = mol.atoms.filter((a) => a.bonds.length > 2 && neighbours(a).filter((x) => x.el === 1).length < 2 && a.bonds.every((b) => b.order === 1 || a.el > 10)).length;
   const share = (atom, bond) => Math.max(LEAST, WORK / (atom ? all : mean.has(bond.a) ? mean.size / 2 : stay));
   for (const { atom, bond, ends } of sites) {
     const got = ends.map(([from, list]) => ranked(from, list, mean, share(atom, bond)));
@@ -188,9 +193,9 @@ function analyse(mol) {
 export function stereoLabels(mol) {
   const out = new Map(), { centres, bonds } = analyse(mol);
   for (const { atom, order } of centres) {
-    const [a, b, c] = order.map((x) => V.sub(x.p, atom.p));
-    const turn = V.dot(V.cross(a, b), c);         // above zero: a to b to c runs anticlockwise, seen with the lowest behind
-    if (Math.abs(turn) > 0.05) out.set(atom, turn > 0 ? 'S' : 'R');
+    // above zero: 1 to 2 to 3 runs anticlockwise, seen with the lowest behind. Without a fourth atom the centre stands for the lone pair behind it
+    const turn = order.length === 4 ? corner([order[3], order[0], order[1], order[2]]) : corner([atom, ...order]);
+    if (Math.abs(turn) > (order.length === 4 ? FLAT : 0.05)) out.set(atom, turn > 0 ? 'S' : 'R');
   }
   for (const { bond, high } of bonds) {
     const t = Math.abs(V.dihedral(high[0].p, bond.a.p, bond.b.p, high[1].p));
@@ -209,7 +214,7 @@ const heavy = (a) => neighbours(a).filter((x) => !plainH(x));
 /** The hand of four atoms, or of a trans double bond in a ring (x, a, b, y and the two across from it): on which side of its plane the chain runs. */
 const volume = (f) => (f.length === 6 ? over(f) : corner(f));
 const over = ([x, a, b, y, p, q]) => V.dot(V.cross(V.sub(b.p, a.p), V.sub(V.sub(x.p, a.p), V.sub(y.p, b.p))), V.sub(V.lerp(p.p, q.p, 0.5), V.lerp(a.p, b.p, 0.5)));
-const corner = ([a, b, c, d]) => V.dot(V.cross(V.sub(b.p, a.p), V.sub(c.p, a.p)), V.sub(d.p, a.p));
+export const corner = ([a, b, c, d]) => V.dot(V.cross(V.sub(b.p, a.p), V.sub(c.p, a.p)), V.sub(d.p, a.p));
 
 /** The =O and –O⁻ of a phosphate and the like, which are one kind of atom however they are drawn: { centres, bonds, atoms }. */
 function evenEnds(mol) {
@@ -253,7 +258,7 @@ function hands(mol) {
   }
   // two hydrogens on one atom can always trade places
   const twins = (four) => { const on = four.filter(plainH).map((h) => other(h.bonds[0], h)); return new Set(on).size < on.length; };
-  return out.filter((four) => four.length >= 4 && !twins(four) && Math.abs(volume(four)) > 0.1);
+  return out.filter((four) => four.length >= 4 && !twins(four) && Math.abs(volume(four)) > FLAT);
 }
 
 /** Whether the mirror image is the same molecule, as for butane and meso-tartaric acid: then the atoms can trade places

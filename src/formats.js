@@ -3,7 +3,7 @@
 import { Molecule, other, neighbours } from './molecule.js';
 import { EL, Z } from './periodic.js';
 import { allowedValences } from './chem.js';
-import { stereoLabels, stereoParts } from './stereo.js';
+import { corner, FLAT, stereoParts } from './stereo.js';
 import * as V from './vec.js';
 
 const unixLines = (text) => text.replace(/\r*\n|\r/g, '\n');
@@ -196,8 +196,8 @@ export function toSmiles(mol) {
   // hydrogens are folded into the atom they sit on, unless they are something on their own (H2, H+)
   const folded = (a) => a.el === 1 && a.q === 0 && a.bonds.length === 1 && other(a.bonds[0], a).el !== 1;
   const shown = mol.atoms.filter((a) => !folded(a));
-  const stereo = stereoParts(mol), labels = stereoLabels(mol), doubles = new Set([...stereo.bonds.map((x) => x.bond), ...stereo.open.filter((x) => x.order)]);
-  const chiral = new Set([...labels.keys(), ...stereo.open].filter((a) => a.bonds?.length === 4));      // those too large to rank keep their hand too
+  const stereo = stereoParts(mol), doubles = new Set([...stereo.bonds.map((x) => x.bond), ...stereo.open.filter((x) => x.order)]);
+  const chiral = new Set([...stereo.centres.map((c) => c.atom), ...stereo.open].filter((a) => a.bonds?.length === 4));      // those too large to rank keep their hand too
 
   // a spanning tree: who is written after whom, and which bonds close rings
   const parent = new Map(), kids = new Map(shown.map((a) => [a, []])), rings = new Map(shown.map((a) => [a, []])), roots = [];
@@ -272,15 +272,8 @@ export function toSmiles(mol) {
     order.push(...kids.get(a));
     let mark = '';
     if (chiral.has(a) && order.length === 4) {
-      const label = labels.get(a), rank = label && stereo.centres.find((c) => c.atom === a).order.map((x) => order.indexOf(x));
-      if (label) {
-        // from the highest priority to the lowest S is @, and every two that change places turn it round
-        const odd = rank.reduce((n, x, k) => n + rank.slice(k + 1).filter((y) => y < x).length, 0) % 2 === 1;
-        mark = (label === 'S') === odd ? '@@' : '@';
-      } else {
-        const [p, q, r] = order.slice(1).map((x) => V.sub(x.p, order[0].p)), turn = V.dot(V.cross(p, q), r);
-        if (Math.abs(turn) > 0.1) mark = turn > 0 ? '@@' : '@';
-      }
+      const turn = corner(order);
+      if (Math.abs(turn) > FLAT) mark = turn > 0 ? '@@' : '@';
     }
     const heavy = a.bonds.reduce((s, b) => s + (folded(other(b, a)) ? 0 : b.order), 0);
     const normal = ORGANIC[a.el] && ORGANIC[a.el].find((v) => v >= heavy);
