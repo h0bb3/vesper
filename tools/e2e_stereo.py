@@ -177,16 +177,13 @@ def use(p, press, check, shot):
     settle()
     check('an edit puts it out', [p.js(LIT), card()], [dark, False])
 
-    # P with =O and –O⁻: labelled, but no true centre, and that is said at every size
+    # P with =O and –O⁻: two groups alike, so no label and nothing to step through
     p.js('''(() => { const M = vesper.state.mol.constructor, m = new M(), a = (el, p, q) => m.addAtom(el, p, q), P = a(15, [0, 0, 0]), o = [[0, 1.5, 0.5], [1.3, -0.7, 0.5], [-1.3, -0.7, 0.5], [0, 0, -1.5]].map((x, k) => a(8, x, k === 3 ? -1 : 0));
       o.forEach((x, k) => m.addBond(P, x, k === 2 ? 2 : 1)); const c = [a(6, [0, 2.8, 1]), a(6, [2.5, -1.4, 1]), a(6, [3.7, -0.6, 1.4])]; m.addBond(o[0], c[0]); m.addBond(o[1], c[1]); m.addBond(c[1], c[2]); vesper.open(m, 'Phosphate'); })()''')
     settle()
     about()
-    row()
-    check('a phosphate is said to be no true stereocentre, where it can be read', p.js('[...document.querySelectorAll("#card p")].filter((e) => getComputedStyle(e).display !== "none").map((e) => e.textContent).join(" ")'), lambda t: 'Not a true stereocentre' in t)
-    check('and the card still fits', [p.js(WRONG), p.js(READABLE)], [[], ''])
-    press('#card [data-act=groups-close]')
-    settle()
+    check('a phosphate is no stereocentre', p.js('[!!document.querySelector("#skeletal"), !!document.querySelector("#stereo")]'), [True, False])
+    press('#sheet-close')
 
     # a sulfoxide drawn S⁺–O⁻ and settled lies flat: that is said, though there is nothing to press
     p.js('''(() => { const M = vesper.state.mol.constructor, m = new M(), S = m.addAtom(16, [0, 0, 0], 1), a = [0, 1, 2, 3, 4, 5].map((k) => m.addAtom(6, [3.2 + 1.4 * Math.cos(Math.PI + k * Math.PI / 3), 1.4 * Math.sin(k * Math.PI / 3), 0]));

@@ -167,14 +167,14 @@ export function createAgent(app, tools) {
 
   /** What each R, S, E and Z comes from, and what the molecule is as a whole. */
   function stereoOf(mol) {
-    const { kind, why, sites } = stereoDetails(mol);
+    const { kind, why, sites, open } = stereoDetails(mol);
     const branch = (b) => ({ priority: b.rank, group: b.text, atom: b.atom?.i, atoms: b.atom ? b.atoms.map((a) => a.i) : undefined });
     const centres = sites.filter((s) => s.atom), bonds = sites.filter((s) => s.bond);
     return {
       kind, why,
-      stereocentres: centres.map((s) => ({ atom: s.atom.i, element: EL[s.atom.el].sym, label: s.label, says: siteWords(s), priorities: s.branches.map(branch), first_differences: s.whys.map((w, k) => ({ higher: k + 1, lower: k + 2, why: w })), note: s.note || undefined })),
-      double_bonds: bonds.map((s) => ({ bond: [s.bond.a.i, s.bond.b.i], label: s.label, says: siteWords(s), ends: s.ends.map((e) => ({ atom: e.atom.i, priorities: [branch(e.high), branch(e.low)], first_difference: e.why })), note: s.note || undefined })),
-      note: 'By the first Cahn–Ingold–Prelog rule only (atomic number, sphere by sphere). A centre or double bond it cannot decide has no label and is not listed. The twist of a helicene is not seen when chirality is told.',
+      stereocentres: centres.map((s) => ({ atom: s.atom.i, element: EL[s.atom.el].sym, label: s.label, says: siteWords(s), priorities: s.branches.map(branch), first_differences: s.whys.map((w, k) => ({ higher: k + 1, lower: k + 2, why: w })) })),
+      double_bonds: bonds.map((s) => ({ bond: [s.bond.a.i, s.bond.b.i], label: s.label, says: siteWords(s), ends: s.ends.map((e) => ({ atom: e.atom.i, priorities: [branch(e.high), branch(e.low)], first_difference: e.why })) })),
+      note: `By the first Cahn–Ingold–Prelog rule only (atomic number, sphere by sphere). A centre or double bond it cannot decide has no label and is not listed.${open ? ` ${open}.` : ''} The twist of a helicene is not seen when chirality is told.`,
     };
   }
 

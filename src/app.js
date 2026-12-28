@@ -980,7 +980,7 @@ function stereoCard() {
   const list = stereoSites(state.mol), lit = litStereo(), at = lit ? list.findIndex((x) => x.key === lit.key) : -1;
   return `<div class="head"><h3>Stereo<span class="long">chemistry</span></h3>${list.length ? `<span class="step"><button data-act="stereo-back" aria-label="The one before">‹</button><output>${lit ? `${at + 1} of ${list.length}` : plural(list.length, 'site')}</output><button data-act="stereo-next" aria-label="The next one">›</button></span>` : ''}<button class="icon" data-act="groups-close" aria-label="Close" title="Close">${icon('close')}</button></div>
     ${lit ? `${stereoChart(lit)}
-    <p><b>${siteWords(lit)}</b>${lit.atom ? '<span class="long">, with 4 pointing away</span>' : ''}${lit.note ? `. ${esc(lit.note)}` : ''}</p>
+    <p><b>${siteWords(lit)}</b>${lit.atom ? '<span class="long">, with 4 pointing away</span>' : ''}</p>
     <p>${whyText(lit)}.</p>
     <div class="row"><button class="btn" data-act="stereo-look" title="Turn the molecule as the figure shows it">Turn to view</button><button class="btn" data-act="stereo-svg" title="Save the figure with the priorities as an SVG file">Save SVG</button></div>` : '<p>Step through the stereocentres and double bonds to see their priorities.</p>'}`;
 }
@@ -1017,14 +1017,14 @@ function stepStereo(by) {
 }
 
 /** The part of the panel about the molecule that explains R and S, E and Z. */
-function stereoPart({ kind, why, sites }) {
+function stereoPart({ kind, why, sites, open }) {
   const lit = litStereo()?.key, shown = sites.find((x) => x.key === lit) || sites[0];
   return `<dl class="facts"><dt>As a whole</dt><dd>${kind || 'Cannot be told'}<small>${why[0].toUpperCase()}${why.slice(1)}.</small></dd></dl>
     ${shown ? `${stereoChart(shown)}
     <p class="note"><b>${siteWords(shown)}</b>${shown.atom ? ', with 4 pointing away' : ''}. Tap a row to turn the molecule that way and see its groups in 3D.</p>
-    <div class="bands">${sites.map((x) => `<button data-act="stereo" data-key="${x.key}" aria-pressed="${lit === x.key}"${lit === x.key ? ' class="on"' : ''}><b>${x.label}</b><span>${siteRanks(x)}<small>${x.atom ? `At ${EL[x.atom.el].sym}` : `${EL[x.bond.a.el].sym}=${EL[x.bond.b.el].sym}`}. ${siteWhys(x).map(([which, says]) => `${esc(which)}: ${esc(says)}`).join('. ')}.${x.note ? ` ${esc(x.note)}` : ''}</small></span></button>`).join('')}</div>
+    <div class="bands">${sites.map((x) => `<button data-act="stereo" data-key="${x.key}" aria-pressed="${lit === x.key}"${lit === x.key ? ' class="on"' : ''}><b>${x.label}</b><span>${siteRanks(x)}<small>${x.atom ? `At ${EL[x.atom.el].sym}` : `${EL[x.bond.a.el].sym}=${EL[x.bond.b.el].sym}`}. ${siteWhys(x).map(([which, says]) => `${esc(which)}: ${esc(says)}`).join('. ')}.</small></span></button>`).join('')}</div>
     <div class="row"><button class="btn" data-act="stereo-svg">${icon('down')}Save diagram SVG</button></div>` : ''}
-    <p class="note">Priorities by the first Cahn–Ingold–Prelog rule: the higher atomic number goes first, and a tie is settled sphere by sphere outwards. An atom at a double or triple bond counts once for each. Where that rule does not decide, no label is given.</p>`;
+    <p class="note">Priorities by the first Cahn–Ingold–Prelog rule: the higher atomic number goes first, and a tie is settled sphere by sphere outwards. An atom at a double or triple bond counts once for each. Where that rule does not decide, no label is given.${open ? ` ${open}.` : ''}</p>`;
 }
 
 // ---- acids and bases
@@ -2209,7 +2209,7 @@ const sheets = {
       </dl>
       <div class="row" style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 4px"><button class="btn main" data-act="name">Name it with PubChem</button><button class="btn" data-act="copy">Copy SMILES</button>${hands ? '<button class="btn" data-act="mirror">Make mirror image</button>' : ''}</div>
       <p id="name-status" role="status"></p>
-      ${stereo.sites.length || stereo.kind !== 'Achiral' ? `<h3>Stereochemistry</h3>
+      ${stereo.sites.length || stereo.open || stereo.kind !== 'Achiral' ? `<h3>Stereochemistry</h3>
       <div id="stereo">${stereoPart(stereo)}</div>` : ''}
       <h3>Acid–base and pH</h3>
       <div id="acid">${acidPart(mol)}</div>

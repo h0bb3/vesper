@@ -9,92 +9,120 @@ import { groupLabel, runs, wide, FONT } from './newman.js';
 import { centresOf, classes, esc, n1, widthOf } from './skeletal.js';
 import * as V from './vec.js';
 
-const DEPTH = 8;
-
-/** A place in the tree of paths leading away from a stereocentre. A duplicate has a number but no atom. */
-const node = (atom, z, from, path) => ({ atom, z, from, path });
-
-function children(n) {
-  if (!n.atom) return [];
-  const out = [];
-  for (const b of n.atom.bonds) {
-    const x = other(b, n.atom);
-    if (x === n.from) {                                        // the way we came: a multiple bond leaves duplicates of it
-      for (let k = 1; k < b.order; k++) out.push(node(null, x.el, n.atom, null));
-      continue;
-    }
-    if (n.path.has(x)) out.push(node(null, x.el, n.atom, null));              // a ring closes: a duplicate ends the path
-    else out.push(node(x, x.el, n.atom, new Set(n.path).add(x)));
-    for (let k = 1; k < b.order; k++) out.push(node(null, x.el, n.atom, null));
-  }
-  // highest first; equal atoms by what they carry in turn
-  const key = (c) => (c.atom ? neighbours(c.atom).filter((y) => y !== c.from).map((y) => y.el).sort((p, q) => q - p) : []);
-  return out.map((c) => ({ c, k: key(c) })).sort((p, q) => q.c.z - p.c.z || lex(q.k, p.k)).map((t) => t.c);
+/** The number of a duplicate atom in an aromatic ring whose double bonds can be drawn in two ways: Map atom → the mean of the atoms its
+ *  double bond can go to, so that both drawings rank alike. Pyrrole and the like have one drawing only: there the ends of the row of
+ *  double bonds have one such neighbour, and fall away one after another. */
+function means(mol) {
+  const { bond: info } = perceive(mol), to = new Map();
+  for (const b of mol.bonds) if (b.order === 2 && info.get(b).aromatic) { to.set(b.a, b.b); to.set(b.b, b.a); }
+  const beside = (a) => a.bonds.filter((b) => info.get(b).aromatic).map((b) => other(b, a)).filter((x) => to.has(x));
+  const queue = [...to.keys()];
+  for (const a of queue) if (to.has(a) && (beside(a).length < 2 || !to.has(to.get(a)))) { const near = [to.get(a), ...beside(a)]; to.delete(a); queue.push(...near); }
+  return new Map([...to.keys()].map((a) => { const list = beside(a); return [a, list.reduce((n, x) => n + x.el, 0) / list.length]; }));
 }
 
-const WORK = 12000, TOO_LONG = new Error('too much to rank in full');      // places looked at for all sites of a molecule, though LEAST for each: cages have paths without end
-const LEAST = 2000;
-let work = 0;
-
-/** The same, but equal atoms by all that follows, as far as DEPTH: the full rule. `children` looks one atom ahead only, and leaves
- *  what ties there in the order the bonds were made. */
-function sorted(n) {
-  if (--work < 0) throw TOO_LONG;
-  if (!n.atom || n.path.size > DEPTH + 1) return [];
-  return (n.kids ||= children(n).sort((p, q) => q.z - p.z || walk(q, p, sorted)?.d || 0));
-}
-
-function lex(a, b) {
+const lex = (a, b) => {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     const d = (a[i] || 0) - (b[i] || 0);
     if (d) return d;
   }
   return 0;
-}
+};
+const higher = (p, q) => q.z - p.z;
 
-/** Where branches a and b at `centre` first differ, or null for a tie: { d, sphere, from, a, b }. d: above zero when a outranks b.
- *  From the second sphere on, `from` is the element that the atomic numbers a and b hang on. */
-function difference(centre, a, b, kids = children) {
-  if (a.el !== b.el) return { d: a.el - b.el, sphere: 1, from: centre.el, a: [a.el], b: [b.el] };
-  return walk(node(a, a.el, centre, new Set([centre, a])), node(b, b.el, centre, new Set([centre, b])), kids);
-}
-
-/** Two branches side by side, sphere by sphere, to the first difference. `kids` gives what follows a place, highest first. */
-function walk(a, b, kids) {
-  let A = [[a]], B = [[b]];
-  for (let depth = 0; depth < DEPTH; depth++) {
-    const nextA = A.flat().map(kids), nextB = B.flat().map(kids);
-    if (!nextA.flat().length && !nextB.flat().length) return null;
-    for (let g = 0; g < Math.max(nextA.length, nextB.length); g++) {
-      const p = (nextA[g] || []).map((n) => n.z), q = (nextB[g] || []).map((n) => n.z), d = lex(p, q);
-      if (d) return { d, sphere: depth + 2, from: (A.flat()[g] || B.flat()[g]).z, a: p, b: q };
+/** What follows a place in the tree of paths that lead away from `centre`, highest first. A place: { atom, z, up: the place before it }.
+ *  A duplicate has a number but no atom, and nothing follows it. */
+function following(n, centre, mean) {
+  const out = [], a = n.atom, before = n.up ? n.up.atom : centre;
+  if (!a) return out;
+  const add = (atom, z) => out.push({ atom, z, up: n });
+  for (const b of a.bonds) {
+    const x = other(b, a);
+    if (x !== before) {
+      let on = x === centre;                                   // a ring closes: a duplicate ends the path
+      for (let m = n; m && !on; m = m.up) on = m.atom === x;
+      add(on ? null : x, x.el);
     }
-    A = nextA; B = nextB;
+    // a multiple bond leaves duplicates at both ends, but none for the centre's own: S=O and P=O there count as single
+    if (before !== centre || x !== centre) for (let k = 1; k < b.order; k++) add(null, mean.get(a) ?? x.el);
   }
+  return out.sort(higher);
+}
+
+/** Two rows of places, by the numbers that follow each: { d, at }, d above zero when p outranks q, or null for a tie. */
+function apart(p, q) {
+  for (let at = 0; at < p.length; at++) { const d = lex(p[at].set, q[at].set); if (d) return { d, at }; }
   return null;
 }
+const byRow = (p, q) => -(apart(p.row, q.row)?.d ?? 0);
 
-/** Above zero when branch a outranks branch b at `centre`, below when b outranks a, zero for a tie. */
-const compare = (centre, a, b, kids) => difference(centre, a, b, kids)?.d ?? 0;
-
-/** The neighbours of an atom from highest to lowest priority, or null when two of them tie. */
-function ranked(centre, list, kids) {
-  const order = list.slice().sort((p, q) => compare(centre, q, p, kids));
-  for (let i = 0; i + 1 < order.length; i++) if (compare(centre, order[i], order[i + 1], kids) === 0) return null;
-  return order;
+/** A list as its sorted groups of equals. */
+function split(list, by) {
+  const out = [];
+  for (const x of list.slice().sort(by)) { const last = out.at(-1); if (last && !by(last[0], x)) last.push(x); else out.push([x]); }
+  return out;
 }
 
-/** What can carry a label, from the bonds alone: cached until they change. */
+const WORK = 400000, LEAST = 8000;                  // places looked at for all centres of a molecule, though LEAST for each: cages have paths without end
+
+/** The groups at `centre` from highest to lowest priority, with where each first differs from the next: { order, whys: [{ sphere, from, a, b }] }.
+ *  Null when two of them tie to the ends of all paths, undefined when that is more than `work` places.
+ *
+ *  The tree is grown one sphere at a time from the groups that still tie. In a new sphere the numbers are compared set by set, each set being
+ *  what follows one place, and the sets in the order of those places. Places that tied so far are put in order by what the new sphere has
+ *  beyond them, from the outside in. So nothing hangs on the order of the bonds, and nor does the work. */
+function ranked(centre, list, mean, work) {
+  const whys = new Map(), top = list.map((atom) => ({ atom, z: atom.el, up: null }));
+  let tied = split(top, higher);
+  tied.forEach((g, k) => { if (tied[k + 1]) for (const x of g) whys.set(x, { sphere: 1, from: centre.el, a: [x.z], b: [tied[k + 1][0].z] }); });
+  let spheres = [top];
+  for (let sphere = 2; tied.some((g) => g.length > 1); sphere++) {
+    const open = new Set(tied.filter((g) => g.length > 1).flat());
+    spheres[0] = spheres[0].filter((n) => open.has(n));
+    for (let k = 1; k < spheres.length; k++) { const before = new Set(spheres[k - 1]); spheres[k] = spheres[k].filter((n) => before.has(n.up)); }
+    const next = [];
+    for (const n of spheres.at(-1)) {
+      const kids = following(n, centre, mean);
+      n.set = kids.map((x) => x.z); n.kids = split(kids, higher); n.row = [n];
+      next.push(...kids);
+      if ((work -= 1 + kids.length) < 0) return undefined;
+    }
+    if (!next.length) return null;
+    for (let k = spheres.length - 2; k >= 0; k--) {
+      for (const n of spheres[k]) {
+        n.kids = n.kids.flatMap((g) => (g.length > 1 ? split(g, byRow) : [g]));
+        n.row = n.kids.flatMap((g) => g.flatMap((x) => x.row));
+        work -= 1 + n.row.length;
+      }
+      // where all paths have ended there is no more to compare
+      spheres[k] = spheres[k].filter((n) => n.row.length);
+    }
+    if (work < 0) return undefined;
+    tied = tied.flatMap((g) => {
+      const parts = g.length > 1 ? split(g, byRow) : [g];
+      parts.forEach((part, k) => {
+        if (!parts[k + 1]) return;
+        const { at } = apart(part[0].row, parts[k + 1][0].row), p = part[0].row[at], q = parts[k + 1][0].row[at];
+        for (const x of part) whys.set(x, { sphere, from: p.z, a: p.set, b: q.set });
+      });
+      return parts;
+    });
+    spheres.push(next);
+  }
+  const order = tied.flat();
+  return { order: order.map((n) => n.atom), whys: order.slice(0, -1).map((n) => whys.get(n)) };
+}
+
+/** What can carry a label, from the bonds alone: cached until they change. `open`: the centres and double bonds whose groups have too many
+ *  paths to be ranked. They have no label. */
 function analyse(mol) {
   if (mol._stereo && mol._stereo.version === mol.version) return mol._stereo;
-  const d = perceive(mol), centres = [], bonds = [];
+  const d = perceive(mol), mean = means(mol), centres = [], bonds = [], open = [], sites = [];
   for (const a of mol.atoms) {
     const info = d.atom[a.i], nb = neighbours(a);
     const four = info.sigma === 4 && info.sn === 4;
     const three = info.sigma === 3 && info.sn === 4 && info.lpShape === 1 && (a.el === 16 || a.el === 15);   // sulfoxides, phosphines
-    if (!(four || three) || nb.filter((x) => x.el === 1).length > 1) continue;
-    const order = ranked(a, nb);
-    if (order) centres.push({ atom: a, order });
+    if ((four || three) && nb.filter((x) => x.el === 1).length < 2) sites.push({ atom: a, ends: [[a, nb]] });
   }
   for (const bond of mol.bonds) {
     if (bond.order !== 2) continue;
@@ -105,13 +133,19 @@ function analyse(mol) {
       const info = d.atom[x.i], subs = neighbours(x).filter((n) => n !== y);
       if (![6, 7, 14, 15].includes(x.el) || info.sn !== 3 || x.bonds.filter((b) => b.order > 1).length !== 1 || !subs.length) break;
       if (subs.length === 1 && info.lpShape === 0) break;
-      const order = subs.length === 1 ? subs : ranked(x, subs);
-      if (!order) break;
-      ends.push(order);
+      ends.push([x, subs]);
     }
-    if (ends.length === 2) bonds.push({ bond, high: ends.map((o) => o[0]), low: ends.map((o) => o[1] || null) });
+    if (ends.length === 2) sites.push({ bond, ends });
   }
-  return (mol._stereo = { version: mol.version, centres, bonds });
+  const share = Math.max(LEAST, WORK / sites.length);
+  for (const { atom, bond, ends } of sites) {
+    const got = ends.map(([from, list]) => ranked(from, list, mean, share));
+    if (got.includes(null)) continue;
+    if (got.includes(undefined)) open.push(atom || bond);
+    else if (atom) centres.push({ atom, ...got[0] });
+    else bonds.push({ bond, high: got.map((r) => r.order[0]), low: got.map((r) => r.order[1] || null), whys: got.map((r) => r.whys[0]) });
+  }
+  return (mol._stereo = { version: mol.version, centres, bonds, open });
 }
 
 /** Map: atom to 'R' or 'S', bond to 'E' or 'Z', read from the shape the molecule has now. */
@@ -255,22 +289,20 @@ function ownMirror(mol, turned) {
 // ---- why: the priorities, and what the molecule is as a whole
 
 const LONE = 'lone pair';
-const set = (list) => (list.length ? `(${list.map((z) => EL[z].sym).join(', ')})` : '(nothing)');
+const symbol = (z) => EL[z]?.sym ?? String(Math.round(z * 100) / 100);
+const set = (list) => (list.length ? `(${list.map(symbol).join(', ')})` : '(nothing)');
 
-/** The first point of difference between two branches, in words. */
-function reason(centre, a, b, kids) {
-  if (!b) return 'a lone pair always comes last';
-  const left = work;
-  work = Infinity;                                     // the order is known by now, and took no more than this will
-  const { sphere, from, a: p, b: q } = difference(centre, a, b, kids), el = EL[from].sym;
-  work = left;
-  if (sphere === 1) return `${EL[a.el].sym} before ${EL[b.el].sym}, atomic number ${a.el} > ${b.el}`;
-  return `${sphere === 2 ? '' : `alike as far as sphere ${sphere - 1}, then `}${el}${set(p)} before ${el}${set(q)} in sphere ${sphere}`;
+/** The first point of difference between two groups, in words. None: the second is a lone pair. */
+function reason(why) {
+  if (!why) return 'a lone pair always comes last';
+  const { sphere, from, a, b } = why, el = EL[from].sym, half = [...a, ...b].find((z) => !Number.isInteger(z));
+  if (sphere === 1) return `${EL[a[0]].sym} before ${EL[b[0]].sym}, atomic number ${a[0]} > ${b[0]}`;
+  return `${sphere === 2 ? '' : `alike as far as sphere ${sphere - 1}, then `}${el}${set(a)} before ${el}${set(b)} in sphere ${sphere}${half ? `, where ${symbol(half)} is the mean of the atoms that a double bond in an aromatic ring can go to` : ''}`;
 }
 
-/** What hangs on `apart`, shared out among the atoms of `starts`: each atom goes with the one it is nearest to, in a ring too. */
-function shareOut(starts, apart) {
-  const mine = new Map(starts.map((s) => [s, [s]])), seen = new Set([...apart, ...starts]), queue = starts.map((s) => [s, s]);
+/** What hangs on `cut`, shared out among the atoms of `starts`: each atom goes with the one it is nearest to, in a ring too. */
+function shareOut(starts, cut) {
+  const mine = new Map(starts.map((s) => [s, [s]])), seen = new Set([...cut, ...starts]), queue = starts.map((s) => [s, s]);
   for (const [a, start] of queue) for (const x of neighbours(a)) if (!seen.has(x)) { seen.add(x); mine.get(start).push(x); queue.push([x, start]); }
   return mine;
 }
@@ -279,40 +311,21 @@ function shareOut(starts, apart) {
 function reasons(mol) {
   const found = analyse(mol);
   if (found.sites) return found.sites;
-  const even = evenEnds(mol).centres;
   const branch = (rank, atom, from, mine) => ({ rank, atom, atoms: atom ? mine.get(atom) : [], text: atom ? groupLabel(mol, atom, from) : LONE });
-  const share = Math.max(LEAST, WORK / (found.centres.length + found.bonds.length));
-  /** The order by the full rule; null for one that is not settled within DEPTH, undefined when it would take too long. */
-  const inFull = (from, list) => { work = share; try { return ranked(from, list, sorted); } catch (e) { if (e !== TOO_LONG) throw e; } };
-  const AHEAD = 'Vesper settles ties between branches one atom ahead, which is not enough here.';
-  const open = `${AHEAD} The full rule does not settle them either within the ${DEPTH + 1} spheres that Vesper looks at.`;
-  const unsure = 'The branches here have too many ways to go for Vesper to rank them in full: it has settled ties one atom ahead, and the letter may be another.';
-  const odd = (from, to) => { const at = to.map((x) => from.indexOf(x)); return at.reduce((n, x, k) => n + at.slice(k + 1).filter((y) => y < x).length, 0) % 2 === 1; };
-  const centres = found.centres.map(({ atom, order: label }) => {
-    // the label goes by the order of `analyse`. The full rule may put two pairs otherwise and give the same letter: then its order is told
-    const full = inFull(atom, label), agrees = full && !odd(label, full), order = agrees ? full : label;
-    const mine = shareOut(order, [atom]), all = order.length < 4 ? [...order, null] : order, shares = even.has(atom);
-    const notes = [shares && `Not a true stereocentre: two of its groups are alike and share the charge, however it is drawn.`, full === null && open, full === undefined && unsure,
-      full && !agrees && `${AHEAD} Ranked in full, the groups numbered here follow in the order ${full.map((x) => label.indexOf(x) + 1).join(', ')}, which gives the other letter.`];
-    return { key: `a${atom.i}`, atom, shares, branches: all.map((x, k) => branch(k + 1, x, atom, mine)), whys: order.map((x, k) => (k + 1 < all.length ? reason(atom, x, all[k + 1], agrees ? sorted : children) : '')).filter(Boolean), note: notes.filter(Boolean).join(' ') };
+  const centres = found.centres.map(({ atom, order, whys }) => {
+    const mine = shareOut(order, [atom]), all = order.length < 4 ? [...order, null] : order;
+    return { key: `a${atom.i}`, atom, branches: all.map((x, k) => branch(k + 1, x, atom, mine)), whys: all.slice(1).map((_, k) => reason(whys[k])) };
   });
-  const bonds = found.bonds.map(({ bond, high, low }) => {
-    const mine = shareOut([...high, ...low].filter(Boolean), [bond.a, bond.b]), sides = [bond.a, bond.b];
-    const full = sides.map((x, k) => (low[k] ? inFull(x, [high[k], low[k]]) : [high[k], null])), turned = sides.filter((x, k) => full[k] && full[k][0] !== high[k]);
-    const agrees = full.every(Boolean) && turned.length !== 1;      // turned at both ends, the letter is the same: then the full order is told
-    const ends = sides.map((x, k) => {
-      const [one, two] = agrees ? full[k] : [high[k], low[k]];
-      return { atom: x, high: branch(1, one, x, mine), low: branch(2, two, x, mine), why: reason(x, one, two, agrees ? sorted : children) };
-    });
-    const note = full.includes(null) ? open : full.includes(undefined) ? unsure : full.every(Boolean) && !agrees ? `${AHEAD} Ranked in full, 1 and 2 on ${sides.indexOf(turned[0]) ? 'the second' : 'the first'} atom of the double bond (${EL[turned[0].el].sym}) change places, which gives the other letter.` : '';
-    return { key: `b${bond.a.i}-${bond.b.i}`, bond, ends, note };
+  const bonds = found.bonds.map(({ bond, high, low, whys }) => {
+    const mine = shareOut([...high, ...low].filter(Boolean), [bond.a, bond.b]);
+    return { key: `b${bond.a.i}-${bond.b.i}`, bond, ends: [bond.a, bond.b].map((x, k) => ({ atom: x, high: branch(1, high[k], x, mine), low: branch(2, low[k], x, mine), why: reason(whys[k]) })) };
   });
   return (found.sites = [...centres, ...bonds]);
 }
 
 /** Every labelled centre and double bond with what decides it, in the shape the molecule has now:
- *    centre   { key, label: 'R' | 'S', atom, branches: [{ rank: 1 to 4, atom, atoms, text }…], whys: [why 1 goes before 2, 2 before 3, 3 before 4], note }
- *    bond     { key, label: 'E' | 'Z', bond, ends: [{ atom, high, low, why }, …], note }
+ *    centre   { key, label: 'R' | 'S', atom, branches: [{ rank: 1 to 4, atom, atoms, text }…], whys: [why 1 goes before 2, 2 before 3, 3 before 4] }
+ *    bond     { key, label: 'E' | 'Z', bond, ends: [{ atom, high, low, why }, …] }
  *  A branch that is a lone pair has no atom. */
 export function stereoSites(mol) {
   const marks = stereoLabels(mol);
@@ -324,7 +337,7 @@ export function stereoSites(mol) {
  *  too many patterns to try them all, and none of those tried has a hand. `size`: all atoms on the table, since a try takes longer
  *  in a large molecule and every molecule there may need its own. */
 function isMeso(mol, size) {
-  if (stereoSites(mol).some((s) => s.atom && !s.shares)) return true;
+  if (stereoSites(mol).some((s) => s.atom)) return true;
   if (hands(mol).filter((f) => f.centre).length < 2) return false;      // a long chain: nothing to look for, and centresOf is slow
   const even = evenEnds(mol).centres, list = [...centresOf(mol)].filter((a) => !even.has(a)), n = list.length;
   const handed = (turned) => ownMirror(mol, new Set(turned)) === false;
@@ -341,7 +354,7 @@ function isMeso(mol, size) {
 export function stereoKind(mol) {
   const same = isOwnMirror(mol);
   if (same === null) return { kind: null, why: 'too many ways to lay it on its mirror image to try them all' };
-  const labelled = stereoSites(mol).some((s) => s.atom && !s.shares), pieces = mol.pieces();
+  const labelled = stereoSites(mol).some((s) => s.atom), pieces = mol.pieces();
   if (!same) return { kind: 'Chiral', why: `the mirror image is another molecule, its enantiomer${labelled ? '' : ', though no atom here can be labelled R or S'}` };
   if (flattened(mol)) return { kind: null, why: 'a sulfur here is drawn S⁺ beside a double bond or an aromatic ring, and Vesper lays such a sulfur flat, though a real sulfoxide or sulfonium ion has a hand. Drawn as S=O a sulfoxide keeps it' };
   const each = pieces.length > 1 ? pieces.map(alone) : [mol];
@@ -366,9 +379,10 @@ function alone(atoms) {
   return m;
 }
 
-/** All of it: { kind, why, sites }. */
+/** All of it: { kind, why, sites, open: words about what could not be ranked, or '' }. */
 export function stereoDetails(mol) {
-  return { ...stereoKind(mol), sites: stereoSites(mol) };
+  const n = analyse(mol).open.length;
+  return { ...stereoKind(mol), sites: stereoSites(mol), open: n ? `${n === 1 ? 'One centre or double bond has' : `${n} centres or double bonds have`} no label because the groups there have too many paths to follow` : '' };
 }
 
 /** The label in words. */
@@ -457,7 +471,6 @@ export function stereoSvg(site, { title = '', page = false } = {}) {
   add(siteWords(site) + (site.atom ? ', seen with 4 pointing away' : ''), 14, INK.line, 24);
   add(site.atom ? site.branches.map((b) => `${b.rank} = ${b.text}`).join(',  ') : site.ends.map((e) => `On ${EL[e.atom.el].sym}: 1 = ${e.high.text}, 2 = ${e.low.text}`).join(';  '), 13, INK.line, 22);
   for (const [which, why] of siteWhys(site)) add(`${which}: ${why}`, 13, INK.line);
-  if (site.note) add(site.note, 13, INK.line);
   add('Drawn by Vesper. Priorities by the first Cahn–Ingold–Prelog rule: atomic number, sphere by sphere outwards; an atom at a double or triple bond counts once for each.', 12, INK.soft, 24);
   let y = 0;
   const middle = () => { const at = y + 14 + scale * TALL / 2; y += 20 + scale * TALL; return at; };

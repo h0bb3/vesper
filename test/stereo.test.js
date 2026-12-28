@@ -5,6 +5,7 @@ import { fromCentre } from '../src/builder.js';
 import { EXAMPLES } from '../src/library.js';
 import { siteGroups, siteView, siteWhys, siteWords, stereoDetails, stereoKind, stereoLabels, stereoSites, stereoSvg, isOwnMirror } from '../src/stereo.js';
 import * as V from '../src/vec.js';
+import { CIP } from './cip-data.js';
 
 const examples = EXAMPLES.flatMap((s) => s.items);
 const read = (e) => (e.data ? Molecule.fromJSON(e.data) : fromCentre(...e.build));
@@ -92,8 +93,10 @@ test('a lone pair comes last, at a sulfoxide and at an imine', () => {
 test('=O and –O⁻ of a phosphate do not make a molecule chiral', () => {
   const m = centre(15, [[[8], [6]], [[8], [6], [6]], [[8, 0, 2]], [[8, -1]]]);
   equal([isOwnMirror(m), stereoDetails(m).kind], [true, 'Achiral']);
-  for (const s of stereoSites(m)) ok(s.note.includes('Not a true stereocentre'), s.note);
-  equal(stereoSites(m).length, stereoLabels(m).size, 'every label in 3D is explained');
+  equal([stereoLabels(m).size, stereoSites(m)], [0, []], 'two alike: no label');
+  // P=O counts as a single bond at P itself, so O–C goes before =O
+  const [s] = stereoSites(centre(15, [[[8], [6]], [[8, 0, 2]], [[6]], [[1]]]));
+  equal(s.whys[0], 'O(C) before O(nothing) in sphere 2');
 });
 
 test('every example: each label is explained, and the view shows the way it says', () => {
@@ -105,7 +108,6 @@ test('every example: each label is explained, and the view shows the way it says
       const { right, up, back } = siteView(s), flat = (p, from) => { const d = V.sub(p, from); return [V.dot(d, right), V.dot(d, up), V.dot(d, back)]; };
       near(V.dot(V.cross(right, up), back), 1, 1e-6, `${e.name}: a turn, not a reflection`);
       equal(s.label, marks.get(s.atom || s.bond), e.name);
-      ok(!s.note.includes('one atom ahead'), `${e.name}: the full rule gives another letter`);
       if (s.atom) {
         centres++;
         equal(s.branches.length, 4, e.name);
@@ -165,22 +167,51 @@ test('the file says what the figure shows, within its width', () => {
 /** Any molecule from [[element, x, y, z, charge]…] and [[a, b, order]…]. */
 const table = (atoms, bonds) => Molecule.fromJSON({ a: atoms.map(([el, x, y, z, q = 0]) => [el, x, y, z, q]), b: bonds });
 
-test('a tie that one atom ahead does not settle: the order of the bonds changes no reason, or it is said', () => {
-  // C with OH, H, CH(CH₂CH₂F)(CH₂CH₃) and CH(CH₂CH₂Cl)(CH₂CH₃)
+/** A drawing of the same atoms in the same places, but numbered, bonded and written in an order that `seed` decides: { mol, to: old number → new }. */
+function redrawn(atoms, bonds, seed) {
+  let x = seed * 7919 + 1;
+  const mix = (n) => { const list = [...Array(n).keys()]; for (let k = n - 1; k > 0; k--) { x = (x * 48271) % 2147483647; const j = x % (k + 1); [list[k], list[j]] = [list[j], list[k]]; } return list; };
+  const from = seed ? mix(atoms.length) : [...atoms.keys()], to = []; from.forEach((old, now) => { to[old] = now; });
+  return { mol: table(from.map((k) => atoms[k]), (seed ? mix(bonds.length) : [...bonds.keys()]).map((k) => { const [p, q, o] = bonds[k]; return k * seed % 2 ? [to[q], to[p], o] : [to[p], to[q], o]; })), to };
+}
+
+test('R and S are those of RDKit, however the molecule is drawn', () => {
+  let labels = 0, drawings = 0;
+  for (const { name, labels: want, atoms, bonds, orders } of CIP) for (const order of orders) {
+    let first;
+    for (let seed = 0; seed < 8; seed++) {
+      const { mol, to } = redrawn(atoms, bonds.map(([p, q], k) => [p, q, +order[k]]), seed), sites = stereoSites(mol).filter((s) => s.atom);
+      // RDKit goes on to the later rules, so a centre without a label here is one that ties by the first
+      for (const s of sites) { equal(s.label, want[to.indexOf(s.atom.i)], `${name}, atom ${to.indexOf(s.atom.i)}, drawing ${seed}`); labels++; }
+      equal(sites.length, Object.keys(want).length, `${name}: every centre has a label`);
+      const says = sites.map((s) => [to.indexOf(s.atom.i), s.branches.map((b) => b.atom && to.indexOf(b.atom.i)), s.whys]).sort((p, q) => p[0] - q[0]);
+      equal(says, first ||= says, `${name}: the same reasons`);
+      drawings++;
+    }
+  }
+  note(`${CIP.length} molecules in ${drawings} drawings: ${labels} labels as RDKit has them`);
+});
+
+test('a tie inside a group is settled by all that follows', () => {
+  // C with OH, H, CH(CH₂CH₂F)(CH₂CH₃) and CH(CH₂CH₂Cl)(CH₂CH₃), the hydrogens left out
   const atoms = [[6, 0, 0, 0], [8, ...CORNERS[0]], [6, ...CORNERS[1]], [6, ...CORNERS[2]], [1, ...CORNERS[3]]], bonds = [[0, 1, 1], [0, 2, 1], [0, 3, 1], [0, 4, 1]];
   const chain = (from, els) => { let last = from; for (const el of els) { atoms.push([el, atoms.length, 5, 0]); bonds.push([last, atoms.length - 1, 1]); last = atoms.length - 1; } };
   chain(2, [6, 6, 9]); chain(2, [6, 6]); chain(3, [6, 6, 17]); chain(3, [6, 6]);
-  const at = (a, b) => bonds.findIndex((x) => x[0] === a && x[1] === b), seen = [];
-  for (const swap of [false, true]) {
-    const list = bonds.slice(), i = at(3, 10), j = at(3, 13);
-    if (swap) [list[i], list[j]] = [list[j], list[i]];
-    // the hydrogens are left out: only the order of the branches is asked for
-    const m = table(atoms, list), [s] = stereoSites(m), high = s.branches[1].atom.i;
-    seen.push(high);
-    if (high === 3) ok(!s.note && s.whys[1].includes('C(Cl) before C(F)'), `${s.whys[1]} ${s.note}`);
-    else ok(s.note.includes('in the order 1, 3, 2, 4, which gives the other letter'), s.note);
+  for (let seed = 0; seed < 12; seed++) {
+    const { mol, to } = redrawn(atoms, bonds, seed), [s] = stereoSites(mol);
+    equal([s.branches.map((b) => to.indexOf(b.atom.i)), s.whys[1]], [[1, 3, 2, 4], 'alike as far as sphere 3, then C(Cl) before C(F) in sphere 4']);
   }
-  ok(seen.includes(3), `the chlorine side is second: ${seen}`);
+});
+
+test('an aromatic ring with nitrogen ranks the same in both drawings, a pyrrole and an imidazole as they are drawn', () => {
+  const ring = (els, orders) => {
+    const n = els.length, atoms = [[6, 0, 0, 0], [8, ...CORNERS[0]], [6, ...CORNERS[1]], [1, ...CORNERS[2]], ...els.map((el, k) => [el, k, 3, -3])];
+    return table(atoms, [[0, 1, 1], [0, 2, 1], [0, 3, 1], [0, 4, 1], ...els.map((_, k) => [4 + k, 4 + (k + 1) % n, orders[k]])]);
+  };
+  const why = (...of) => stereoSites(ring(...of))[0].whys[1];
+  const pyridine = [[1, 2, 1, 2, 1, 2], [2, 1, 2, 1, 2, 1]].map((o) => why([6, 7, 6, 6, 6, 6], o));
+  equal(pyridine, Array(2).fill('C(N, 6.5, C) before C(nothing) in sphere 2, where 6.5 is the mean of the atoms that a double bond in an aromatic ring can go to'));
+  equal(why([6, 7, 6, 7, 6], [1, 1, 2, 1, 2]), 'C(N, C, C) before C(nothing) in sphere 2');
 });
 
 test('a sulfoxide is chiral however its oxygen is drawn', () => {
@@ -216,20 +247,19 @@ test('L- and D-alanine with water: no claim about the water', () => {
   equal(stereoKind(m), { kind: 'Achiral', why: 'as a whole: each chiral molecule here has its mirror image beside it' });
 });
 
-test('a double bond with both ends turned by the full rule keeps its letter, and no warning', () => {
+test('a double bond whose groups differ far out only, drawn in two orders', () => {
   const atoms = [[6, -0.67, 0, 0], [6, 0.67, 0, 0]], bonds = [[0, 1, 2]];
   const arm = (from, x, y, halogen) => {
     const add = (on, el, k) => { atoms.push([el, x + Math.sign(x) * k, y, k]); bonds.push([on, atoms.length - 1, 1]); return atoms.length - 1; };
-    const c = add(from, 6, 0), ethyl = add(c, 6, 1); add(ethyl, 6, 2);      // the ethyl first: the order that one atom ahead leaves
+    const c = add(from, 6, 0), ethyl = add(c, 6, 1); add(ethyl, 6, 2);      // the ethyl first, though the longer arm outranks it
     const far = add(c, 6, 3); add(add(far, 6, 4), halogen, 5);
   };
   arm(0, -1.4, 1.2, 9); arm(0, -1.4, -1.2, 17); arm(1, 1.4, 1.2, 9); arm(1, 1.4, -1.2, 17);
-  // with the ethyl first in both arms F and Cl are compared; first in the chlorine's arm only, F with H
   for (const flip of [false, true]) {
     const list = bonds.slice();
     if (flip) for (const n of [0, 2]) { const at = 1 + 6 * n; [list[at + 1], list[at + 3]] = [list[at + 3], list[at + 1]]; }
     const [s] = stereoSites(table(atoms, list));
-    equal([s.label, s.note], ['Z', ''], `flip ${flip}`);
+    equal(s.label, 'Z', `flip ${flip}`);
     ok(s.ends.every((e) => e.high.atoms.some((a) => a.el === 17)), 'chlorine goes first');
   }
 });
@@ -260,15 +290,27 @@ test('large cages and long chains are answered at once', () => {
       if (o == null) { atoms.push([n++ % 7 ? 1 : 9, ...q.map((v, i) => (p[i] + (v - p[i]) * 0.7) * a / 4)]); bonds.push([c, atoms.length - 1, 1]); } else if (c < o) bonds.push([c, o, 1]);
     }
   }
-  const m = table(atoms, bonds); stereoLabels(m);
-  let t = performance.now(); const sites = stereoSites(m), cage = performance.now() - t;
-  ok(sites.every((s) => s.note.includes('too many ways to go') || !s.note.includes('one atom ahead')), 'what is not ranked in full is said');
+  const m = table(atoms, bonds);
+  let t = performance.now(); const { sites, open } = stereoDetails(m), cage = performance.now() - t;
+  note(open || 'all centres of the cage are ranked');
   const line = [], links = [];
   for (let k = 0; k < 900; k++) { line.push([6, k * 1.27, k % 2 * 0.8, 0], [1, k * 1.27, k % 2 * 0.8, 1], [1, k * 1.27, k % 2 * 0.8, -1]); links.push([3 * k, 3 * k + 1, 1], [3 * k, 3 * k + 2, 1]); if (k) links.push([3 * k - 3, 3 * k, 1]); }
   const long = table(line, links); stereoLabels(long);
   t = performance.now(); const { kind } = stereoKind(long), chain = performance.now() - t;
   note(`a cage of ${atoms.length} atoms with ${sites.length} centres: ${cage.toFixed(0)} ms, a chain of 900 carbons: ${chain.toFixed(0)} ms`);
   equal(kind, 'Achiral'); ok(cage < 600 && chain < 200, `${cage} ${chain}`);
+});
+
+test('groups with too many paths to follow get no label, and that is said', () => {
+  // dodecahedrane: all carbons alike, and paths without end
+  const links = '0-1 1-2 2-3 3-4 4-0 0-5 1-6 2-7 3-8 4-9 5-10 10-6 6-11 11-7 7-12 12-8 8-13 13-9 9-14 14-5 10-15 11-16 12-17 13-18 14-19 15-16 16-17 17-18 18-19 19-15'.split(' ').map((b) => [...b.split('-').map(Number), 1]);
+  const atoms = [...Array(40).keys()].map((k) => [k < 20 ? 6 : 1, Math.cos(k * 2.4) * 3, Math.sin(k * 2.4) * 3, k % 20 * 0.3]);
+  for (let k = 0; k < 20; k++) links.push([k, k + 20, 1]);
+  const t = performance.now(), got = stereoDetails(table(atoms, links)), ms = performance.now() - t;
+  equal([got.sites, got.open], [[], '20 centres or double bonds have no label because the groups there have too many paths to follow']);
+  atoms[20][0] = 9; atoms[27][0] = 17;
+  equal(stereoDetails(table(atoms, links)).open, '', 'with a fluorine and a chlorine all are ranked');
+  ok(ms < 1500, `${ms} ms`);
 });
 
 test('a row of rings with ten centres without a label: achiral, and that meso was not settled', () => {

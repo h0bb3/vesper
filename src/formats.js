@@ -197,7 +197,7 @@ export function toSmiles(mol) {
   const folded = (a) => a.el === 1 && a.q === 0 && a.bonds.length === 1 && other(a.bonds[0], a).el !== 1;
   const shown = mol.atoms.filter((a) => !folded(a));
   const stereo = stereoParts(mol);
-  const chiral = new Map(stereo.centres.filter((c) => c.order.length === 4).map((c) => [c.atom, c]));
+  const chiral = new Set([...stereo.centres.map((c) => c.atom), ...stereo.open].filter((a) => a.bonds?.length === 4));      // those too large to rank keep their hand too
 
   // a spanning tree: who is written after whom, and which bonds close rings
   const parent = new Map(), kids = new Map(shown.map((a) => [a, []])), rings = new Map(shown.map((a) => [a, []])), roots = [];
@@ -223,7 +223,7 @@ export function toSmiles(mol) {
   const marks = new Map();      // single bond → { atom: the double-bond end, up }
   const sideOf = (dbl, sub) => { const m = marks.get(mol.bondBetween(dbl, sub)); return m ? (m.atom === dbl ? m.up : !m.up) : undefined; };
   const treeNeighbour = (x, y) => [parent.get(x), ...kids.get(x)].find((n) => n && n !== y && mol.bondBetween(x, n).order === 1);
-  for (const { bond } of stereo.bonds) {
+  for (const bond of [...stereo.bonds.map((x) => x.bond), ...stereo.open.filter((x) => x.order)]) {
     const x = bond.a, y = bond.b, nx = treeNeighbour(x, y), ny = treeNeighbour(y, x);
     if (!nx || !ny) continue;
     const cis = Math.abs(V.dihedral(nx.p, x.p, y.p, ny.p)) < Math.PI / 2;
