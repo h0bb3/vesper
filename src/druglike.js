@@ -119,7 +119,8 @@ export function logPType(mol, a) {
     if (to.el === 8) {
       const on = neighbours(to).filter((x) => x !== a);
       if (on.some((x) => x.el === 7)) return 'H3';                            // [#1]O[#7]
-      if (onCarbonyl(to) || on.some((x) => x.el === 8 || x.el === 16)) return 'H4';   // [#1]OC=[#6,#7,O,S], [#1]O[O,S]
+      const enol = (x) => x.el === 6 && neighbours(x).some((y) => orderTo(x, y) === 2 && [6, 7, 8, 16].includes(y.el));
+      if (on.some(enol) || on.some((x) => x.el === 8 || x.el === 16)) return 'H4';    // [#1]OC=[#6,#7,O,S], [#1]O[O,S]
       return 'H2';
     }
     if (to.el === 7) return 'H3';                                             // [#1][#7]
@@ -152,9 +153,15 @@ export function logPType(mol, a) {
   if (a.el === 7) {
     if (info.aromatic) return a.q > 0 ? 'N12' : 'N11';
     if (a.q) {
-      if (hs) return 'N10';                                                   // [NH3,NH2,NH;+]
-      if (a.q < 0 || highest === 3) return 'N14';                             // [N;-], [N;+]#[A;!#1]
-      return heavyNeighbours(a).length === 4 || highest === 2 ? 'N13' : 'NS';  // the nitro N is N13
+      if (a.q > 0 && hs) return 'N10';                                        // [NH3,NH2,NH;+]
+      if (a.q < 0) return 'N14';                                              // [N;-,-2,-3]
+      const double = near.filter((x) => orderTo(a, x) === 2), heavy = heavyNeighbours(a).length;
+      if (heavy === 4 && !double.length) return 'N13';                        // [NH0;+](A)(A)(A)A
+      if (double.length === 1 && heavy === 3) return 'N13';                   // [NH0;+](=A)(A)A, the nitro N
+      if (double.length === 2 && double.some((x) => x.el === 6) && double.some((x) => x.el === 7)) return 'N13';  // (=[#6])=[#7]
+      if (highest === 3) return 'N14';                                        // [N;+]#[A;!#1]
+      if (double.length === 2 && double.every((x) => x.el === 7)) return 'N14';   // the middle N of an azide
+      return 'NS';
     }
     if (highest === 3) return 'N9';
     if (highest === 2) return hs ? 'N5' : 'N6';
@@ -168,7 +175,7 @@ export function logPType(mol, a) {
     if (hs) return 'O2';                                                      // [OH,OH2]
     const to = near.find((x) => orderTo(a, x) === 2);
     if (!to) {
-      if (a.q >= 0) return aromaticNear.length ? 'O4' : 'O3';                 // an ether, aromatic or not
+      if (a.q >= 0) return heavyNeighbours(a).length >= 2 ? (aromaticNear.length ? 'O4' : 'O3') : 'OS';   // an ether has two
       if (onCarbonyl(a)) return 'O12';                                        // [O-]C(=O)
       const only = near[0];
       if (!only) return 'OS';
@@ -177,7 +184,7 @@ export function logPType(mol, a) {
       return 'O7';                                                            // [OX1;-][!#1;!N;!S]
     }
     if (to.el === 7 || to.el === 8) return 'O5';                              // [O]=[#7,#8]
-    if (to.el === 16) return 'O6';                                            // [O]=[#16]
+    if (to.el === 16) return a.q || to.q ? 'OS' : 'O6';                       // [O;-0]=[#16;-0]
     if (to.el !== 6) return 'OS';                                             // O=P falls through to [#8]
     if (d.atom[to.i].aromatic) return 'O8';                                   // [O]=c
     const on = neighbours(to).filter((x) => x !== a && x.el !== 1), ch = hydrogens(to).length > 0;
@@ -186,8 +193,9 @@ export function logPType(mol, a) {
     const heavy2 = (x) => !aryl(x);
     if (ch && on.some(soft)) return 'O9';                                     // [O]=[CH]C
     if (pair(soft, heavy2)) return 'O9';                                      // [O]=C(C)([A;!#1])
-    if (ch && on.some((x) => x.el === 7 || x.el === 8)) return 'O9';          // [O]=[CH][N,O]
-    if (!on.length) return 'O9';                                              // [O]=[CH2], [O]=[CX2]=O
+    if (ch && on.some((x) => (x.el === 7 || x.el === 8) && !aryl(x))) return 'O9';   // [O]=[CH][N,O], the N aliphatic
+    if (!on.length) return 'O9';                                              // [O]=[CH2]
+    if (on.length === 1 && on[0].el === 8 && orderTo(to, on[0]) === 2) return 'O9';  // [O]=[CX2]=O, carbon dioxide
     if (ch && on.some((x) => x.el === 6 && aryl(x))) return 'O10';            // [O]=[CH]c
     if (pair((x) => x.el === 6, aryl)) return 'O10';                          // [O]=C([C,c])[a;!#1]
     if (pair((x) => x.el === 6 && aryl(x), heavy2)) return 'O10';             // [O]=C(c)[A;!#1]
@@ -199,7 +207,7 @@ export function logPType(mol, a) {
     return a.q || near.some((x) => orderTo(a, x) === 2 && [7, 8, 15, 16].includes(x.el)) ? 'S2' : 'S1';
   }
   if (a.el === 15) return 'P';
-  if ([9, 17, 35, 53].includes(a.el)) return a.q < 0 ? 'Hal' : EL[a.el].sym;
+  if ([9, 17, 35, 53].includes(a.el)) return a.q ? 'Hal' : EL[a.el].sym;     // [#9,#17,#35,#53;-] and [#53;+]
   return null;
 }
 

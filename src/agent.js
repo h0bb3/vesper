@@ -179,7 +179,7 @@ export function createAgent(app, tools) {
       polar_atoms: p.tpsa.atoms.map((a) => a.i),
       hydrogen_bond_donors: p.donors,
       hydrogen_bond_acceptors: p.acceptors,
-      hydrogen_bonds_counted_as: 'donors: every H on N, O or F, as Lipinski counted them; acceptors: every N, O or F with a free lone pair. PubChem counts donor atoms instead, so it says fewer for a group such as NH₂.',
+      hydrogen_bonds_counted_as: 'donors: every H on N, O or F, which is Lipinski\'s own count of N–H and O–H (PubChem counts donor atoms instead, and says fewer for a group such as NH₂); acceptors: every N, O or F with a free lone pair, which is PubChem\'s way, not Lipinski\'s count of every N and O.',
       rotatable_bonds: { count: p.rotatable.count, amide_c_n: p.rotatable.amides || undefined, left_out: p.rotatable.amides ? 'the C–N of an amide, as PubChem leaves it out' : undefined, bonds: p.rotatable.bonds.map((b) => [b.a.i, b.b.i]) },
       fraction_csp3: p.fsp3.value,
       lipinski: { violations: p.lipinski.violations, passes: p.lipinski.pass, rules: rules(p.lipinski) },

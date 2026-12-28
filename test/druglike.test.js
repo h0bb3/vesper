@@ -97,6 +97,13 @@ await test('LogP: the types of the paper, and what has none', () => {
   ok(urea.atoms.filter((a) => a.el === 8).every((a) => uways.get(a) === 'O11'), 'urea: two nitrogens on the carbon make it O11');
   const nitro = arene('N+ O O-', '0-6 6=7 6-8'), nways = logP(nitro).types;
   equal(nways.get(nitro.atoms.find((a) => a.el === 7)), 'N13', 'the nitro N has four bonds counted as the paper counts them');
+  // the odd ones the paper has rows for: an azide is not a nitro group, and carbon dioxide is a carbonyl
+  const azide = make('C N N+ N-', '0-1 1=2 2=3'), aways = logP(azide).types;
+  equal(aways.get(azide.atoms[2]), 'N14', 'the middle N of an azide is N14, not N13');
+  const co2 = make('C O O', '0=1 0=2'), c2ways = logP(co2).types;
+  ok(co2.atoms.filter((a) => a.el === 8).every((a) => c2ways.get(a) === 'O9'), 'carbon dioxide: both oxygens are O9');
+  const co = make('C O', '0#1');
+  equal(logPType(co, co.atoms[1]), 'OS', 'carbon monoxide is no ether: the table has no row for it');
 });
 
 await test('Rotatable bonds: as PubChem counts them', () => {
