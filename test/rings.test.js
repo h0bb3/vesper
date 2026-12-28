@@ -3,6 +3,7 @@ import { test, ok, equal, near, note } from './harness.js';
 import { Molecule, neighbours } from '../src/molecule.js';
 import { fromCentre, fromDrawing, grow, settle, setBondOrder } from '../src/builder.js';
 import { ForceField } from '../src/forcefield.js';
+import { perceive } from '../src/chem.js';
 import { EXAMPLES } from '../src/library.js';
 import { stereoLabels, corner, FLAT } from '../src/stereo.js';
 import { chairWords, flipRing, groupWords, kindOf, layRing, puckering, ringConformations, ringSvg, ringView, sixRings } from '../src/rings.js';
@@ -13,7 +14,7 @@ const read = (e) => { const m = e.data ? Molecule.fromJSON(e.data) : fromCentre(
 const example = (name) => read(examples.find((x) => x.name === name));
 const kinds = (m) => ringConformations(m).map((r) => r.kind);
 const words = (r) => [r.kind, groupWords(r, 'axial'), groupWords(r, 'equatorial')];
-const hands = (m) => m.atoms.map((a) => { const v = a.bonds.length === 4 ? corner(neighbours(a)) : 0; return Math.abs(v) > FLAT ? Math.sign(v) : 0; }).join();
+const hands = (m) => m.atoms.map((a) => { const n = a.bonds.length, v = n === 4 ? corner(neighbours(a)) : n === 3 && a.el > 14 ? corner([a, ...neighbours(a)]) : 0; return Math.abs(v) > (n === 4 ? FLAT : 0.05) ? Math.sign(v) : 0; }).join();
 const labels = (m) => [...stereoLabels(m)].map(([x, t]) => (x.el ? x.i : `${x.a.i}-${x.b.i}`) + t).join();
 /** A molecule from a flat drawing: [[element, x, y]…], [[a, b, order]…], and wedges [from, to, up]. An element of 0 ends as hydrogen. */
 function drawn(atoms, bonds, { wedges = [], chairs = true } = {}) {
@@ -136,6 +137,63 @@ test('bridged rings: bicyclo[2.2.2]octane is three boats, and no ring of it flip
   equal(ringConformations(back).map((r) => r.atoms.map((a) => a.i)), list.map((r) => r.atoms.map((a) => a.i)));
 });
 
+test('norbornane has one ring of six, a boat held by its bridge, and a longer bridge is no way round', () => {
+  const m = drawn([[6, 0, 0], [6, 0.8, 0.7], [6, 1.8, 0.7], [6, 2.4, 0], [6, 1.8, -0.7], [6, 0.8, -0.7], [6, 1.2, 0, 0.8]], [...round(), [0, 6], [6, 3]], { chairs: false });
+  const [r, ...more] = ringConformations(m);
+  equal([more.length, r.kind], [0, 'Boat']);
+  ok(/bridged/.test(r.held));
+  const chain = Array.from({ length: 8 }, (_, k) => [6, Math.cos(Math.PI * k / 7) * 1.9, 0.3 + Math.sin(Math.PI * k / 7) * 1.5, 1.6]);
+  const long = drawn([...[0, 60, 120, 180, 240, 300].map((d) => [6, Math.cos(d / 57.29578), Math.sin(d / 57.29578), 0]), ...chain], [...round(), [0, 6], ...Array.from({ length: 7 }, (_, k) => [6 + k, 7 + k]), [13, 3]], { chairs: false });
+  ok(/bridged/.test(ringConformations(long)[0].held));
+  // rings of five alone give none: bicyclo[3.3.0]octane
+  equal(sixRings(drawn([[6, 0, 0.5], [6, 0, -0.5], [6, 1, -0.8], [6, 1.6, 0], [6, 1, 0.8], [6, -1, -0.8], [6, -1.6, 0], [6, -1, 0.8]], [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0], [1, 5], [5, 6], [6, 7], [7, 0]])).length, 0);
+});
+
+test('a ring that perceive calls aromatic is not one of them, also with a sulfoxide in it', () => {
+  const m = drawn([...hexagon(0, 0).map((a, k) => [k === 0 ? 16 : k === 3 ? 8 : 6, a[1], a[2]]), [8, 1.8, 0.9]], [[0, 1], [1, 2, 2], [2, 3], [3, 4], [4, 5, 2], [5, 0], [0, 6, 2]], { chairs: false });
+  equal([perceive(m).rings[0].aromatic, sixRings(m).length], [true, 0]);
+});
+
+test('a sulfoxide in a ring fused to it keeps its hand, or the flip is refused and nothing moves', () => {
+  for (const up of [true, false]) {
+    const m = drawn([...hexagon(), [16, S3, 1], [6, S3 * 1.5, 0.5], [6, S3 * 1.5, -0.5], [6, S3, -1], [1, S3 / 2, 1.3], [1, S3 / 2, -1.3], [8, S3, 1.9]],
+      [...round(), [0, 6], [6, 7], [7, 8], [8, 9], [9, 5], [0, 10], [5, 11], [6, 12, 2]], { wedges: [[0, 10, true], [5, 11, true], [6, 12, up]] });
+    const was = [hands(m), labels(m)], at = JSON.stringify(m.toJSON());
+    ok(/6[RS]/.test(was[1]), was[1]);
+    for (const k of [0, 1]) {
+      const x = m.clone(), r = flipRing(x, k);
+      note(`${up ? 'S=O up' : 'S=O down'}, ring ${k + 1}: ${r.ok ? 'flipped' : r.why}`);
+      equal([hands(x), labels(x)], was);
+      if (!r.ok) equal(JSON.stringify(x.toJSON()), at);
+    }
+  }
+});
+
+test('a half-chair that settles flat is not said to have flipped', () => {
+  const m = example('Cyclohexane'), ring = sixRings(m)[0];
+  for (const k of [0, 3]) setBondOrder(m, m.bondBetween(ring[k], ring[k + 1]), 2);
+  settle(m);
+  const [r] = ringConformations(m), a = r.atoms.find((x) => x.bonds.length === 4);
+  for (const x of [a, ...neighbours(a).filter((y) => y.el === 1)]) x.p = V.addScaled(x.p, r.normal, 0.2);
+  equal(ringConformations(m)[0].kind, 'Half-chair');
+  const at = JSON.stringify(m.toJSON()), f = flipRing(m, 0);
+  ok(!f.ok && /flat/.test(f.why), JSON.stringify(f));
+  equal(JSON.stringify(m.toJSON()), at);
+});
+
+test('two long names on one ring are never written on each other', () => {
+  let n = 0;
+  for (const put of ['ester', 'isopropyl']) for (let far = 1; far < 6; far++) for (const [p, q] of [['axial', 'axial'], ['axial', 'equatorial'], ['equatorial', 'axial'], ['equatorial', 'equatorial']]) {
+    const m = example('Cyclohexane'), [r] = ringConformations(m);
+    const spots = [[r.atoms[0], p], [r.atoms[far], q]].map(([at, place]) => r.groups.find((g) => g.at === at && g.place === place).atom);
+    for (const h of spots) { const add = (x, el) => grow(m, x, el).atom || x, c = add(h, 6); if (put === 'ester') { setBondOrder(m, m.bondBetween(c, add(c, 8)), 2); add(add(add(c, 8), 6), 6); } else { add(c, 6); add(c, 6); } }
+    const { labels: list } = layRing(ringConformations(m)[0]);
+    n++;
+    list.forEach((a, i) => list.slice(0, i).forEach((b) => ok(a.half + b.half <= Math.abs(a.x - b.x) + 0.5 || a.tall + b.tall <= Math.abs(a.y - b.y) + 0.5, `${put} ${p} 1, ${q} ${far + 1}: ${a.group.text} on ${b.group.text}`)));
+  }
+  note(`${n} rings with two long groups`);
+});
+
 test('spiro rings and rings with N and O flip too', () => {
   const spiro = drawn([...hexagon(), [6, 1.9, 0.9], [6, 2.4, 0.3], [6, 1.9, -0.2], [6, 0.9, 1.4]].map((a, k) => (k === 9 ? [6, 1.6, 1.5] : a)), [...round(), [0, 8], [8, 7], [7, 6], [6, 9], [9, 0]]);
   const [a, b] = flip(spiro);
@@ -148,7 +206,7 @@ test('a group without an A-value is said to have none', () => {
   const m = example('Cyclohexane'), c = grow(m, m.atoms.find((a) => a.el === 6), 14);
   settle(m);
   const [r] = ringConformations(m);
-  equal([r.chairs.gap, r.chairs.missing, c.ok], [null, ['SiH₃'], true]);
+  equal([r.chairs.here, r.chairs.there, r.chairs.gap, r.chairs.missing, c.ok], [null, null, null, ['SiH₃'], true], 'nor any sum of the others');
   ok(chairWords(r).includes('no A‑value for SiH₃'));
 });
 
@@ -193,5 +251,6 @@ test('the view shows the ring as the drawing does', () => {
   const o = r.atoms.find((a) => a.el === 8), d = V.sub(o.p, r.centre), { back } = ringView(r);
   ok(V.dot(d, right) > 0 && V.dot(d, back) < 0);
   const g = r.groups.find((x) => x.text === 'CH₂OH');
-  ok(V.dot(V.scale(r.normal, g.up), up) > 0, 'CH₂OH up in a D sugar');
+  ok(V.dot(V.scale(r.normal, g.up), up) > 0 && g.above, 'CH₂OH up in a D sugar');
+  for (const e of examples) for (const x of ringConformations(read(e))) for (const y of x.groups) equal(y.above, V.dot(V.scale(x.normal, y.up), ringView(x).up) > 0, e.name);
 });

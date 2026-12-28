@@ -1057,7 +1057,7 @@ function placesOf(ring) {
 
 const ringChart = (ring) => `<div class="ir cip chair">${ringSvg(ring, { page: true, title: state.name || formulaText(state.mol) })}</div>`;
 const placeLines = (ring) => PLACES.map((p) => [p, groupWords(ring, p)]).filter(([, t]) => t).map(([p, t]) => `<span class="place t${toneOf(p)}">${p[0].toUpperCase()}${p.slice(1)}</span> ${esc(t)}`);
-const flipButton = (ring) => `<button class="btn main" data-act="ring-flip"${ring.held ? ' disabled' : ''} title="${isBoat(ring) ? 'Settle the ring in a chair' : 'Turn the ring over: axial becomes equatorial'}">${isBoat(ring) ? 'Flip to chair' : 'Flip ring'}</button>`;
+const flipButton = (ring) => `<button class="btn main" data-act="ring-flip" data-key="${ring.key}"${ring.held ? ' disabled' : ''} title="${isBoat(ring) ? 'Settle the ring in a chair' : 'Turn the ring over: axial becomes equatorial'}">${isBoat(ring) ? 'Flip to chair' : 'Flip ring'}</button>`;
 const chairFile = (ring) => (ring.kind === 'Chair' ? 'Save chair SVG' : 'Save ring SVG');
 
 function ringCard() {
@@ -1066,7 +1066,7 @@ function ringCard() {
     ${lit ? `${ringChart(lit)}
     <p>${placeLines(lit).join('<br>')}</p>
     ${chairWords(lit) || kindNote(lit) ? `<p>${esc(chairWords(lit) || kindNote(lit))}</p>` : ''}
-    <div class="row">${flipButton(lit)}<button class="btn" data-act="ring-look" title="Turn the molecule as the drawing shows the ring">Turn to view</button><button class="btn" data-act="ring-svg" title="Save the drawing with its groups as an SVG file">${chairFile(lit)}</button></div>` : '<p>Step through the rings to see their shape.</p>'}`;
+    <div class="row">${flipButton(lit)}<button class="btn" data-act="ring-look" title="Turn the molecule as the drawing shows the ring">Turn to view</button><button class="btn" data-act="ring-svg" data-key="${lit.key}" title="Save the drawing with its groups as an SVG file">${chairFile(lit)}</button></div>` : '<p>Step through the rings to see their shape.</p>'}`;
 }
 
 /** Lights up what is axial and equatorial on one ring and turns the molecule as the drawing shows it, or puts it out. */
@@ -1103,8 +1103,8 @@ function flip(index) {
   return '';
 }
 
-function flipLit(ring) {
-  flip(ringConformations(state.mol).findIndex((r) => r.key === ring?.key));
+function flipLit(key) {
+  flip(ringConformations(state.mol).findIndex((r) => r.key === key));
   $('#card [data-act=ring-flip]')?.focus({ preventScroll: true });
 }
 
@@ -1114,7 +1114,7 @@ function ringPart(list) {
   return `${ringChart(shown)}
     <p class="note"><b>${list.length > 1 ? `Ring ${list.indexOf(shown) + 1}: ${shown.kind.toLowerCase()}` : shown.kind}</b>. ${says}${says ? ' ' : ''}Tap ${list.length > 1 ? 'a' : 'the'} ring to see its groups in 3D.</p>
     <div class="bands">${list.map((r, k) => `<button data-act="ring" data-key="${r.key}" aria-pressed="${lit === r.key}"${lit === r.key ? ' class="on"' : ''}><b>${k + 1}</b><span>${r.kind}<small>${placeLines(r).join('<br>')}</small></span></button>`).join('')}</div>
-    <div class="row">${flipButton(shown)}<button class="btn" data-act="ring-svg">${icon('down')}${chairFile(shown)}</button></div>
+    <div class="row">${flipButton(shown)}<button class="btn" data-act="ring-svg" data-key="${shown.key}">${icon('down')}${chairFile(shown)}</button></div>
     <p class="note">The shape is read from the puckering of the ring as it is now (Cremer and Pople: Q ${shown.Q.toFixed(2)} Å, θ ${shown.theta.toFixed(0)}°, φ ${shown.phi.toFixed(0)}°). An A‑value is how much lower a cyclohexane with one group is when the group is equatorial. The comparison adds them up from a table: an estimate, which does not count groups that touch each other, solvent or hydrogen bonds.</p>`;
 }
 
@@ -1620,8 +1620,8 @@ $('#card').addEventListener('click', (e) => {
   else if (what === 'stereo-svg') saveStereo(litStereo());
   else if (what === 'ring-next' || what === 'ring-back') stepRing(what === 'ring-next' ? 1 : -1);
   else if (what === 'ring-look') faceRing();
-  else if (what === 'ring-flip') flipLit(litRing());
-  else if (what === 'ring-svg') saveRing(litRing());
+  else if (what === 'ring-flip') flipLit(b.dataset.key);
+  else if (what === 'ring-svg') saveRing(b.dataset.key);
   else if (what === 'drug') showDrug(b.dataset.key);
   else if (what === 'drug-next' || what === 'drug-back') stepDrug(what === 'drug-next' ? 1 : -1);
   else if (what === 'peak-next' || what === 'peak-back') stepPeak(what === 'peak-next' ? 1 : -1);
@@ -1790,9 +1790,10 @@ function saveStereo(site) {
   if (site) download(`${fileName()} ${site.label}-${site.key.slice(1)}.svg`, stereoSvg(site, { title: state.name || formulaText(state.mol) }), 'image/svg+xml');
 }
 
-function saveRing(ring) {
+function saveRing(key) {
+  const list = ringConformations(state.mol), ring = list.find((r) => r.key === key);
   if (!ring) return;
-  const list = ringConformations(state.mol), n = list.length > 1 ? ` ${list.findIndex((r) => r.key === ring.key) + 1}` : '';
+  const n = list.length > 1 ? ` ${list.findIndex((r) => r.key === ring.key) + 1}` : '';
   download(`${fileName()} ${ring.kind.toLowerCase()}${n}.svg`, ringSvg(ring, { title: state.name || formulaText(state.mol) }), 'image/svg+xml');
 }
 
@@ -2371,8 +2372,8 @@ const sheets = {
       if (act === 'stereo') { closeSheet(); showStereo(b.dataset.key); }
       if (act === 'stereo-svg') saveStereo(litStereo() || stereoSites(mol)[0]);
       if (act === 'ring') { closeSheet(); showRing(b.dataset.key); }
-      if (act === 'ring-flip') { closeSheet(); flipLit(litRing() || ringConformations(mol)[0]); }
-      if (act === 'ring-svg') saveRing(litRing() || ringConformations(mol)[0]);
+      if (act === 'ring-flip') { closeSheet(); flipLit(b.dataset.key); }
+      if (act === 'ring-svg') saveRing(b.dataset.key);      // the ring the panel shows, also after undo and redo behind it
       if (act === 'site') { closeSheet(); showAcid(b.dataset.site); }
       if (act === 'ph-apply') { closeSheet(); usePh(); }
       if (act === 'ph-chart') {

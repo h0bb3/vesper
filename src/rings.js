@@ -13,17 +13,20 @@ const DEG = 180 / Math.PI;
 const sum = (list) => list.reduce((s, v) => V.add(s, v), [0, 0, 0]);
 const dirTo = (a, b) => V.norm(V.sub(b.p, a.p));
 
-/** The rings: [[atom…]…], each six atoms in order round. One counts when a bond of it is in no smaller ring, at least one atom of it has
- *  four electron domains, and it is not aromatic. All of them are found: perceive picks one of several of the same size. */
+/** The rings: [[atom…]…], each six atoms in order round. One counts when a bond of it is in no smaller ring, or when it goes round two
+ *  rings of five (norbornane), at least one atom of it has four electron domains, and it is not aromatic. All of them are found: perceive picks one of several of the same size. */
 export function sixRings(mol) {
   if (mol._six?.version === mol.version) return mol._six.rings;
   const d = perceive(mol), found = new Map();
+  const bondsOf = (path) => path.map((a, k) => mol.bondBetween(a, path[(k + 1) % 6]));
+  const across = (path) => path.some((a, k) => [2, 3].some((n) => mol.bondBetween(a, path[(k + n) % 6])));
   for (const bond of mol.bonds) {
-    if (d.bond.get(bond).ring !== 6) continue;
+    const { ring } = d.bond.get(bond);
+    if (ring !== 6 && ring !== 5) continue;
     const walk = (path) => {
       const last = path[path.length - 1];
       if (path.length === 6) {
-        if (!mol.bondBetween(last, bond.a)) return;
+        if (!mol.bondBetween(last, bond.a) || (ring === 5 && (across(path) || bondsOf(path).some((b) => d.bond.get(b).ring < 5)))) return;
         const key = path.map((a) => a.i).sort((p, q) => p - q).join('-');
         if (!found.has(key)) found.set(key, path);
         return;
@@ -32,7 +35,7 @@ export function sixRings(mol) {
     };
     walk([bond.a, bond.b]);
   }
-  const rings = [...found.values()].filter((r) => r.some((a) => d.atom[a.i].sn === 4)).map((r) => {
+  const rings = [...found.values()].filter((r) => r.some((a) => d.atom[a.i].sn === 4) && !bondsOf(r).every((b) => d.bond.get(b).aromatic)).map((r) => {
     const at = r.indexOf(r.reduce((p, q) => (q.i < p.i ? q : p))), round = [...r.slice(at), ...r.slice(0, at)];      // the same order however the bonds were made
     return round[1].i < round[5].i ? round : [round[0], ...round.slice(1).reverse()];
   }).sort((p, q) => { const [a, b] = [p, q].map((r) => r.map((x) => x.i).sort((x, y) => x - y)), k = a.findIndex((x, i) => x !== b[i]); return a[k] - b[k]; });
@@ -113,7 +116,7 @@ function outside(a, inRing, sn) {
 }
 
 /** What stands on the ring: [{ at: the ring's atom, atom, bond, place: 'axial', 'equatorial', 'isoclinal' (between the two, as on some atoms of a
- *  twist-boat) or 'in plane' (on a flat atom), up: 1 on the side of the normal or -1, text, a: the A-value or null, ring: it goes on in another ring, atoms }…]. */
+ *  twist-boat) or 'in plane' (on a flat atom), up: 1 on the side of the normal or -1, above: whether it points up in the drawing, text, a: the A-value or null, ring: it goes on in another ring, atoms }…]. */
 function groupsOn(mol, atoms, normal) {
   const d = perceive(mol).atom, inRing = new Set(atoms), out = [];
   for (const at of atoms) {
@@ -125,7 +128,7 @@ function groupsOn(mol, atoms, normal) {
       const label = groupLabel(mol, atom, at), plain = atom.el === 1 && !atom.q, known = plain ? [0, 'H'] : ring ? null : label === PHENYL[1] ? PHENYL : A_VALUES[make(mol, atom, at)];
       // of two groups on one atom one is on each side, also when a flat ring atom's neighbour tips them both a little
       const up = rest == null ? (high[k] < 0 ? -1 : 1) : high[k] >= rest ? 1 : -1;
-      out.push({ at, atom, bond: mol.bondBetween(at, atom), place, up, text: known ? known[1] : label, a: known ? known[0] : null, ring, atoms: ring ? [atom] : [...side] });
+      out.push({ at, atom, bond: mol.bondBetween(at, atom), place, up, text: known ? known[1] : label, a: known ? known[0] : null, ring, above: true, atoms: ring ? [atom] : [...side] });
     });
   }
   return out;
@@ -141,6 +144,8 @@ function read(mol, atoms) {
     envelope: kind === 'Half-chair' && Math.abs(((p.phi + 30) % 60) - 30) < 15,
     torsions: atoms.map((a, j) => V.dihedral(a.p, atoms[(j + 1) % 6].p, atoms[(j + 2) % 6].p, atoms[(j + 3) % 6].p) * DEG),
   };
+  const { way } = corners(ring);
+  for (const g of groups) g.above = g.up * way > 0;
   ring.held = whyHeld(mol, ring);
   ring.chairs = compare(mol, ring);
   return ring;
@@ -149,11 +154,13 @@ function read(mol, atoms) {
 /** All six-membered rings that are not aromatic, as they are now. */
 export const ringConformations = (mol) => sixRings(mol).map((atoms) => read(mol, atoms));
 
-/** The two chairs by A-values: { here, there: the sums in kcal/mol of what is axial in this chair and in the other, gap: there − here, or null, missing: groups without a value }. */
+/** The two chairs by A-values: { here, there: the sums in kcal/mol of what is axial in this chair and in the other, gap: there − here, missing: groups without a value }.
+ *  With any missing all three are null: a sum of the others would pass for the whole. */
 function compare(mol, { kind, groups, held }) {
   if (kind !== 'Chair' || held) return null;
-  const add = (place) => groups.filter((g) => g.place === place).reduce((s, g) => s + (g.a || 0), 0);
-  const missing = [...new Set(groups.filter((g) => g.a == null && g.place !== 'in plane').map((g) => g.text))], here = add('axial'), there = add('equatorial');
+  const missing = [...new Set(groups.filter((g) => g.a == null && g.place !== 'in plane').map((g) => g.text))];
+  const add = (place) => (missing.length ? null : groups.filter((g) => g.place === place).reduce((s, g) => s + g.a, 0));
+  const here = add('axial'), there = add('equatorial');
   return { here, there, gap: missing.length ? null : there - here, missing };
 }
 
@@ -188,7 +195,7 @@ function whyHeld(mol, { atoms, kind, groups }) {
   for (const { atoms: piece, ends } of piecesOn(atoms)) {
     for (const [k, p] of ends.entries()) for (const q of ends.slice(0, k)) {
       const apart = Math.min(Math.abs(p.j - q.j), 6 - Math.abs(p.j - q.j)), steps = stepsBetween(p.first, q.first, piece);
-      if (apart > 1 && steps <= 4) return 'This ring is bridged: the bridge holds its shape, so it cannot flip';
+      if (apart > 1) return steps <= 4 ? 'This ring is bridged: the bridge holds its shape, so it cannot flip' : 'This ring is bridged by a longer chain: Vesper does not flip such rings';
       if (apart !== 1 || steps > 6 || p.first === q.first) continue;
       const [a, b] = [p, q].map((e) => groups.find((g) => g.at === atoms[e.j] && g.atom === e.first));
       if (!isBoat({ kind }) && a.place !== 'in plane' && b.place !== 'in plane' && a.up !== b.up) return 'This ring is trans-fused to another: flipped, the bonds to that ring would point straight away from each other, so it cannot flip';
@@ -199,9 +206,12 @@ function whyHeld(mol, { atoms, kind, groups }) {
 
 // ---- the flip
 
-/** The hand of every atom with four neighbours, and every E and Z. */
+/** The hand of every atom with four neighbours, and of S and P with three and a lone pair (N turns over by itself), and every E and Z. */
 const handsOf = (mol) => [
-  ...mol.atoms.map((a) => { const v = a.bonds.length === 4 ? corner(neighbours(a)) : 0; return Math.abs(v) > FLAT ? Math.sign(v) : 0; }),
+  ...mol.atoms.map((a) => {
+    const n = a.bonds.length, v = n === 4 ? corner(neighbours(a)) : n === 3 && (a.el === 16 || a.el === 15) ? corner([a, ...neighbours(a)]) : 0;
+    return Math.abs(v) > (n === 4 ? FLAT : 0.05) ? Math.sign(v) : 0;
+  }),
   ...[...stereoLabels(mol)].filter(([x]) => x.order).map(([x, t]) => `${x.a.i}-${x.b.i}${t}`),
 ].join();
 
@@ -268,14 +278,26 @@ export function flipRing(mol, index) {
   const copy = mol.clone(), mine = sixRings(copy), ring = mine[index], hands = handsOf(copy), boat = isBoat(before);
   const now = (r) => kindOf(puckering(r)), chairs = mine.filter((r) => r !== ring && now(r) === 'Chair');
   const good = () => {
-    if (handsOf(copy) !== hands || (before.kind !== 'Half-chair' && now(ring) !== 'Chair')) return false;
+    if (handsOf(copy) !== hands || now(ring) !== (boat ? 'Chair' : before.kind)) return false;
     const { z } = puckering(ring), size = (list) => Math.hypot(...list);
     return boat || z.reduce((s, h, j) => s + h * before.z[j], 0) < -0.5 * size(z) * size(before.z);
   };
-  const fused = !boat && turnOver(copy, ring), ff = new ForceField(copy);
-  let energy = boat ? pressChair(copy, ff, ring, good, Infinity) : settleWith(ff, fused ? ring : [], ring.map((a) => [...a.p]));
-  // a ring fused to it has to flip as well, and may have stopped half-way as a boat
-  if (fused || boat) for (const r of chairs) if (now(r) !== 'Chair') energy = pressChair(copy, ff, r, good, energy);
+  /** What else was a chair may have stopped half-way, as a boat. */
+  const pressAll = (energy) => { for (const r of before.kind === 'Chair' ? [...chairs, ring] : chairs) if (now(r) !== 'Chair') energy = pressChair(copy, ff, r, good, energy); };
+  const ff = new ForceField(copy), start = copy.atoms.map((a) => [...a.p]);
+  if (boat) pressAll(pressChair(copy, ff, ring, good, Infinity));
+  else {
+    // a ring fused to it has to flip as well. Where that fails from this ring, it may work from the other
+    const joined = chairs.filter((r) => r.filter((a) => ring.includes(a)).length === 2);
+    for (const first of [ring, ...joined]) {
+      copy.atoms.forEach((a, k) => { a.p = [...start[k]]; });
+      const fused = turnOver(copy, first), energy = settleWith(ff, fused ? first : [], first.map((a) => [...a.p]));
+      if (fused) pressAll(energy);
+      if (good()) break;
+    }
+  }
+  if (!good() && handsOf(copy) !== hands) return no('Vesper found no way to flip this ring that keeps every R, S, E and Z');
+  if (!good() && now(ring) === 'Planar') return no('This ring settles flat: there is no other shape to flip it to');
   if (!good()) return no(boat ? 'The rest of the molecule holds this ring: it does not stay in a chair' : 'The rest of the molecule holds this ring: flipped, it does not stay so');
   mol.atoms.forEach((a, k) => { a.p = [...copy.atoms[k].p]; });
   return { ok: true };
@@ -360,19 +382,25 @@ export function layRing(ring) {
     return [0, 0.25, 0.5, 0.75].map((t) => ({ x: p[0] + (q[0] - p[0]) * t, y: p[1] + (q[1] - p[1]) * t, half: t || a.el === 6 ? 2 : 6, tall: t || a.el === 6 ? 2 : 7 }));
   });
   const meet = (p, q) => Math.max(0, p.half + q.half + 1.5 - Math.abs(p.x - q.x)) * Math.max(0, p.tall + q.tall + 0.5 - Math.abs(p.y - q.y));
+  // where the bond to a label would run through another label, and the points of a bond
+  const along = (p, q) => [0.4, 0.7, 0.95].map((t) => ({ x: p[0] + (q[0] - p[0]) * t, y: p[1] + (q[1] - p[1]) * t, half: 1, tall: 1 })), names = [];
   const place = (g) => {
     const j = atoms.indexOf(g.at), [x, y] = round[j], up = way * g.up, small = g.text === 'H';
     const dir = { axial: [0, 0, up], equatorial: [0.943 * x, 0.943 * y, 0.333 * up], isoclinal: [0.816 * x, 0.816 * y, 0.577 * up], 'in plane': [x, y, 0] }[g.place];
     let best = null;
-    for (const long of small ? [0.62, 0.8, 0.5, 1, 1.2] : [0.85, 1.05, 0.7, 1.3, 1.6, 1.9]) {
-      const to = seen(solid[j].map((c, k) => c + long * dir[k])), dx = to[0] - flat[j][0], dy = to[1] - flat[j][1], l = Math.hypot(dx, dy) || 1, half = SIZE * wide(g.text) / 2, tall = 6;
+    // straight out if it can, then a little aside, as one does by hand where two long names stand side by side
+    const tries = [0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6].flatMap((lean) => (small ? [0.62, 0.8, 0.5, 1, 1.2] : lean ? [0.85, 1.05, 1.3, 1.6, 1.9, 2.3, 2.7] : [0.85, 1.05, 0.7, 1.3, 1.6, 1.9]).map((long) => [long, lean]));
+    for (const [long, lean] of tries) {
+      if (lean && best.on < 5 && best.cost < 40) break;                // a bond that only brushes a name stays upright
+      const flown = seen(solid[j].map((c, k) => c + long * dir[k])), [fx, fy] = [flown[0] - flat[j][0], flown[1] - flat[j][1]];
+      const to = [flat[j][0] + fx * Math.cos(lean) - fy * Math.sin(lean), flat[j][1] + fx * Math.sin(lean) + fy * Math.cos(lean), flown[2]], dx = to[0] - flat[j][0], dy = to[1] - flat[j][1], l = Math.hypot(dx, dy) || 1, half = SIZE * wide(g.text) / 2, tall = 6;
       const reach = Math.min(half / (Math.abs(dx / l) || 1e-6), tall / (Math.abs(dy / l) || 1e-6)) + 2;      // the label begins where the bond ends
-      const box = { x: to[0] + dx / l * reach, y: to[1] + dy / l * reach, half, tall }, cost = boxes.reduce((s, b) => s + meet(box, b), 0);
-      if (!best || cost < best.cost - 0.01) best = { cost, box, to };
+      const box = { x: to[0] + dx / l * reach, y: to[1] + dy / l * reach, half, tall }, on = boxes.reduce((s, b) => s + meet(box, b), 0), cost = on + along(flat[j], to).reduce((s, p) => s + names.reduce((t, b) => t + meet(p, b), 0), 0);
+      if (!best || cost < best.cost - 0.01) best = { cost, on, box, to };
       if (!cost) break;
     }
-    boxes.push(best.box);
-    for (const t of [0.4, 0.7]) boxes.push({ x: flat[j][0] + (best.to[0] - flat[j][0]) * t, y: flat[j][1] + (best.to[1] - flat[j][1]) * t, half: 1, tall: 1 });
+    boxes.push(best.box, ...along(flat[j], best.to).slice(0, 2));
+    names.push(best.box);
     bonds.push({ from: flat[j], to: best.to, order: g.bond.order, far: (flat[j][2] + best.to[2]) / 2, tone: toneOf(g.place) });
     labels.push({ ...best.box, group: g });
   };

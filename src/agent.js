@@ -205,16 +205,16 @@ export function createAgent(app, tools) {
   function ringsOf(mol) {
     const list = ringConformations(mol), kcal = (x) => round(x * KJ, 1);
     if (!list.length) return { rings: [], note: 'This molecule has no saturated or partly saturated six-membered ring' };
-    const groups = (r, place) => r.groups.filter((g) => g.place === place).map((g) => ({ ring_atom: g.at.i, group: g.text, atom: g.atom.i, face: g.up > 0 ? 'up' : 'down', a_value_kj_mol: g.a == null ? null : kcal(g.a), goes_on_in_another_ring: g.ring || undefined }));
+    const groups = (r, place) => r.groups.filter((g) => g.place === place).map((g) => ({ ring_atom: g.at.i, group: g.text, atom: g.atom.i, face: g.above ? 'up' : 'down', a_value_kj_mol: g.a == null ? null : kcal(g.a), goes_on_in_another_ring: g.ring || undefined }));
     return {
       rings: list.map((r, k) => ({
         ring: k + 1, atoms: r.atoms.map((a) => a.i), conformation: r.kind, near_an_envelope: r.envelope || undefined,
         puckering: { q_angstrom: round(r.Q, 3), theta: round(r.theta, 1), phi: round(r.phi, 1) }, torsions: r.torsions.map((t) => round(t, 1)),
         axial: groups(r, 'axial'), equatorial: groups(r, 'equatorial'), isoclinal: r.groups.some((g) => g.place === 'isoclinal') ? groups(r, 'isoclinal') : undefined,
-        chairs: r.chairs ? { axial_sum_here_kj_mol: kcal(r.chairs.here), axial_sum_flipped_kj_mol: kcal(r.chairs.there), this_chair_lower_by_kj_mol: r.chairs.gap == null ? null : kcal(r.chairs.gap), groups_without_a_value: r.chairs.missing.length ? r.chairs.missing : undefined } : undefined,
-        says: chairWords(r) || undefined, note: kindNote(r) || undefined, can_flip: !r.held,
+        chairs: r.chairs ? { axial_sum_here_kj_mol: r.chairs.gap == null ? null : kcal(r.chairs.here), axial_sum_flipped_kj_mol: r.chairs.gap == null ? null : kcal(r.chairs.there), this_chair_lower_by_kj_mol: r.chairs.gap == null ? null : kcal(r.chairs.gap), groups_without_a_value: r.chairs.missing.length ? r.chairs.missing : undefined } : undefined,
+        says: chairWords(r) || undefined, note: kindNote(r) || undefined, cannot_flip: r.held || undefined,
       })),
-      note: 'Estimated: A-values of cyclohexanes with one group, added up. Groups that touch each other, solvent and hydrogen bonds are not counted. A sum leaves out groups without a value.',
+      note: 'Estimated: A-values of cyclohexanes with one group, added up. Groups that touch each other, solvent and hydrogen bonds are not counted. A ring without cannot_flip may still be held by strain: flip_ring tries it.',
     };
   }
 

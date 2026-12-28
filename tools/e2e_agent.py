@@ -256,7 +256,7 @@ def main():
         hands = lambda: [[c['atom'], c['label']] for c in use('stereochemistry')['stereocentres']]
         before, shape, was = hands(), p.js('JSON.stringify([vesper.camera.state(), vesper.state.at])'), use('ring_conformation')
         r = was['rings'][0]
-        check('the ring is read out: a chair with both methyls equatorial', [r['ring'], len(r['atoms']), r['conformation'], [g['group'] for g in r['equatorial'] if g['group'] != 'H'], {g['group'] for g in r['axial']}, len(r['torsions']), r['can_flip']], [1, 6, 'Chair', ['CH₃', 'CH₃'], {'H'}, 6, True])
+        check('the ring is read out: a chair with both methyls equatorial', [r['ring'], len(r['atoms']), r['conformation'], [g['group'] for g in r['equatorial'] if g['group'] != 'H'], {g['group'] for g in r['axial']}, len(r['torsions']), 'cannot_flip' in r], [1, 6, 'Chair', ['CH₃', 'CH₃'], {'H'}, 6, False])
         check('with its puckering and the A-values', [0.45 < r['puckering']['q_angstrom'] < 0.7, min(r['puckering']['theta'], 180 - r['puckering']['theta']) < 15, r['chairs']['this_chair_lower_by_kj_mol'], {g['a_value_kj_mol'] for g in r['equatorial'] if g['group'] == 'CH₃'}], [True, True, 14.6, {7.3}])
         check('reading changes nothing', p.js('JSON.stringify([vesper.camera.state(), vesper.state.at])'), shape)
         at = p.js('vesper.state.at')
