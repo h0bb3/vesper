@@ -247,7 +247,7 @@ sub { font-size: .72em; line-height: 0; }
   #newman { align-self: start; }
   /* the whole drawing of a ring above its buttons, also with a bar of the system at the bottom */
   #card:has(.chair) { padding-top: 5px; }
-  #card:has(.chair) .head button:focus-visible { outline-offset: -2px; }      /* no room for it outside */
+  #card:has(.chair) .head button:focus-visible { outline-offset: -3px; }      /* no room for it outside */
   #card .chair { margin: 0 0 2px; padding-block: 2px; }
   #card .chair ~ .row { padding: 2px 0 5px; }
 }
