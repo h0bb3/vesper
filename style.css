@@ -195,6 +195,10 @@ sub { font-size: .72em; line-height: 0; }
 .cip svg { width: auto; max-width: 100%; }
 .rank { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-right: 4px; border-radius: 9px; font-size: 12px; font-weight: 700; color: var(--badge-ink); background: var(--cip4); }
 .rank.t0 { background: var(--cip1); } .rank.t1 { background: var(--cip2); } .rank.t2 { background: var(--cip3); }
+/* axial, equatorial and isoclinal, in the colours they have in the drawing and in 3D */
+.place { color: var(--cip4); font-weight: 650; }
+.place.t0 { color: var(--cip1); } .place.t1 { color: var(--cip2); } .place.t2 { color: var(--cip3); }
+#sheet-body .bands .place { display: inline; }
 .ranked { white-space: nowrap; margin-right: 8px; }
 /* the pH: the slider runs under the chart from its 0 to its 14 (EDGE in src/acidbase.js), its thumb 22 px wide */
 .ph-slide { display: block; appearance: none; -webkit-appearance: none; width: calc(100% - 32px); height: 34px; margin: 0 0 0 29px; background: none; cursor: ew-resize; touch-action: pan-y; }
@@ -231,6 +235,7 @@ sub { font-size: .72em; line-height: 0; }
   #card:has(.ph-row) { padding-bottom: 0; scroll-padding-bottom: 48px; }
   #card .ph-row { position: sticky; bottom: 0; margin-top: 2px; padding: 4px 0 6px; background: var(--panel-solid); }
   #card .ph-row .btn { height: 34px; }
+  #card .chair svg { height: 104px; }
   #card canvas { height: 76px; margin-top: 6px; }
   #newman svg { height: 104px; max-width: 140px; }
   #card:not([hidden]) + #hint { display: none; }

@@ -75,7 +75,7 @@ def main():
 
         check('the server says what it is', [agent.hello['serverInfo']['name'], agent.hello['protocolVersion']], ['vesper', '2025-06-18'])
         tools = [t['name'] for t in agent.ask('tools/list')['tools']]
-        check('it lists its tools', len(tools), 19)
+        check('it lists its tools', len(tools), 21)
         check('an unknown method is an error', agent.ask('nonsense').get('code'), -32601)
 
         # opening
@@ -251,6 +251,27 @@ def main():
         check('a single bond has none', use('export_molecule', format='stereo', bond=[b['ends'][0]['atom'], b['ends'][0]['priorities'][0]['atom']]), lambda t: 'no double bond with E or Z' in t)
         use('load_molecule', name='Water')
         check('water is achiral and has nothing to draw', [use('stereochemistry')['kind'], use('export_molecule', format='stereo')], lambda v: v[0] == 'Achiral' and 'no stereocentre' in v[1])
+        check('nor any ring of six', [use('ring_conformation')['rings'], use('flip_ring'), use('export_molecule', format='ring')], lambda v: v[0] == [] and all('no saturated' in t for t in v[1:]))
+        use('load_molecule', name='trans-1,2-Dimethylcyclohexane')
+        hands = lambda: [[c['atom'], c['label']] for c in use('stereochemistry')['stereocentres']]
+        before, shape, was = hands(), p.js('JSON.stringify([vesper.camera.state(), vesper.state.at])'), use('ring_conformation')
+        r = was['rings'][0]
+        check('the ring is read out: a chair with both methyls equatorial', [r['ring'], len(r['atoms']), r['conformation'], [g['group'] for g in r['equatorial'] if g['group'] != 'H'], {g['group'] for g in r['axial']}, len(r['torsions']), 'cannot_flip' in r], [1, 6, 'Chair', ['CH₃', 'CH₃'], {'H'}, 6, False])
+        check('with its puckering and the A-values', [0.45 < r['puckering']['q_angstrom'] < 0.7, min(r['puckering']['theta'], 180 - r['puckering']['theta']) < 15, r['chairs']['this_chair_lower_by_kj_mol'], {g['a_value_kj_mol'] for g in r['equatorial'] if g['group'] == 'CH₃'}], [True, True, 14.6, {7.3}])
+        check('reading changes nothing', p.js('JSON.stringify([vesper.camera.state(), vesper.state.at])'), shape)
+        at = p.js('vesper.state.at')
+        got = use('flip_ring', ring=1)
+        r = got['rings'][0]
+        check('flip_ring turns them axial, as one step', [got['flipped'], got['was'], r['conformation'], [g['group'] for g in r['axial'] if g['group'] != 'H'], r['chairs']['this_chair_lower_by_kj_mol'], p.js('vesper.state.at')], [1, 'Chair', 'Chair', ['CH₃', 'CH₃'], -14.6, at + 1])
+        check('R and S are kept', hands(), before)
+        check('the card shows it', p.js('document.querySelector("#card h3").textContent'), 'Chair')
+        check('its drawing', use('export_molecule', format='ring'), lambda t: t.startswith('<svg xmlns=') and 'axial: 2 × CH₃, 4 × H' in t)
+        use('undo')
+        check('undo brings it back (the puckering to the last decimal but one)', [[{k: v for k, v in r.items() if k not in ('puckering', 'torsions')}, [abs(x - y) < 0.3 for x, y in zip(r['torsions'], was['rings'][0]['torsions'])]] for r in use('ring_conformation')['rings']], [[{k: v for k, v in was['rings'][0].items() if k not in ('puckering', 'torsions')}, [True] * 6]])
+        check('a ring that is not there', use('flip_ring', ring=2), lambda t: 'There is no ring 2' in t)
+        use('load_molecule', name='Cholesterol')
+        at = p.js('vesper.state.at')
+        check('a trans-fused ring says why it cannot flip, and nothing changes', [use('flip_ring', ring=1), p.js('vesper.state.at')], lambda v: 'trans-fused' in v[0] and v[1] == at)
         use('load_molecule', name='Acetone')
         use('load_molecule', name='Chloroform')
         got = use('mass_spectrum')

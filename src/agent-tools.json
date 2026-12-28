@@ -153,17 +153,35 @@
     "inputSchema": { "type": "object", "properties": {} }
   },
   {
-    "name": "export_molecule",
-    "title": "Export the molecule",
-    "description": "The molecule as text: a MOL file (V2000), an XYZ file, a SMILES, an SVG drawing of its 2D skeletal formula (wedges at stereocentres), an SVG drawing of the Newman projection along a bond in the present shape, an SVG chart of the estimated infrared spectrum with its bands listed, an SVG chart of the estimated ¹H or ¹³C NMR spectrum with its signals listed, an SVG chart of the mass spectrum with its isotope pattern and its peaks listed, an SVG chart of the estimated UV–Vis spectrum with its bands listed and the colour, an SVG bioavailability radar with the drug-likeness profile listed, an SVG figure of one stereocentre (priority 4 pointing away, 1 → 2 → 3 clockwise for R) or double bond (E or Z) with its CIP priorities explained, an STL model for a 3D printer (ASCII, 12 mm to an angstrom, in the style and with the hydrogens that set_view shows; hundreds of kB, a few MB for a large molecule), or a link that opens it in Vesper for anyone.",
+    "name": "ring_conformation",
+    "title": "Read the ring conformations",
+    "description": "The shape of every six-membered ring of the molecule on the table that is not aromatic (at least one of its atoms has four electron domains), as it is now: Chair, Boat, Twist-boat, Half-chair or Planar, from the Cremer–Pople puckering (Q, theta, phi) with the six ring torsions. For each ring: its number for flip_ring and export_molecule, its atoms in order, and which groups are axial and which equatorial (isoclinal: between the two), each with the ring atom it stands on, its first atom, the face it is on as the ring is drawn (two groups on the same face are cis) and its A-value. For a chair that can flip also the A-values of what is axial, added up, in this chair and in the other: a rough estimate of which is lower, all null when a group has no value in the table. cannot_flip says why a ring cannot, where that follows from its bonds and faces; what only strain forbids is found by flip_ring. It changes nothing. export_molecule draws the ring.",
+    "inputSchema": { "type": "object", "properties": {} }
+  },
+  {
+    "name": "flip_ring",
+    "title": "Flip a ring",
+    "description": "Flips a six-membered ring into its other chair, so that every axial group becomes equatorial and the other way round, and lets the molecule settle: one step to undo. R, S, E and Z stay. A half-chair goes to its mirror image, a boat or twist-boat to the lower of the two chairs. A ring fused to it flips along where it must. Flat, bridged and trans-fused rings cannot flip: the answer says why and nothing is changed. Returns the rings as ring_conformation does.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "format": { "type": "string", "enum": ["mol", "xyz", "smiles", "svg", "newman", "ir", "nmr", "ms", "uv", "druglike", "stereo", "stl", "link"] },
+        "ring": { "type": "integer", "minimum": 1, "description": "Which ring, by its number in ring_conformation. Left out: the one the user has on the card, or else the first" }
+      }
+    }
+  },
+  {
+    "name": "export_molecule",
+    "title": "Export the molecule",
+    "description": "The molecule as text: a MOL file (V2000), an XYZ file, a SMILES, an SVG drawing of its 2D skeletal formula (wedges at stereocentres), an SVG drawing of the Newman projection along a bond in the present shape, an SVG chart of the estimated infrared spectrum with its bands listed, an SVG chart of the estimated ¹H or ¹³C NMR spectrum with its signals listed, an SVG chart of the mass spectrum with its isotope pattern and its peaks listed, an SVG chart of the estimated UV–Vis spectrum with its bands listed and the colour, an SVG bioavailability radar with the drug-likeness profile listed, an SVG figure of one stereocentre (priority 4 pointing away, 1 → 2 → 3 clockwise for R) or double bond (E or Z) with its CIP priorities explained, an SVG drawing of one six-membered ring (a chair, say) with its axial and equatorial groups in two colours, an STL model for a 3D printer (ASCII, 12 mm to an angstrom, in the style and with the hydrogens that set_view shows; hundreds of kB, a few MB for a large molecule), or a link that opens it in Vesper for anyone.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "format": { "type": "string", "enum": ["mol", "xyz", "smiles", "svg", "newman", "ir", "nmr", "ms", "uv", "druglike", "stereo", "ring", "stl", "link"] },
         "atom": { "type": "integer", "description": "For stereo: the index of a stereocentre with R or S. With neither atom nor bond it is the one the user has on the card, or else the first" },
         "bond": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2, "description": "For newman: the indices of the two bonded atoms, the front one first. Left out, it is the bond twist_bond turned last, if it is still shown. For stereo: the two atoms of a double bond with E or Z" },
         "dilute": { "type": "boolean", "description": "For ir: as in a dilute solution, where O–H and N–H give sharp bands of their own, instead of the pure compound, where hydrogen bonds to their neighbours make them broad" },
-        "nucleus": { "type": "string", "enum": ["1H", "13C"], "description": "For nmr: which spectrum. Left out: 1H" }
+        "nucleus": { "type": "string", "enum": ["1H", "13C"], "description": "For nmr: which spectrum. Left out: 1H" },
+        "ring": { "type": "integer", "minimum": 1, "description": "For ring: its number in ring_conformation. Left out: the one the user has on the card, or else the first" }
       },
       "required": ["format"]
     }

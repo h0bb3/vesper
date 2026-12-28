@@ -194,7 +194,7 @@ export class Scene {
     this.dashed = [];     // { bond, from, to }: where the dashes of each run
     this.lit = new Set(); // opts.lit, for the tests
     this.dim = new Set(); // opts.dim, also for labels
-    this.ranks = [];      // { atom, text, x, y }: the CIP priorities that drawOverlay wrote
+    this.ranks = [];      // { atom, text, x, y }: the CIP priorities, or ax and eq, that drawOverlay wrote
     this.marks = [];      // { atom, text, x, y }: the δ+ and δ− that drawOverlay wrote
   }
 
@@ -406,7 +406,7 @@ export function pickDashes(camera, scene, x, y, slack, style) {
 }
 
 /** The flat layer: element symbols, charges, δ+ and δ− (when the scene has a dipole), R and S, measurements.
- *  opts: { labels: 'none' | 'hetero' | 'all', stereo: Map atom or bond to text, measure: [atom…], ranks: { from: a point, list: [{ atom, text, tone }…] } CIP priorities, group: the point group to name in the corner, theme, ratio } */
+ *  opts: { labels: 'none' | 'hetero' | 'all', stereo: Map atom or bond to text, measure: [atom…], ranks: { from: a point, list: [{ atom, text, tone }…] } CIP priorities, or the places of the groups on a ring, group: the point group to name in the corner, theme, ratio } */
 export function drawOverlay(ctx, camera, scene, opts) {
   const { theme } = opts;
   ctx.setTransform(opts.ratio, 0, 0, opts.ratio, 0, 0);

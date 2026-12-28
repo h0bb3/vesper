@@ -7,6 +7,7 @@ import { ForceField, KJ } from './forcefield.js';
 import * as build from './builder.js';
 import { EL } from './periodic.js';
 import { siteWords, stereoDetails, stereoLabels, stereoSites, stereoSvg } from './stereo.js';
+import { chairWords, kindNote, ringConformations, ringSvg } from './rings.js';
 import { records, writeMol, writeXyz, toSmiles, unpack } from './formats.js';
 import { skeletalSvg } from './skeletal.js';
 import { newman, newmanSvg } from './newman.js';
@@ -198,6 +199,31 @@ export function createAgent(app, tools) {
       if (!site) throw new Error('This molecule has no stereocentre with R or S and no double bond with E or Z');
     }
     return stereoSvg(site, { title });
+  }
+
+  /** Every six-membered ring that is not aromatic, with what stands axial and equatorial. */
+  function ringsOf(mol) {
+    const list = ringConformations(mol), kcal = (x) => round(x * KJ, 1);
+    if (!list.length) return { rings: [], note: 'This molecule has no saturated or partly saturated six-membered ring' };
+    const groups = (r, place) => r.groups.filter((g) => g.place === place).map((g) => ({ ring_atom: g.at.i, group: g.text, atom: g.atom.i, face: g.above ? 'up' : 'down', a_value_kj_mol: g.a == null ? null : kcal(g.a), goes_on_in_another_ring: g.ring || undefined }));
+    return {
+      rings: list.map((r, k) => ({
+        ring: k + 1, atoms: r.atoms.map((a) => a.i), conformation: r.kind, near_an_envelope: r.envelope || undefined,
+        puckering: { q_angstrom: round(r.Q, 3), theta: round(r.theta, 1), phi: round(r.phi, 1) }, torsions: r.torsions.map((t) => round(t, 1)),
+        axial: groups(r, 'axial'), equatorial: groups(r, 'equatorial'), isoclinal: r.groups.some((g) => g.place === 'isoclinal') ? groups(r, 'isoclinal') : undefined,
+        chairs: r.chairs ? { axial_sum_here_kj_mol: r.chairs.gap == null ? null : kcal(r.chairs.here), axial_sum_flipped_kj_mol: r.chairs.gap == null ? null : kcal(r.chairs.there), this_chair_lower_by_kj_mol: r.chairs.gap == null ? null : kcal(r.chairs.gap), groups_without_a_value: r.chairs.missing.length ? r.chairs.missing : undefined } : undefined,
+        says: chairWords(r) || undefined, note: kindNote(r) || undefined, cannot_flip: r.held || undefined,
+      })),
+      note: 'Estimated: A-values of cyclohexanes with one group, added up. Groups that touch each other, solvent and hydrogen bonds are not counted. A ring without cannot_flip may still be held by strain: flip_ring tries it.',
+    };
+  }
+
+  /** The number, from 0, of the ring asked for (counted from 1), else of the one on the card, else of the first. */
+  function ringAt(asked) {
+    const list = ringConformations(state.mol), { groups } = state;
+    if (!list.length) throw new Error('This molecule has no saturated or partly saturated six-membered ring');
+    if (asked != null && !(Number.isInteger(asked) && list[asked - 1])) throw new Error(`There is no ring ${asked}: ring_conformation lists ${list.length}, counted from 1`);
+    return asked != null ? asked - 1 : Math.max(0, groups?.ring && groups.version === state.mol.version ? list.findIndex((r) => r.key === groups.on) : 0);
   }
 
   /** The physical and chemical profile: Lipinski, Veber, TPSA, the estimated LogP and what each one counts. */
@@ -474,13 +500,26 @@ export function createAgent(app, tools) {
       return stereoOf(state.mol);
     },
 
+    ring_conformation() {
+      filled();
+      return ringsOf(state.mol);
+    },
+
+    async flip_ring({ ring }) {
+      filled();
+      const at = ringAt(ring), was = ringConformations(state.mol)[at].kind, why = app.flip(at);
+      if (why) throw new Error(why);
+      await rest();
+      return { flipped: at + 1, was, ...ringsOf(state.mol), strain_energy_kj_mol: round(new ForceField(state.mol).energy() * KJ, 1) };
+    },
+
     take_picture: () => ({ image: app.picture().toDataURL('image/png').split(',')[1] }),
 
-    export_molecule({ format, atom, bond, dilute, nucleus }) {
+    export_molecule({ format, atom, bond, dilute, nucleus, ring }) {
       filled();
       const title = state.name || formulaText(state.mol);
-      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), newman: () => newmanDrawing(bond, title), ir: () => irDrawing(!!dilute, title), nmr: () => nmrDrawing(nucleus, title), ms: () => msDrawing(title), uv: () => uvDrawing(title), druglike: () => drugDrawing(title), stereo: () => stereoDrawing(atom, bond, title), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
-      if (!write) throw new Error('format is mol, xyz, smiles, svg, newman, ir, nmr, ms, uv, druglike, stereo, stl or link');
+      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), newman: () => newmanDrawing(bond, title), ir: () => irDrawing(!!dilute, title), nmr: () => nmrDrawing(nucleus, title), ms: () => msDrawing(title), uv: () => uvDrawing(title), druglike: () => drugDrawing(title), stereo: () => stereoDrawing(atom, bond, title), ring: () => ringSvg(ringConformations(state.mol)[ringAt(ring)], { title }), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
+      if (!write) throw new Error('format is mol, xyz, smiles, svg, newman, ir, nmr, ms, uv, druglike, stereo, ring, stl or link');
       return { text: write() };
     },
 
@@ -525,7 +564,7 @@ export function createAgent(app, tools) {
     return describe();
   }
 
-  const QUIET = ['get_molecule', 'list_examples', 'take_picture', 'nmr_spectrum', 'mass_spectrum', 'uv_vis_spectrum', 'drug_likeness', 'stereochemistry', 'export_molecule'];      // these change nothing on the screen
+  const QUIET = ['get_molecule', 'list_examples', 'take_picture', 'nmr_spectrum', 'mass_spectrum', 'uv_vis_spectrum', 'drug_likeness', 'stereochemistry', 'ring_conformation', 'export_molecule'];      // these change nothing on the screen
 
   async function command(name, args) {
     const tool = tools.find((t) => t.name === name);
