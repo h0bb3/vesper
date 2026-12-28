@@ -284,5 +284,7 @@ test('a row of rings with ten centres without a label: achiral, and that meso wa
   for (let k = 0; k < 400; k++) { last = add(6, [20.5 + k * 1.27, k % 2 * 0.8, 0], last); }
   const m = table(atoms, bonds), t = performance.now(), got = stereoKind(m), ms = performance.now() - t;
   note(`five rings and a chain, ${atoms.length} atoms: ${ms.toFixed(0)} ms`);
-  equal(got.kind, 'Achiral'); ok(got.why.includes('not tried whether it is meso'), got.why); ok(ms < 1500, `${ms} ms`);
+  equal(got.kind, 'Achiral'); ok(got.why.includes('not tried whether it is meso'), got.why);
+  const back = table(atoms.slice().reverse(), bonds.map(([a, b, o]) => [atoms.length - 1 - a, atoms.length - 1 - b, o]));
+  equal(stereoKind(back), got, 'the atoms in the other order'); ok(ms < 1500, `${ms} ms`);
 });

@@ -325,10 +325,15 @@ export function stereoSites(mol) {
 function isMeso(mol) {
   if (stereoSites(mol).some((s) => s.atom && !s.shares)) return true;
   if (hands(mol).filter((f) => f.centre).length < 2) return false;      // a long chain: nothing to look for, and centresOf is slow
-  const even = evenEnds(mol).centres, all = [...centresOf(mol)].filter((a) => !even.has(a)), list = all.slice(0, 30);
-  const patterns = 2 ** Math.max(0, all.length - 1), most = Math.min(patterns, 1 + Math.ceil(5000 / mol.atoms.length), 256);      // a try takes longer in a large molecule
-  for (let k = 1; k < most; k++) if (ownMirror(mol, new Set(list.filter((_, n) => k >> n & 1))) === false) return true;
-  return most < patterns ? null : false;
+  const even = evenEnds(mol).centres, list = [...centresOf(mol)].filter((a) => !even.has(a)), n = list.length;
+  const handed = (turned) => ownMirror(mol, new Set(turned)) === false, size = mol.atoms.length;      // a try takes longer in a large molecule
+  // which patterns are tried goes by numbers only, never by the order of the atoms: all, or every one and two centres, or none
+  if (n <= 9 && 2 ** (n - 1) * size <= 12000) {
+    for (let k = 1; k < 2 ** (n - 1); k++) if (handed(list.filter((_, at) => k >> at & 1))) return true;
+    return false;
+  }
+  if (n * (n + 1) / 2 * size <= 12000) for (let x = 0; x < n; x++) for (let y = x; y < n; y++) if (handed([list[x], list[y]])) return true;
+  return n < 2 ? false : null;
 }
 
 /** 'Chiral', 'Meso' or 'Achiral', or null when it cannot be told, and why: { kind, why }. */
@@ -340,9 +345,9 @@ export function stereoKind(mol) {
   if (flattened(mol)) return { kind: null, why: 'a sulfur here is drawn S⁺ beside a double bond or an aromatic ring, and Vesper lays such a sulfur flat, though a real sulfoxide or sulfonium ion has a hand. Drawn as S=O a sulfoxide keeps it' };
   const each = pieces.length > 1 ? pieces.map(alone) : [mol];
   if (each.length > 1 && each.some((m) => isOwnMirror(m) === false)) return { kind: 'Achiral', why: 'as a whole: each chiral molecule here has its mirror image beside it' };
-  const meso = each.map(isMeso);
-  if (meso.includes(true)) return { kind: 'Meso', why: `it has stereocentres${labelled ? '' : ', though the first CIP rule cannot label them'}, yet the mirror image is the same molecule: achiral` };
-  return { kind: 'Achiral', why: `the mirror image is the same molecule${meso.includes(null) ? '. It has so many centres without a label that Vesper has not tried whether it is meso' : ''}` };
+  let open = false;
+  if (each.some((m) => { const is = isMeso(m); open ||= is === null; return is; })) return { kind: 'Meso', why: `it has stereocentres${labelled ? '' : ', though the first CIP rule cannot label them'}, yet the mirror image is the same molecule: achiral` };
+  return { kind: 'Achiral', why: `the mirror image is the same molecule${open ? '. It has so many centres without a label that Vesper has not tried whether it is meso' : ''}` };
 }
 
 /** Whether a sulfur with three different groups and a lone pair, which has a hand in reality, lies flat here (see `conj` in perceive). */
