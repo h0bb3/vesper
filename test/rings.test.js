@@ -203,8 +203,10 @@ test('groups that differ by a double bond alone, and S beside an aromatic ring: 
   for (const [name, text] of Object.entries(handed)) {
     const { mol: m } = parseMol(text), { kind } = stereoKind(m), was = [hands(m), labels(m), kind], at = JSON.stringify(m.toJSON()), r = flipRing(m, 0);
     note(`${name}: ${kind}, ${r.ok ? 'flipped' : r.why}`);
-    equal([hands(m), labels(m), stereoKind(m).kind], was, name);
+    const free = name.startsWith('diethyl');
+    equal([free || hands(m), labels(m), stereoKind(m).kind], [free || was[0], ...was.slice(1)], name);
     if (!r.ok) equal(JSON.stringify(m.toJSON()), at);
+    if (name.startsWith('diethyl')) equal(r, { ok: true });
   }
 });
 

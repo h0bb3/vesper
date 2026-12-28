@@ -206,22 +206,28 @@ function whyHeld(mol, { atoms, kind, groups }) {
 
 // ---- the flip
 
-/** S or P with three neighbours and a lone pair, which keeps its hand (N turns over by itself), unless two of the three are the same small group.
- *  Also beside an aromatic ring, where perceive lets the ring share the lone pair (see `hands` in stereo.js). */
-function handed(a, info) {
-  if ((a.el !== 16 && a.el !== 15) || a.bonds.length !== 3 || info.lp !== 1) return false;
-  const kinds = a.bonds.map((bond) => {
-    const n = other(bond, a), ends = n.bonds.filter((b) => b !== bond), sign = (x, b) => `${x.el}.${x.q}.${b.order}`;
-    return ends.every((b) => other(b, n).bonds.length === 1) ? [sign(n, bond), ...ends.map((b) => sign(other(b, n), b)).sort()].join() : n;
-  });
-  return new Set(kinds).size === 3;
+/** The S and P with three neighbours and a lone pair that have a hand to keep (N turns over by itself): those in a ring, and those with three different
+ *  groups. Also beside an aromatic ring, where perceive lets the ring share the lone pair (see `hands` in stereo.js). Groups are the same when their
+ *  atoms cannot be told apart by what is round them, however far off: every atom's class is split by those of its neighbours until none splits more. */
+function handed(mol) {
+  const d = perceive(mol), list = mol.atoms.filter((a) => (a.el === 16 || a.el === 15) && a.bonds.length === 3 && d.atom[a.i].lp === 1);
+  if (list.every((a) => d.atom[a.i].inRing)) return new Set(list);
+  const marks = stereoLabels(mol), order = (b) => `${d.bond.get(b).aromatic ? 1.5 : b.order}${marks.get(b) || ''}`;
+  let kind = mol.atoms.map((a) => `${a.el}.${a.q}.${marks.get(a) || ''}`);
+  for (let count = 0; ;) {
+    const seen = new Map(), next = mol.atoms.map((a) => [kind[a.i], ...a.bonds.map((b) => `${order(b)}:${kind[other(b, a).i]}`).sort()].join());
+    kind = next.map((k) => { if (!seen.has(k)) seen.set(k, seen.size); return seen.get(k); });
+    if (seen.size === count) break;
+    count = seen.size;
+  }
+  return new Set(list.filter((a) => d.atom[a.i].inRing || new Set(a.bonds.map((b) => `${order(b)}:${kind[other(b, a).i]}`)).size === 3));
 }
 
-/** The hand of every atom with four neighbours, and of S and P with three, and every E and Z. */
-const handsOf = (mol) => [
+/** The hand of every atom with four neighbours, and of those in `three`, and every E and Z. */
+const handsOf = (mol, three) => [
   ...mol.atoms.map((a) => {
-    const n = a.bonds.length, v = n === 4 ? corner(neighbours(a)) : handed(a, perceive(mol).atom[a.i]) ? corner([a, ...neighbours(a)]) : 0;
-    return Math.abs(v) > (n === 4 ? FLAT : 0.05) ? Math.sign(v) : 0;
+    const four = a.bonds.length === 4, v = four ? corner(neighbours(a)) : three.has(a) ? corner([a, ...neighbours(a)]) : 0;
+    return Math.abs(v) > (four ? FLAT : 0.05) ? Math.sign(v) : 0;
   }),
   ...[...stereoLabels(mol)].filter(([x]) => x.order).map(([x, t]) => `${x.a.i}-${x.b.i}${t}`),
 ].join();
@@ -286,10 +292,10 @@ export function flipRing(mol, index) {
   if (!atoms) return no('There is no such ring');
   const before = read(mol, atoms);
   if (before.held) return no(before.held);
-  const copy = mol.clone(), mine = sixRings(copy), ring = mine[index], hands = handsOf(copy), boat = isBoat(before);
+  const copy = mol.clone(), mine = sixRings(copy), ring = mine[index], three = handed(copy), hands = handsOf(copy, three), boat = isBoat(before);
   const now = (r) => kindOf(puckering(r)), chairs = mine.filter((r) => r !== ring && now(r) === 'Chair');
   const good = () => {
-    if (handsOf(copy) !== hands || now(ring) !== (boat ? 'Chair' : before.kind)) return false;
+    if (handsOf(copy, three) !== hands || now(ring) !== (boat ? 'Chair' : before.kind)) return false;
     const { z } = puckering(ring), size = (list) => Math.hypot(...list);
     return boat || z.reduce((s, h, j) => s + h * before.z[j], 0) < -0.5 * size(z) * size(before.z);
   };
@@ -313,7 +319,7 @@ export function flipRing(mol, index) {
     }
     if (best) copy.atoms.forEach((a, k) => { a.p = best.at[k]; });
   }
-  if (!good() && handsOf(copy) !== hands) return no('Vesper found no way to flip this ring that keeps every R, S, E and Z');
+  if (!good() && handsOf(copy, three) !== hands) return no('Vesper found no way to flip this ring that keeps every R, S, E and Z');
   if (!good() && now(ring) === 'Planar') return no('This ring settles flat: there is no other shape to flip it to');
   if (!good()) return no(boat ? 'The rest of the molecule holds this ring: it does not stay in a chair' : 'The rest of the molecule holds this ring: flipped, it does not stay so');
   mol.atoms.forEach((a, k) => { a.p = [...copy.atoms[k].p]; });
