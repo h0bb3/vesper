@@ -76,9 +76,10 @@ export function tpsa(mol) {
       }
       const ring3 = d.atom[a.i].rings.some((r) => d.rings[r].atoms.length === 3);
       const h = hydrogens(a).length, aromatic = d.atom[a.i].aromatic;
-      const row = TPSA_TABLE.find(([el, nh, q, arom, want]) => el === a.el && nh === h && q === a.q && arom === aromatic
-        && (want.s || 0) === bonds.s && (want.d || 0) === bonds.d && (want.t || 0) === bonds.t && (want.a || 0) === bonds.a
-        && !!want.ring3 === ring3);
+      const fits = ([el, nh, q, arom, want]) => el === a.el && nh === h && q === a.q && arom === aromatic
+        && (want.s || 0) === bonds.s && (want.d || 0) === bonds.d && (want.t || 0) === bonds.t && (want.a || 0) === bonds.a;
+      // The table has its own row for an N in a three-membered ring. Where it has none, as for S, the ordinary row holds.
+      const row = (ring3 && TPSA_TABLE.find((r) => fits(r) && r[4].ring3)) || TPSA_TABLE.find((r) => fits(r) && !r[4].ring3);
       if (!row) { missing.push(`${EL[a.el].sym}${h ? `H${h > 1 ? SUBS[h] : ''}` : ''}${a.q ? (a.q > 0 ? '⁺' : '⁻') : ''} with ${bondWords(bonds)}`); continue; }
       area = row[5];
     }
@@ -100,10 +101,9 @@ const LOGP = {
   H1: 0.123, H2: -0.2677, H3: 0.2142, H4: 0.298, HS: 0.1125,
   N1: -1.019, N2: -0.7096, N3: -1.027, N4: -0.5188, N5: 0.08387, N6: 0.1836, N7: -0.3187, N8: -0.4458,
   N9: 0.01508, N10: -1.95, N11: -0.3239, N12: -1.119, N13: -0.3396, N14: 0.2887, NS: -0.4806,
-  O1: 0.1552, O2: -0.2893, O3: -0.0684, O4: -0.4195, O5: 0.0335, O6: -0.3339, O7: -1.189,
+  O1: 0.1552, O2: -0.2893, O3: -0.0684, O4: -0.4195, O5: 0.0335, O6: -0.3339, O7: -1.189, O8: 0.1788,
   O9: -0.1526, O10: 0.1129, O11: 0.4833, O12: -1.326, OS: -0.1188,
-  F: 0.4202, Cl: 0.6895, Br: 0.8456, I: 0.8857, P: 0.8612, S1: 0.6482, S2: -0.7779, S3: 0.6237,
-  Me: -0.3808,
+  F: 0.4202, Cl: 0.6895, Br: 0.8456, I: 0.8857, Hal: -2.996, P: 0.8612, S1: 0.6482, S2: -0.0024, S3: 0.6237,
 };
 
 /** Which type of the paper an atom is. The types are tried as the paper has them: the first that fits wins. */
@@ -116,9 +116,14 @@ export function logPType(mol, a) {
     const to = near[0];
     if (!to) return 'HS';
     if (to.el === 6 || to.el === 1) return 'H1';
-    if (to.el === 8) return onCarbonyl(to) || neighbours(to).some((x) => [7, 8, 15, 16].includes(x.el)) ? 'H4' : 'H2';
-    if (to.el === 7) return neighbours(to).some(isOxo) && to.q > 0 ? 'H4' : 'H3';
-    return 'HS';
+    if (to.el === 8) {
+      const on = neighbours(to).filter((x) => x !== a);
+      if (on.some((x) => x.el === 7)) return 'H3';                            // [#1]O[#7]
+      if (onCarbonyl(to) || on.some((x) => x.el === 8 || x.el === 16)) return 'H4';   // [#1]OC=[#6,#7,O,S], [#1]O[O,S]
+      return 'H2';
+    }
+    if (to.el === 7) return 'H3';                                             // [#1][#7]
+    return 'H2';                                                              // [#1][!C;!N;!O]
   }
   if (a.el === 6) {
     if (info.aromatic) {
@@ -146,7 +151,11 @@ export function logPType(mol, a) {
   }
   if (a.el === 7) {
     if (info.aromatic) return a.q > 0 ? 'N12' : 'N11';
-    if (a.q) return hs ? 'N10' : a.bonds.length === 4 ? 'N13' : 'N14';
+    if (a.q) {
+      if (hs) return 'N10';                                                   // [NH3,NH2,NH;+]
+      if (a.q < 0 || highest === 3) return 'N14';                             // [N;-], [N;+]#[A;!#1]
+      return heavyNeighbours(a).length === 4 || highest === 2 ? 'N13' : 'NS';  // the nitro N is N13
+    }
     if (highest === 3) return 'N9';
     if (highest === 2) return hs ? 'N5' : 'N6';
     const aryl = aromaticNear.length > 0;
@@ -155,26 +164,42 @@ export function logPType(mol, a) {
     return aryl ? 'N8' : 'N7';
   }
   if (a.el === 8) {
-    if (info.aromatic) return 'O1';
-    if (a.q < 0) return onCarbonyl(a) ? 'O12' : 'O5';
-    if (highest === 2) {
-      const to = near.find((x) => orderTo(a, x) === 2);
-      if (!to) return 'OS';
-      if (to.el === 7) return 'O5';
-      if (to.el === 16) return 'O6';
-      if (to.el === 15) return 'O7';
-      if (to.el === 6) {
-        if (neighbours(to).some((x) => x !== a && (x.el === 7 || x.el === 8 || x.el === 16))) return 'O11';
-        return neighbours(to).some((x) => d.atom[x.i].aromatic) ? 'O10' : 'O9';
-      }
-      return 'OS';
+    if (info.aromatic) return 'O1';                                           // [o]
+    if (hs) return 'O2';                                                      // [OH,OH2]
+    const to = near.find((x) => orderTo(a, x) === 2);
+    if (!to) {
+      if (a.q >= 0) return aromaticNear.length ? 'O4' : 'O3';                 // an ether, aromatic or not
+      if (onCarbonyl(a)) return 'O12';                                        // [O-]C(=O)
+      const only = near[0];
+      if (!only) return 'OS';
+      if (only.el === 7) return 'O5';                                         // [OX1;-][#7], the nitro O⁻
+      if (only.el === 16) return 'O6';                                        // [OX1;-][#16]
+      return 'O7';                                                            // [OX1;-][!#1;!N;!S]
     }
-    if (hs) return 'O2';
-    return aromaticNear.length ? 'O4' : 'O3';
+    if (to.el === 7 || to.el === 8) return 'O5';                              // [O]=[#7,#8]
+    if (to.el === 16) return 'O6';                                            // [O]=[#16]
+    if (to.el !== 6) return 'OS';                                             // O=P falls through to [#8]
+    if (d.atom[to.i].aromatic) return 'O8';                                   // [O]=c
+    const on = neighbours(to).filter((x) => x !== a && x.el !== 1), ch = hydrogens(to).length > 0;
+    const soft = (x) => x.el === 6 && !d.atom[x.i].aromatic, aryl = (x) => d.atom[x.i].aromatic;
+    const pair = (one, two) => on.some((x) => one(x) && on.some((y) => y !== x && two(y)));
+    const heavy2 = (x) => !aryl(x);
+    if (ch && on.some(soft)) return 'O9';                                     // [O]=[CH]C
+    if (pair(soft, heavy2)) return 'O9';                                      // [O]=C(C)([A;!#1])
+    if (ch && on.some((x) => x.el === 7 || x.el === 8)) return 'O9';          // [O]=[CH][N,O]
+    if (!on.length) return 'O9';                                              // [O]=[CH2], [O]=[CX2]=O
+    if (ch && on.some((x) => x.el === 6 && aryl(x))) return 'O10';            // [O]=[CH]c
+    if (pair((x) => x.el === 6, aryl)) return 'O10';                          // [O]=C([C,c])[a;!#1]
+    if (pair((x) => x.el === 6 && aryl(x), heavy2)) return 'O10';             // [O]=C(c)[A;!#1]
+    if (pair((x) => x.el !== 6, (x) => x.el !== 6)) return 'O11';             // [O]=C([!#1;!#6])[!#1;!#6]
+    return 'OS';
   }
-  if (a.el === 16) return info.aromatic ? 'S3' : a.q ? 'S2' : 'S1';
+  if (a.el === 16) {
+    if (info.aromatic) return 'S3';                                           // [s;a]
+    return a.q || near.some((x) => orderTo(a, x) === 2 && [7, 8, 15, 16].includes(x.el)) ? 'S2' : 'S1';
+  }
   if (a.el === 15) return 'P';
-  if ([9, 17, 35, 53].includes(a.el)) return EL[a.el].sym;
+  if ([9, 17, 35, 53].includes(a.el)) return a.q < 0 ? 'Hal' : EL[a.el].sym;
   return null;
 }
 
@@ -195,8 +220,9 @@ export function logP(mol) {
 // ---- bonds that can turn, and how saturated the carbons are
 
 /** The rotatable bonds: single bonds outside rings between two heavy atoms that each carry another heavy atom, and that
- *  are not part of a triple bond. The same count as PubChem's. { count, bonds: [bond…], atoms, amides: how many of them
- *  are the C–N of an amide, which turns slowly }. */
+ *  are not part of a triple bond. The C–N of an amide is left out, as PubChem and RDKit leave it out: the bond has a
+ *  double-bond character of its own and does not turn freely. { count, bonds: [bond…], atoms, amides: how many were
+ *  left out for that reason }. */
 export function rotatableBonds(mol) {
   const d = perceive(mol), bonds = [], atoms = new Set();
   let amides = 0;
@@ -206,10 +232,10 @@ export function rotatableBonds(mol) {
     if (!heavy(a) || !heavy(z)) continue;
     if (heavyNeighbours(a).length < 2 || heavyNeighbours(z).length < 2) continue;
     if ([a, z].some((x) => x.bonds.some((o) => o.order === 3))) continue;
+    const n = a.el === 7 ? a : z.el === 7 ? z : null, c = n && other(b, n);
+    if (n && c && carbon(c) && neighbours(c).some(isOxo)) { amides++; continue; }   // an amide C–N: left out
     bonds.push(b);
     atoms.add(a); atoms.add(z);
-    const n = a.el === 7 ? a : z.el === 7 ? z : null, c = n && other(b, n);
-    if (n && c && carbon(c) && neighbours(c).some(isOxo)) amides++;
   }
   return { count: bonds.length, bonds, atoms: [...atoms], amides };
 }
@@ -265,8 +291,8 @@ export function drugProfile(mol) {
   veber.pass = !veber.violations;
   const { gives, takes } = hbondAtoms(mol);
   const marks = [
-    { key: 'tpsa', name: 'Polar surface', says: `${polar.total.toFixed(1)} Å² from ${plural(polar.atoms.length, 'nitrogen and oxygen atom')}${polar.sulfur ? `; with sulfur and phosphorus, as PubChem counts them, ${polar.withSP.toFixed(1)} Å²` : ''}`, atoms: polar.atoms, bonds: [] },
-    { key: 'rot', name: 'Rotatable bonds', says: rot.count ? `${plural(rot.count, 'single bond')} outside rings that can turn${rot.amides ? `, ${rot.amides} of them the C–N of an amide, which turns slowly` : ''}` : 'No bond outside a ring can turn here', atoms: rot.atoms, bonds: rot.bonds },
+    { key: 'tpsa', name: 'Polar surface', says: `${polar.total.toFixed(1)} Å² from ${plural(polar.atoms.length, 'nitrogen and oxygen atom')}${polar.sulfur ? `, or ${polar.withSP.toFixed(1)} Å² counting S and P` : ''}`, atoms: polar.atoms, bonds: [] },
+    { key: 'rot', name: 'Rotatable bonds', says: rot.count ? `${plural(rot.count, 'single bond')} outside rings turn${rot.amides ? `; ${plural(rot.amides, 'amide C–N')} does not` : ''}` : 'No bond outside a ring can turn here', atoms: rot.atoms, bonds: rot.bonds },
     { key: 'hbd', name: 'H-bond donors', says: `${plural(hb.donors, 'hydrogen')} on N, O or F`, atoms: gives.flatMap((h) => [h, ...neighbours(h)]), bonds: gives.flatMap((h) => h.bonds) },
     { key: 'hba', name: 'H-bond acceptors', says: `${plural(hb.acceptors, 'N, O or F atom')} with a free lone pair`, atoms: takes, bonds: [] },
   ].filter((m) => m.atoms.length);
@@ -306,9 +332,9 @@ export function drugNotes(mol) {
   const out = [], p = drugProfile(mol), d = perceive(mol);
   if (p.tpsa.missing.length) out.push(`Ertl's table has no area for ${p.tpsa.missing.join(', ')}: ${p.tpsa.missing.length === 1 ? 'that atom is' : 'those atoms are'} not counted.`);
   if (p.logpMissing.length) out.push(`Wildman and Crippen give no contribution for ${p.logpMissing.join(', ')}, so the LogP is low by what ${p.logpMissing.length === 1 ? 'that element' : 'those elements'} would add.`);
-  if (mol.atoms.some((a) => a.q) && mol.pieces().length === 1) out.push('This is an ion: both rules were set on neutral molecules, and a charge changes how a molecule crosses a membrane.');
+  if (mol.atoms.reduce((n, a) => n + (a.q || 0), 0) !== 0 && mol.pieces().length === 1) out.push('This is an ion: both rules were set on neutral molecules, and a charge changes how a molecule crosses a membrane.');
   if (!mol.atoms.some(carbon)) out.push('This is not an organic molecule, and the rules were set on drug candidates.');
-  if (p.rotatable.amides) out.push('The C–N of an amide turns slowly, but is counted here, as PubChem counts it.');
+  if (p.rotatable.amides) out.push(`${plural(p.rotatable.amides, 'amide C–N')} ${p.rotatable.amides === 1 ? 'is' : 'are'} left out of the bonds that turn, as PubChem leaves ${p.rotatable.amides === 1 ? 'it' : 'them'} out: the bond has a double-bond character of its own.`);
   if (d.rings.some((r) => r.aromatic && r.atoms.some((a) => neighbours(a).some(isOxo)))) out.push('A ring with a C=O in it (caffeine, uracil) is taken as aromatic here, which can put its TPSA a few Å² above the published value.');
   return out.join(' ');
 }
@@ -332,11 +358,22 @@ export function layRadar(axes, { width = 960, height = 420, top = 0, room = 24 }
   };
   /** Where axis k lies at a share r of the way out; `out` instead puts it that many pixels beyond the ring. */
   const point = (k, r, out = 0) => (out ? at(k, (radius + out) / radius) : at(k, r));
-  return { cx, cy, radius, point };
+  /** The corners of the sector around axis k, out to `out` pixels beyond the ring: a tap zone the whole axis answers to. */
+  const sector = (k, out = LABEL + 8) => {
+    const step = (2 * Math.PI) / Math.max(1, axes.length), far = radius + out;
+    const angle = -Math.PI / 2 + step * k;
+    return [[cx, cy], ...[-0.5, 0, 0.5].map((h) => [cx + Math.cos(angle + step * h) * far, cy + Math.sin(angle + step * h) * far])];
+  };
+  return { cx, cy, radius, point, sector };
 }
 
 /** The mark in 3D that an axis of the radar stands for, where there is one: tapping the axis lights those atoms. */
-export const AXIS_MARK = { polar: 'tpsa', flex: 'rot', hbond: 'hbd' };
+export const AXIS_MARK = { polar: ['tpsa'], flex: ['rot'], hbond: ['hbd', 'hba'] };
+
+/** The mark an axis of the radar lights in 3D, or null: the first of AXIS_MARK that this molecule has. */
+export function axisMark(profile, key) {
+  return (AXIS_MARK[key] || []).find((m) => (profile.marks || []).some((x) => x.key === m)) || null;
+}
 
 const path = (points) => `M${points.map(([x, y]) => `${n1(x)} ${n1(y)}`).join('L')}Z`;
 
@@ -356,7 +393,7 @@ export function drugSvg(profile, { title = '', page = false, width = 960, height
   const zone = `<path d="${path(axes.map((a, k) => point(k, a.band[1])))}${path(axes.map((a, k) => point(k, a.band[0])).reverse())}" fill="${hue.zone}" fill-rule="evenodd" opacity="0.16"/>
 <path d="${path(axes.map((a, k) => point(k, a.band[1])))}" fill="none" stroke="${hue.zone}" stroke-width="1" stroke-dasharray="3 3"/>`;
   const shape = `<path class="curve" d="${path(axes.map((a, k) => point(k, a.at)))}" fill="${hue.shape}" fill-opacity="0.22" stroke="${hue.shape}" stroke-width="${page ? 1.8 : 2}" stroke-linejoin="round"/>`;
-  const dots = axes.map((a, k) => { const [x, y] = point(k, a.at), lit = on && AXIS_MARK[a.key] === on; return `<circle cx="${n1(x)}" cy="${n1(y)}" r="${lit ? 4.5 : 2.8}" fill="${hue.shape}"/>`; }).join('');
+  const dots = axes.map((a, k) => { const [x, y] = point(k, a.at), lit = on && axisMark(profile, a.key) === on; return `<circle cx="${n1(x)}" cy="${n1(y)}" r="${lit ? 4.5 : 2.8}" fill="${hue.shape}"/>`; }).join('');
   const labels = axes.map((a, k) => {
     const [x, y] = point(k, 0, LABEL), mid = Math.abs(x - lay.cx) < 2;
     const anchor = mid ? 'middle' : x > lay.cx ? 'start' : 'end';
@@ -368,8 +405,13 @@ export function drugSvg(profile, { title = '', page = false, width = 960, height
   if (page) {
     // only the three axes that have atoms to light in 3D can be tapped; the others say what they are
     const zones = axes.map((a, k) => {
-      const [x, y] = point(k, 1), mark = AXIS_MARK[a.key] && (profile.marks || []).some((m) => m.key === AXIS_MARK[a.key]) ? AXIS_MARK[a.key] : null;
-      return `<g${mark ? ` class="band" data-act="drug" data-key="${esc(mark)}"` : ''}><title>${esc(`${a.name}: ${a.text}`)}</title><circle cx="${n1(x)}" cy="${n1(y)}" r="16" fill="transparent"/></g>`;
+      const mark = axisMark(profile, a.key);
+      // the whole sector answers, not a dot: the label, the corner of the ring and the molecule's own point are all in it
+      const [lx, ly] = point(k, 0, LABEL), w = widthOf(a.name, small) + 12, mid = Math.abs(lx - lay.cx) < 2;
+      const left = mid ? lx - w / 2 : lx > lay.cx ? lx - 6 : lx - w + 6, base = ly + (ly < lay.cy ? -1 : 8);
+      const at = `<path d="${path(lay.sector(k))}" fill="transparent"/>`
+        + `<rect x="${n1(left)}" y="${n1(base - small - 4)}" width="${n1(w)}" height="${n1(small + 10)}" fill="transparent"/>`;
+      return `<g${mark ? ` class="band" data-act="drug" data-key="${esc(mark)}"` : ''}><title>${esc(`${a.name}: ${a.text}`)}</title>${at}</g>`;
     }).join('');
     return open(height, `
 ${rings}${spokes}

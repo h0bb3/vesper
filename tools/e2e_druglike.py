@@ -57,7 +57,7 @@ def use(p, press, check, shot):
     example('Aspirin')
     about()
     check('it stands below the UV–Vis spectrum', p.js('document.querySelector("#uv").compareDocumentPosition(document.querySelector("#drug"))'), 4)
-    check('the rules are listed', p.js(FACTS), ['Molar mass', 'LogP', 'H-bond donors', 'H-bond acceptors', 'Polar surface', 'Rotatable bonds', 'Fraction Csp³', 'Rules'])
+    check('the rules are listed, with the estimated two marked as such', p.js(FACTS), ['Molar mass', 'LogP estimated', 'H-bond donors', 'H-bond acceptors', 'Polar surface estimated', 'Rotatable bonds', 'Fraction Csp³', 'Rules'])
     check('aspirin keeps every limit', p.js('document.querySelector("#drug").textContent'),
           lambda t: '180.2 g/mol' in t and '63.6 Å²' in t and 'Lipinski: no violation' in t and 'Veber: both rules met' in t and 'over the limit' not in t)
     check('and it is called estimated', p.js('document.querySelector("#drug").textContent'), lambda t: 'Estimated: LogP by the atom contributions' in t)
@@ -160,11 +160,32 @@ def use(p, press, check, shot):
           lambda t: 'Lipinski: no violation' in t and 'ring with a C=O in it' in t)
     tile('H-bond acceptors')
     check('its acceptors light up', p.js(LIT), lambda v: v[0] in ('7 8 8', '7 7 8 8') and v[1] == 0)
+    press('#card [data-act=groups-close]')
+    settle()
+    about()
+    press(*p.js(axis.replace('ROOT', '#drug').replace('NAME', '"H-bonding"')))
+    settle()
+    check('with no donor, the H-bonding axis lights the acceptors instead', p.js(SAYS), 'H-bond acceptors')
+    press('#card [data-act=groups-close]')
+    settle()
     shot('caffeine')
     press('#tools [data-tool=inspect]')
     settle()
     check('another tool puts it out', [p.js(LIT), card()], [dark, False])
     press('#tools [data-tool=build]')
+
+    # the longest explanations of all: they made the card meet the side buttons at 320 px
+    example('Penicillin G')
+    about()
+    wrong = []
+    for name in p.js(TILES):
+        tile(name)
+        wrong += [f'{name}: {w}' for w in (p.js(WRONG), p.js(READABLE)) if w]
+        about()
+    check('penicillin G: no mark of it covers anything, however long its words', wrong, [])
+    check('its amide C–N is left out of the bonds that turn, and said to be', p.js('document.querySelector("#drug").textContent'),
+          lambda t: 'amide C–N' in t and 'Rotatable bonds' in t)
+    press('#sheet-close')
 
 
 def run(size, touch, visit=first_visit, shots=None):

@@ -215,7 +215,7 @@ def main():
         use('load_molecule', name='Aspirin')
         got = use('drug_likeness')
         check('the drug-likeness profile is read out', [got['molar_mass'], got['estimated_logp'], got['tpsa_angstrom2'], got['hydrogen_bond_donors'], got['hydrogen_bond_acceptors'], got['fraction_csp3'], sorted(got['polar_atoms']) == sorted(got['polar_atoms'])],
-              [180.16, 2.32, 63.6, 1, 4, 0.111, True])
+              [180.16, 1.31, 63.6, 1, 4, 0.111, True])
         check('with Lipinski, Veber and the bonds that turn', [got['lipinski']['violations'], got['lipinski']['passes'], [r['name'] for r in got['lipinski']['rules']], got['veber']['passes'], got['rotatable_bonds']['count'], len(got['rotatable_bonds']['bonds']), len(got['polar_atoms'])],
               [0, True, ['Molar mass', 'LogP', 'H-bond donors', 'H-bond acceptors'], True, 3, 3, 4])
         check('and the axes of the radar', [[a['axis'], a['within_range']] for a in got['radar']],
@@ -226,7 +226,8 @@ def main():
         check('cholesterol is over the LogP limit', [got['lipinski']['violations'], [r['name'] for r in got['lipinski']['rules'] if not r['within_limit']], got['veber']['passes']], [1, ['LogP'], True])
         use('load_molecule', name='Penicillin G')
         got = use('drug_likeness')
-        check('a molecule with sulfur says what sulfur adds, and that an amide C–N is counted', [got['tpsa_angstrom2'], got['tpsa_with_sulfur_and_phosphorus'], got['rotatable_bonds']['amide_c_n'], 'C–N of an amide' in got['note']], [86.71, 112.01, 1, True])
+        check('a molecule with sulfur says what sulfur adds, and that an amide C–N is left out', [got['tpsa_angstrom2'], got['tpsa_with_sulfur_and_phosphorus'], got['rotatable_bonds']['count'], got['rotatable_bonds']['amide_c_n'], 'amide C–N' in got['note']], [86.71, 112.01, 4, 1, True])
+        check("and how donors and acceptors are counted, which is not PubChem's way", "PubChem counts donor atoms" in got["hydrogen_bonds_counted_as"], True)
         use('load_molecule', name='Water dimer')
         check('several molecules have no profile, but the reason', [use('drug_likeness'), use('export_molecule', format='druglike')], lambda v: 'several molecules' in v[0]['note'] and len(v[0]) == 1 and 'several molecules' in v[1])
         use('load_molecule', name='Acetone')

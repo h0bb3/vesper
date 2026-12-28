@@ -74,6 +74,8 @@ await test('TPSA: the atoms that give it, a charged nitro group, and what sulfur
   equal(tpsa(make('C O', '0-1')).total, 20.23, 'methanol');
   const water = tpsa(example('Water'));
   equal([water.total, water.missing.length], [0, 1], "water is not in Ertl's table, and it is said so");
+  const thiirane = tpsa(make('C C S', '0-1 1-2 2-0'));
+  equal([thiirane.sulfur, thiirane.missing], [25.3, []], 'the table has no row of its own for an S in a three-membered ring: the ordinary one holds');
 });
 
 await test('LogP: the types of the paper, and what has none', () => {
@@ -85,16 +87,28 @@ await test('LogP: the types of the paper, and what has none', () => {
   const phenol = example('Phenol');
   equal(logPType(phenol, phenol.atoms.find((a) => a.el === 8)), 'O2', 'a phenol O counts as an alcohol, as the paper has it');
   equal(logP(make('Na Cl')).missing, ['Sodium'], 'sodium has no contribution of its own, and is said to have none');
+  // the carbonyl types: O11 is for two heteroatoms on the carbon, not one, and a carbonyl in an aromatic ring is O8
+  const aspirin = example('Aspirin'), ways = logP(aspirin).types;
+  equal(aspirin.atoms.filter((a) => a.el === 8).map((a) => ways.get(a)).sort(), ['O10', 'O2', 'O4', 'O9'], 'aspirin: the ester C=O is O9, the acid C=O O10, and the ester O on the ring is an aromatic ether');
+  near(logP(aspirin).value, 1.31, 0.01, 'aspirin, measured 1.19');
+  const caffeine = example('Caffeine'), cways = logP(caffeine).types;
+  ok(caffeine.atoms.filter((a) => a.el === 8).every((a) => cways.get(a) === 'O8'), 'caffeine: a carbonyl in an aromatic ring is O8');
+  const urea = example('Urea'), uways = logP(urea).types;
+  ok(urea.atoms.filter((a) => a.el === 8).every((a) => uways.get(a) === 'O11'), 'urea: two nitrogens on the carbon make it O11');
+  const nitro = arene('N+ O O-', '0-6 6=7 6-8'), nways = logP(nitro).types;
+  equal(nways.get(nitro.atoms.find((a) => a.el === 7)), 'N13', 'the nitro N has four bonds counted as the paper counts them');
 });
 
 await test('Rotatable bonds: as PubChem counts them', () => {
   const count = (name) => rotatableBonds(example(name)).count;
+  // every one of these is PubChem's own count: the ester bonds of aspirin are there, the amide C–N of paracetamol is not
   equal([count('Aspirin'), count('Caffeine'), count('(S)-Ibuprofen'), count('Benzene'), count('Cholesterol'), count('Sucrose')], [3, 0, 4, 0, 5, 5]);
+  equal(count('Paracetamol'), 1, 'paracetamol: the ring to the N turns, the amide C–N does not');
   equal(rotatableBonds(make('C C C C', '0-1 1-2 2-3')).count, 1, 'butane: only the middle bond');
   equal(rotatableBonds(make('C C C', '0#1 1-2')).count, 0, 'propyne: nothing turns at a triple bond');
   equal(rotatableBonds(example('Cyclohexane')).count, 0, 'a ring does not turn');
   const pen = rotatableBonds(example('Penicillin G'));
-  equal([pen.count, pen.amides, pen.bonds.length], [5, 1, 5], 'an amide C–N is counted, and told');
+  equal([pen.count, pen.amides, pen.bonds.length], [4, 1, 4], 'penicillin G: PubChem says 4, with its one amide C–N left out and told');
   ok(pen.bonds.every((b) => b.order === 1 && b.a.el !== 1 && b.b.el !== 1));
 });
 
@@ -140,7 +154,7 @@ await test('Small and odd molecules are told, not guessed at', () => {
   const methane = drugProfile(example('Methane'));
   equal([methane.lipinski.violations, methane.rotatable.count, methane.fsp3.value, methane.marks.length], [0, 0, 1, 0]);
   ok(/an ion/.test(drugNotes(example('Nitrate'))));
-  ok(/C–N of an amide/.test(drugNotes(example('Penicillin G'))));
+  ok(/amide C–N is left out/.test(drugNotes(example('Penicillin G'))), 'the one amide bond that PubChem does not count is owned up to');
   ok(/ring with a C=O in it/.test(drugNotes(example('Caffeine'))), 'where Vesper lies a few Å² above PubChem, it says so');
 });
 
@@ -155,5 +169,5 @@ await test('The radar: six axes, the zone, and the drawing', () => {
   const file = drugSvg(p, { title: 'Aspirin', notes: drugNotes(example('Aspirin')) });
   ok(file.includes('<title>Aspirin: estimated drug-likeness profile</title>'), 'a title');
   ok(file.includes('#ffffff') && !file.includes('var('), 'on white, with no colour of the page');
-  for (const words of ["Lipinski's Rule of 5: no violation", 'Veber: both rules met', 'LogP: 2.32 (≤ 5) ok', 'Rotatable bonds: 3 (≤ 10) ok', 'Fraction Csp³ 0.11']) ok(file.includes(words), words);
+  for (const words of ["Lipinski's Rule of 5: no violation", 'Veber: both rules met', 'LogP: 1.31 (≤ 5) ok', 'Rotatable bonds: 3 (≤ 10) ok', 'Fraction Csp³ 0.11']) ok(file.includes(words), words);
 });

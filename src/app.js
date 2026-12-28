@@ -926,7 +926,8 @@ function drugPart(mol) {
   const none = drugNone(mol);
   if (none) return `<p class="note">${none}</p>`;
   const p = drugProfile(mol), notes = drugNotes(mol), lit = litDrug()?.key;
-  const row = (r) => `<dt>${r.name}</dt><dd>${r.text} <small${r.ok ? '' : ' class="over"'}>${r.limit}: ${r.ok ? 'ok' : 'over the limit'}</small></dd>`;
+  const guess = ['LogP', 'Polar surface'];          // the two that are estimated: say so beside the number, not only at the foot
+  const row = (r) => `<dt>${r.name}${guess.includes(r.name) ? ' <small>estimated</small>' : ''}</dt><dd>${r.text} <small${r.ok ? '' : ' class="over"'}>${r.limit}: ${r.ok ? 'ok' : 'over the limit'}</small></dd>`;
   return `<dl class="facts">${p.lipinski.rules.map(row).join('')}${p.veber.rules.map(row).join('')}
     <dt>Fraction Csp³</dt><dd>${p.fsp3.value == null ? 'no carbon' : `${p.fsp3.value.toFixed(2)} <small>${p.fsp3.sp3} of ${p.fsp3.carbons} carbons have four single bonds</small>`}</dd>
     <dt>Rules</dt><dd>${ruleWords(p)}<small>Lipinski's Rule of 5 allows one violation; Veber's two rules are about the polar surface and the bonds that turn.</small></dd></dl>
