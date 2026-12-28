@@ -206,12 +206,12 @@ function whyHeld(mol, { atoms, kind, groups }) {
 
 // ---- the flip
 
-/** The S and P with three neighbours and a lone pair that have a hand to keep (N turns over by itself): those in a ring, and those with three different
- *  groups. Also beside an aromatic ring, where perceive lets the ring share the lone pair (see `hands` in stereo.js). Groups are the same when their
- *  atoms cannot be told apart by what is round them, however far off: every atom's class is split by those of its neighbours until none splits more. */
+/** The S and P with three neighbours and a lone pair that have a hand to keep (N turns over by itself): all but those with two groups that are
+ *  surely the same. Also beside an aromatic ring, where perceive lets the ring share the lone pair (see `hands` in stereo.js). Every atom's class is split by
+ *  those of its neighbours until none splits more. That tells open chains apart for certain, but not rings (cis and trans, dicyclopropylmethyl and
+ *  norbornyl), so a group with a ring in it, or with a centre that has a hand but no label, counts as unlike any other: to refuse a flip does no harm. */
 function handed(mol) {
   const d = perceive(mol), list = mol.atoms.filter((a) => (a.el === 16 || a.el === 15) && a.bonds.length === 3 && d.atom[a.i].lp === 1);
-  if (list.every((a) => d.atom[a.i].inRing)) return new Set(list);
   const marks = stereoLabels(mol), order = (b) => `${d.bond.get(b).aromatic ? 1.5 : b.order}${marks.get(b) || ''}`;
   let kind = mol.atoms.map((a) => `${a.el}.${a.q}.${marks.get(a) || ''}`);
   for (let count = 0; ;) {
@@ -220,7 +220,8 @@ function handed(mol) {
     if (seen.size === count) break;
     count = seen.size;
   }
-  return new Set(list.filter((a) => d.atom[a.i].inRing || new Set(a.bonds.map((b) => `${order(b)}:${kind[other(b, a).i]}`)).size === 3));
+  const sure = (x) => !d.atom[x.i].inRing && (marks.has(x) || x.bonds.length < 4 || new Set(neighbours(x).map((n) => kind[n.i])).size < x.bonds.length);
+  return new Set(list.filter((a) => new Set(a.bonds.map((b) => { const n = other(b, a); return [...beyond(n, new Set([a]))].every(sure) ? `${order(b)}:${kind[n.i]}` : n; })).size === 3));
 }
 
 /** The hand of every atom with four neighbours, and of those in `three`, and every E and Z. */
@@ -319,7 +320,7 @@ export function flipRing(mol, index) {
     }
     if (best) copy.atoms.forEach((a, k) => { a.p = best.at[k]; });
   }
-  if (!good() && handsOf(copy, three) !== hands) return no('Vesper found no way to flip this ring that keeps every R, S, E and Z');
+  if (!good() && handsOf(copy, three) !== hands) return no('Vesper found no way to flip this ring that surely keeps the stereochemistry');
   if (!good() && now(ring) === 'Planar') return no('This ring settles flat: there is no other shape to flip it to');
   if (!good()) return no(boat ? 'The rest of the molecule holds this ring: it does not stay in a chair' : 'The rest of the molecule holds this ring: flipped, it does not stay so');
   mol.atoms.forEach((a, k) => { a.p = [...copy.atoms[k].p]; });
