@@ -1,6 +1,6 @@
 // Six-membered rings: which shape they have, what is axial and equatorial, the A-values, the flip, and the drawing.
 import { test, ok, equal, near, note } from './harness.js';
-import { Molecule, neighbours } from '../src/molecule.js';
+import { Molecule, neighbours, other } from '../src/molecule.js';
 import { fromCentre, fromDrawing, grow, settle, setBondOrder } from '../src/builder.js';
 import { ForceField } from '../src/forcefield.js';
 import { perceive } from '../src/chem.js';
@@ -145,6 +145,8 @@ test('norbornane has one ring of six, a boat held by its bridge, and a longer br
   const chain = Array.from({ length: 8 }, (_, k) => [6, Math.cos(Math.PI * k / 7) * 1.9, 0.3 + Math.sin(Math.PI * k / 7) * 1.5, 1.6]);
   const long = drawn([...[0, 60, 120, 180, 240, 300].map((d) => [6, Math.cos(d / 57.29578), Math.sin(d / 57.29578), 0]), ...chain], [...round(), [0, 6], ...Array.from({ length: 7 }, (_, k) => [6 + k, 7 + k]), [13, 3]], { chairs: false });
   ok(/bridged/.test(ringConformations(long)[0].held));
+  const oxide = drawn([[6, 0, 0], [6, 0.8, 0.7], [6, 1.8, 0.7], [6, 2.4, 0], [6, 1.8, -0.7], [6, 0.8, -0.7], [6, 1.2, 0, 0.8], [8, 1.3, 1.3, 0.5]], [...round(), [0, 6], [6, 3], [1, 7], [7, 2]], { chairs: false });
+  equal(sixRings(oxide).length, 1, 'norbornene oxide');
   // rings of five alone give none: bicyclo[3.3.0]octane
   equal(sixRings(drawn([[6, 0, 0.5], [6, 0, -0.5], [6, 1, -0.8], [6, 1.6, 0], [6, 1, 0.8], [6, -1, -0.8], [6, -1.6, 0], [6, -1, 0.8]], [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0], [1, 5], [5, 6], [6, 7], [7, 0]])).length, 0);
 });
@@ -167,6 +169,32 @@ test('a sulfoxide in a ring fused to it keeps its hand, or the flip is refused a
       if (!r.ok) equal(JSON.stringify(x.toJSON()), at);
     }
   }
+});
+
+test('phosphorus in the other ring of a cis-decalin: both rings end as chairs, from whichever ring it is flipped', () => {
+  const m = drawn([...hexagon(), [6, S3, 1], [6, S3 * 1.5, 0.5], [15, S3 * 1.5, -0.5], [6, S3, -1], [1, S3 / 2, 1.3], [1, S3 / 2, -1.3], [6, S3 * 1.5 + 0.8, -1]],
+    [...round(), [0, 6], [6, 7], [7, 8], [8, 9], [9, 5], [0, 10], [5, 11], [8, 12]], { wedges: [[0, 10, true], [5, 11, true]] });
+  for (const k of [0, 1]) for (const twice of [false, true]) {
+    const x = m.clone();
+    if (twice) flipRing(x, k);
+    flip(x, k);
+    equal(kinds(x), ['Chair', 'Chair'], `ring ${k + 1}${twice ? ', back' : ''}`);
+  }
+});
+
+test('S and P without a hand of their own never stand in the way', () => {
+  for (const [to, q, ends] of [[16, 1, 2], [15, 0, 2], [15, 0, 0]]) {      // –S⁺(CH₃)₂, –P(CH₃)₂, –PH₂
+    const m = example('Cyclohexane'), h = ringConformations(m)[0].groups.find((g) => g.place === 'equatorial').atom;
+    grow(m, h, to);
+    if (q) { for (const b of [...h.bonds]) if (other(b, h).el === 1) m.removeAtom(other(b, h)); h.q = q; for (let k = 0; k < 2; k++) { const c = m.addAtom(6, V.add(h.p, [k ? 1.6 : -1.6, 0.6, 0.8])); m.addBond(h, c); for (const d of [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) m.addBond(c, m.addAtom(1, V.add(c.p, d))); } }
+    else for (let k = 0; k < ends; k++) { const f = neighbours(h).find((x) => x.el === 1); grow(m, f, 6); }
+    settle(m);
+    equal(flipRing(m, 0), { ok: true }, `${to}, ${ends}`);
+  }
+  // SO₃ beside the ring, its S a little out of the plane of its O
+  const m = example('Cyclohexane'), s = m.addAtom(16, [9, 0, 0.02]);
+  for (const d of [0, 120, 240]) m.addBond(s, m.addAtom(8, [9 + 1.43 * Math.cos(d / 57.29578), 1.43 * Math.sin(d / 57.29578), 0]), 2);
+  equal(flipRing(m, 0), { ok: true });
 });
 
 test('a half-chair that settles flat is not said to have flipped', () => {

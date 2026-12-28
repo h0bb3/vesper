@@ -14,7 +14,7 @@ const sum = (list) => list.reduce((s, v) => V.add(s, v), [0, 0, 0]);
 const dirTo = (a, b) => V.norm(V.sub(b.p, a.p));
 
 /** The rings: [[atom…]…], each six atoms in order round. One counts when a bond of it is in no smaller ring, or when it goes round two
- *  rings of five (norbornane), at least one atom of it has four electron domains, and it is not aromatic. All of them are found: perceive picks one of several of the same size. */
+ *  rings of five (norbornane, also with an epoxide on it, but not the hexagons of cubane), at least one atom of it has four electron domains, and it is not aromatic. All of them are found: perceive picks one of several of the same size. */
 export function sixRings(mol) {
   if (mol._six?.version === mol.version) return mol._six.rings;
   const d = perceive(mol), found = new Map();
@@ -26,7 +26,7 @@ export function sixRings(mol) {
     const walk = (path) => {
       const last = path[path.length - 1];
       if (path.length === 6) {
-        if (!mol.bondBetween(last, bond.a) || (ring === 5 && (across(path) || bondsOf(path).some((b) => d.bond.get(b).ring < 5)))) return;
+        if (!mol.bondBetween(last, bond.a) || (ring === 5 && (across(path) || bondsOf(path).filter((b) => d.bond.get(b).ring < 5).length > 2))) return;
         const key = path.map((a) => a.i).sort((p, q) => p - q).join('-');
         if (!found.has(key)) found.set(key, path);
         return;
@@ -206,10 +206,17 @@ function whyHeld(mol, { atoms, kind, groups }) {
 
 // ---- the flip
 
-/** The hand of every atom with four neighbours, and of S and P with three and a lone pair (N turns over by itself), and every E and Z. */
+/** S or P with three neighbours and a lone pair that stands out, which keeps its hand (N turns over by itself), unless two of the three are the same small group. */
+function handed(a, info) {
+  if ((a.el !== 16 && a.el !== 15) || a.bonds.length !== 3 || info.lpShape !== 1) return false;
+  const small = neighbours(a).map((n) => { const ends = neighbours(n).filter((x) => x !== a); return ends.every((x) => x.bonds.length === 1) ? [n, ...ends].map((x) => `${x.el}.${x.q}.${x.bonds.find((b) => other(b, x) === a)?.order}`).sort().join() : n; });
+  return new Set(small).size === 3;
+}
+
+/** The hand of every atom with four neighbours, and of S and P with three, and every E and Z. */
 const handsOf = (mol) => [
   ...mol.atoms.map((a) => {
-    const n = a.bonds.length, v = n === 4 ? corner(neighbours(a)) : n === 3 && (a.el === 16 || a.el === 15) ? corner([a, ...neighbours(a)]) : 0;
+    const n = a.bonds.length, v = n === 4 ? corner(neighbours(a)) : handed(a, perceive(mol).atom[a.i]) ? corner([a, ...neighbours(a)]) : 0;
     return Math.abs(v) > (n === 4 ? FLAT : 0.05) ? Math.sign(v) : 0;
   }),
   ...[...stereoLabels(mol)].filter(([x]) => x.order).map(([x, t]) => `${x.a.i}-${x.b.i}${t}`),
@@ -283,18 +290,24 @@ export function flipRing(mol, index) {
     return boat || z.reduce((s, h, j) => s + h * before.z[j], 0) < -0.5 * size(z) * size(before.z);
   };
   /** What else was a chair may have stopped half-way, as a boat. */
-  const pressAll = (energy) => { for (const r of before.kind === 'Chair' ? [...chairs, ring] : chairs) if (now(r) !== 'Chair') energy = pressChair(copy, ff, r, good, energy); };
+  const pressAll = (energy) => { for (const r of before.kind === 'Chair' ? [...chairs, ring] : chairs) if (now(r) !== 'Chair') energy = pressChair(copy, ff, r, good, energy); return energy; };
   const ff = new ForceField(copy), start = copy.atoms.map((a) => [...a.p]);
   if (boat) pressAll(pressChair(copy, ff, ring, good, Infinity));
   else {
     // a ring fused to it has to flip as well. Where that fails from this ring, it may work from the other
     const joined = chairs.filter((r) => r.filter((a) => ring.includes(a)).length === 2);
+    let best = null;
     for (const first of [ring, ...joined]) {
       copy.atoms.forEach((a, k) => { a.p = [...start[k]]; });
-      const fused = turnOver(copy, first), energy = settleWith(ff, fused ? first : [], first.map((a) => [...a.p]));
-      if (fused) pressAll(energy);
-      if (good()) break;
+      const fused = turnOver(copy, first);
+      let energy = settleWith(ff, fused ? first : [], first.map((a) => [...a.p]));
+      if (fused) energy = pressAll(energy);
+      if (!good()) continue;
+      const left = chairs.filter((r) => now(r) !== 'Chair').length;      // a neighbour that stays a boat is the second best
+      if (!best || left < best.left || (left === best.left && energy < best.energy)) best = { left, energy, at: copy.atoms.map((a) => [...a.p]) };
+      if (!left) break;
     }
+    if (best) copy.atoms.forEach((a, k) => { a.p = best.at[k]; });
   }
   if (!good() && handsOf(copy) !== hands) return no('Vesper found no way to flip this ring that keeps every R, S, E and Z');
   if (!good() && now(ring) === 'Planar') return no('This ring settles flat: there is no other shape to flip it to');

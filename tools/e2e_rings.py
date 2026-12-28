@@ -152,6 +152,7 @@ def use(p, press, check, shot):
     # behind the panel, whose drawing is still that of ring 2
     p.js("for (const shiftKey of [false, true]) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, shiftKey, bubbles: true }))")
     check('the panel stays with ring 2 after undo and redo', p.js('document.querySelector("#rings [data-act=ring-svg]").dataset.key') == p.js('document.querySelector("#rings .bands button:nth-child(2)").dataset.key'))
+    check('Flip and Save are no switches', p.js('document.querySelectorAll("#rings > .row [aria-pressed]").length'), 0)
     p.js('document.querySelector("#rings [data-act=ring-svg]").click()')
     p.wait('files.length === 1', timeout=5)
     check('and saves that one', p.js('files.splice(0)')[0][0], 'Cholesterol half-chair 2.svg')

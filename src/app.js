@@ -443,7 +443,7 @@ function refresh() {
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', on);
   }
-  for (const b of document.querySelectorAll('#rings button[data-key]')) {
+  for (const b of document.querySelectorAll('#rings .bands button')) {
     const on = litRing()?.key === b.dataset.key;
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', on);
