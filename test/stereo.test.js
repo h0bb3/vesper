@@ -178,7 +178,7 @@ test('a tie that one atom ahead does not settle: the order of the bonds changes 
     const m = table(atoms, list), [s] = stereoSites(m), high = s.branches[1].atom.i;
     seen.push(high);
     if (high === 3) ok(!s.note && s.whys[1].includes('C(Cl) before C(F)'), `${s.whys[1]} ${s.note}`);
-    else ok(s.note.includes('gives the other letter'), s.note);
+    else ok(s.note.includes('in the order 1, 3, 2, 4, which gives the other letter'), s.note);
   }
   ok(seen.includes(3), `the chlorine side is second: ${seen}`);
 });
@@ -214,4 +214,58 @@ test('L- and D-alanine with water: no claim about the water', () => {
   const m = example('L-Alanine');
   for (const [k, x] of [mirrored(m), example('Water')].entries()) { const to = x.atoms.map((a) => m.addAtom(a.el, [a.p[0] + 12 * (k + 1), a.p[1], a.p[2]], a.q)); for (const b of x.bonds) m.addBond(to[b.a.i], to[b.b.i], b.order); }
   equal(stereoKind(m), { kind: 'Achiral', why: 'as a whole: each chiral molecule here has its mirror image beside it' });
+});
+
+test('a double bond with both ends turned by the full rule keeps its letter, and no warning', () => {
+  const atoms = [[6, -0.67, 0, 0], [6, 0.67, 0, 0]], bonds = [[0, 1, 2]];
+  const arm = (from, x, y, halogen) => {
+    const add = (on, el, k) => { atoms.push([el, x + Math.sign(x) * k, y, k]); bonds.push([on, atoms.length - 1, 1]); return atoms.length - 1; };
+    const c = add(from, 6, 0), ethyl = add(c, 6, 1); add(ethyl, 6, 2);      // the ethyl first: the order that one atom ahead leaves
+    const far = add(c, 6, 3); add(add(far, 6, 4), halogen, 5);
+  };
+  arm(0, -1.4, 1.2, 9); arm(0, -1.4, -1.2, 17); arm(1, 1.4, 1.2, 9); arm(1, 1.4, -1.2, 17);
+  // with the ethyl first in both arms F and Cl are compared; first in the chlorine's arm only, F with H
+  for (const flip of [false, true]) {
+    const list = bonds.slice();
+    if (flip) for (const n of [0, 2]) { const at = 1 + 6 * n; [list[at + 1], list[at + 3]] = [list[at + 3], list[at + 1]]; }
+    const [s] = stereoSites(table(atoms, list));
+    equal([s.label, s.note], ['Z', ''], `flip ${flip}`);
+    ok(s.ends.every((e) => e.high.atoms.some((a) => a.el === 17)), 'chlorine goes first');
+  }
+});
+
+test('trans-cyclooctene with a flat double bond, a flattened sulfoxide, nine centres in a ring', () => {
+  const ring = table([[6, -0.67, 0, 0], [6, 0.67, 0, 0], [6, 1.3, -1.2, 0], [6, 2, -1, 1.5], [6, 0.8, -0.4, 2.5], [6, -0.8, 0.4, 2.5], [6, -2, 1, 1.5], [6, -1.3, 1.2, 0]], [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [k, (k + 1) % 8, k ? 1 : 2]));
+  equal(stereoKind(ring).kind, 'Chiral');
+  const benzene = [0, 1, 2, 3, 4, 5].map((k) => [6, 3.2 + 1.4 * Math.cos(Math.PI + k * Math.PI / 3), 1.4 * Math.sin(k * Math.PI / 3), 0]);
+  const flat = table([[16, 0, 0, 0, 1], [8, -0.6, 1.2, 0, -1], [6, -0.6, -1.4, 0], ...benzene], [[0, 1, 1], [0, 2, 1], [0, 3, 1], ...[0, 1, 2, 3, 4, 5].map((k) => [3 + k, 3 + (k + 1) % 6, k % 2 ? 1 : 2])]);
+  equal(stereoKind(flat).kind, null); ok(stereoKind(flat).why.includes('lays such a sulfur flat'));
+  const atoms = [], bonds = [];
+  for (let k = 0; k < 9; k++) { const x = Math.cos(k * Math.PI / 4.5), y = Math.sin(k * Math.PI / 4.5); atoms.push([6, 2.2 * x, 2.2 * y, 0], [8, 2.7 * x, 2.7 * y, 1.2], [1, 2.7 * x, 2.7 * y, -1]); bonds.push([3 * k, 3 * ((k + 1) % 9), 1], [3 * k, 3 * k + 1, 1], [3 * k, 3 * k + 2, 1]); }
+  equal(stereoKind(table(atoms, bonds)).kind, 'Meso');
+});
+
+test('large cages and long chains are answered at once', () => {
+  // a piece of the diamond lattice with a fluorine here and there
+  const atoms = [], bonds = [], at = new Map(), R = 5.2, a = 3.57;
+  for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) for (let k = -3; k <= 3; k++) for (const [x, y, z] of [[0, 0, 0], [0, 2, 2], [2, 0, 2], [2, 2, 0]]) for (const s of [0, 1]) {
+    const p = [i * 4 + x + s, j * 4 + y + s, k * 4 + z + s];
+    if (Math.hypot(...p) * a / 4 < R) { at.set(p.join(), atoms.length); atoms.push([6, ...p.map((v) => v * a / 4)]); }
+  }
+  let n = 0;
+  for (const [key, c] of [...at]) {
+    const p = key.split(',').map(Number), s = p[0] & 1 ? -1 : 1;
+    for (const d of [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]) {
+      const q = p.map((v, i) => v + s * d[i]), o = at.get(q.join());
+      if (o == null) { atoms.push([n++ % 7 ? 1 : 9, ...q.map((v, i) => (p[i] + (v - p[i]) * 0.7) * a / 4)]); bonds.push([c, atoms.length - 1, 1]); } else if (c < o) bonds.push([c, o, 1]);
+    }
+  }
+  const m = table(atoms, bonds); stereoLabels(m);
+  let t = performance.now(); const sites = stereoSites(m), cage = performance.now() - t;
+  const line = [], links = [];
+  for (let k = 0; k < 900; k++) { line.push([6, k * 1.27, k % 2 * 0.8, 0], [1, k * 1.27, k % 2 * 0.8, 1], [1, k * 1.27, k % 2 * 0.8, -1]); links.push([3 * k, 3 * k + 1, 1], [3 * k, 3 * k + 2, 1]); if (k) links.push([3 * k - 3, 3 * k, 1]); }
+  const long = table(line, links); stereoLabels(long);
+  t = performance.now(); const { kind } = stereoKind(long), chain = performance.now() - t;
+  note(`a cage of ${atoms.length} atoms with ${sites.length} centres: ${cage.toFixed(0)} ms, a chain of 900 carbons: ${chain.toFixed(0)} ms`);
+  equal(kind, 'Achiral'); ok(cage < 600 && chain < 200, `${cage} ${chain}`);
 });
