@@ -33,7 +33,7 @@ def main():
     out = []
     for smiles, name in MOLECULES:
         m = Chem.AddHs(Chem.MolFromSmiles(smiles))
-        assert AllChem.EmbedMolecule(m, randomSeed=11) == 0, smiles
+        assert 0 in (AllChem.EmbedMolecule(m, randomSeed=11), AllChem.EmbedMolecule(m, randomSeed=11, useRandomCoords=True, ignoreSmoothingFailures=True)), smiles
         Chem.AssignStereochemistryFrom3D(m)
         rdCIPLabeler.AssignCIPLabels(m)
         labels = {a.GetIdx(): a.GetProp('_CIPCode') for a in m.GetAtoms() if a.HasProp('_CIPCode')}

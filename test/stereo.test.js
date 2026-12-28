@@ -2,6 +2,7 @@
 import { test, ok, equal, near, note } from './harness.js';
 import { Molecule, neighbours } from '../src/molecule.js';
 import { fromCentre } from '../src/builder.js';
+import { perceive } from '../src/chem.js';
 import { EXAMPLES } from '../src/library.js';
 import { siteGroups, siteView, siteWhys, siteWords, stereoDetails, stereoKind, stereoLabels, stereoSites, stereoSvg, isOwnMirror } from '../src/stereo.js';
 import * as V from '../src/vec.js';
@@ -177,9 +178,9 @@ function redrawn(atoms, bonds, seed) {
 
 test('R and S are those of RDKit, however the molecule is drawn', () => {
   let labels = 0, drawings = 0;
-  for (const { name, labels: want, atoms, bonds, orders } of CIP) for (const order of orders) {
+  for (const { name, labels: want, atoms, bonds, orders } of CIP) {
     let first;
-    for (let seed = 0; seed < 8; seed++) {
+    for (const order of orders) for (let seed = 0; seed < 8; seed++) {
       const { mol, to } = redrawn(atoms, bonds.map(([p, q], k) => [p, q, +order[k]]), seed), sites = stereoSites(mol).filter((s) => s.atom);
       // RDKit goes on to the later rules, so a centre without a label here is one that ties by the first
       for (const s of sites) { equal(s.label, want[to.indexOf(s.atom.i)], `${name}, atom ${to.indexOf(s.atom.i)}, drawing ${seed}`); labels++; }
@@ -203,15 +204,39 @@ test('a tie inside a group is settled by all that follows', () => {
   }
 });
 
-test('an aromatic ring with nitrogen ranks the same in both drawings, a pyrrole and an imidazole as they are drawn', () => {
+test('an aromatic ring with nitrogen ranks the same in both drawings, an imidazole has only one', () => {
   const ring = (els, orders) => {
     const n = els.length, atoms = [[6, 0, 0, 0], [8, ...CORNERS[0]], [6, ...CORNERS[1]], [1, ...CORNERS[2]], ...els.map((el, k) => [el, k, 3, -3])];
     return table(atoms, [[0, 1, 1], [0, 2, 1], [0, 3, 1], [0, 4, 1], ...els.map((_, k) => [4 + k, 4 + (k + 1) % n, orders[k]])]);
   };
   const why = (...of) => stereoSites(ring(...of))[0].whys[1];
   const pyridine = [[1, 2, 1, 2, 1, 2], [2, 1, 2, 1, 2, 1]].map((o) => why([6, 7, 6, 6, 6, 6], o));
-  equal(pyridine, Array(2).fill('C(N, 6.5, C) before C(nothing) in sphere 2, where 6.5 is the mean of the atoms that a double bond in an aromatic ring can go to'));
+  equal(pyridine, Array(2).fill('C(N, 6.5, C) before C(nothing) in sphere 2, where 6.5 is the mean of the atoms that a double bond of the ring can go to'));
   equal(why([6, 7, 6, 7, 6], [1, 1, 2, 1, 2]), 'C(N, C, C) before C(nothing) in sphere 2');
+  const pyrylium = ring([6, 8, 6, 6, 6, 6], [2, 1, 2, 1, 2, 1]); pyrylium.atoms[5].q = 1; pyrylium.touch();
+  equal(stereoSites(pyrylium)[0].whys[1], 'C(O, 7, C) before C(nothing) in sphere 2, where 7 is the mean of the atoms that a double bond of the ring can go to', 'no N where there is none');
+});
+
+test('rings of equal size and rings sharing a side: where a double bond can go does not hang on the order of the bonds', () => {
+  const cases = {
+    // two rings of six through one pyridine bridged by CH₂CH₂: only one of them is found, and which goes by the order of the bonds
+    'O[C@H](c1ncccc1)c1nc2ccc1CC2': [[8, 6, 6, 7, 6, 6, 6, 6, 6, 7, 6, 6, 6, 6, 6, 6], [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [1, 8], [8, 9], [9, 10], [10, 11], [11, 12], [12, 13], [13, 14], [14, 15], [7, 2], [13, 8], [15, 10]],
+      ['112121212121211111', '112121211212111121', '111212112121211211', '111212111212111221'], [0, 8, 2]],
+    // the two carbons where the furan meets the pyridine never share a double bond with the benzene ring (RDKit counts as if they could)
+    'O[C@H](c1ccc2oc3ccccc3c2n1)c1cccc(C)n1': [[8, 6, 6, 6, 6, 6, 8, 6, 6, 6, 6, 6, 6, 6, 7, 6, 6, 6, 6, 6, 6, 7], [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [8, 9], [9, 10], [10, 11], [11, 12], [12, 13], [13, 14], [1, 15], [15, 16], [16, 17], [17, 18], [18, 19], [19, 20], [19, 21], [14, 2], [21, 15], [13, 5], [12, 7]],
+      ['1121211212121212121121111', '1121211212121211212111211', '1121211121211212121121112', '1121211121211211212111212', '1112111212121112121122121', '1112111212121111212112221', '1112111121211112121122122', '1112111121211111212112222'], [0, 2, 15]],
+  };
+  for (const [name, [els, pairs, orders, want]] of Object.entries(cases)) {
+    // only the centre needs its shape: O, the two rings, and a hydrogen
+    const atoms = [...els, 1].map((el, k) => [el, k, 5, 5]), near = pairs.flatMap(([p, q]) => (p === 1 ? [q] : q === 1 ? [p] : []));
+    atoms[1] = [6, 0, 0, 0]; [...near, els.length].forEach((a, k) => { atoms[a] = [atoms[a][0], ...CORNERS[k]]; });
+    let first;
+    for (const order of orders) for (let seed = 0; seed < 10; seed++) {
+      const { mol, to } = redrawn(atoms, [...pairs.map(([p, q], k) => [p, q, +order[k]]), [1, els.length, 1]], seed), s = stereoSites(mol).find((x) => x.atom?.i === to[1]);
+      const says = [s.branches.slice(0, 3).map((b) => to.indexOf(b.atom.i)), s.whys];
+      equal(says[0], want, `${name}, drawing ${seed}`); equal(says, first ||= says, name);
+    }
+  }
 });
 
 test('a sulfoxide is chiral however its oxygen is drawn', () => {
@@ -311,6 +336,14 @@ test('groups with too many paths to follow get no label, and that is said', () =
   atoms[20][0] = 9; atoms[27][0] = 17;
   equal(stereoDetails(table(atoms, links)).open, '', 'with a fluorine and a chlorine all are ranked');
   ok(ms < 1500, `${ms} ms`);
+});
+
+test('a chain of CF₂ has no centre, and that is seen at once', () => {
+  const atoms = [], links = [];
+  for (let k = 0; k < 900; k++) { atoms.push([6, k * 1.27, k % 2 * 0.8, 0], [9, k * 1.27, k % 2 * 0.8, 1], [9, k * 1.27, k % 2 * 0.8, -1]); links.push([3 * k, 3 * k + 1, 1], [3 * k, 3 * k + 2, 1]); if (k) links.push([3 * k - 3, 3 * k, 1]); }
+  const m = table(atoms, links); perceive(m);
+  const t = performance.now(), labels = stereoLabels(m).size, ms = performance.now() - t;
+  equal([labels, stereoDetails(m).open], [0, '']); ok(ms < 300, `${ms} ms`);
 });
 
 test('a row of rings with ten centres without a label: achiral, and that meso was not settled', () => {

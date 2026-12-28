@@ -172,6 +172,32 @@ await test('SMILES tells the two hands apart', () => {
   ok(!toSmiles(example('Butane')).includes('@'), 'nothing to tell in butane');
 });
 
+await test('SMILES of a row of double bonds says the same in whatever order they were made', () => {
+  // a flat chain of carbons: at a cis bond it bends the same way twice
+  const make = (kinds, turned) => {
+    const n = 2 * kinds.length + 2, atoms = [], bonds = [], way = [];
+    let p = [0, 0, 0], heading = 0, side = 1;
+    for (let k = 0; k < n; k++) {
+      atoms.push([6, ...p, 0]); way.push(heading);
+      p = [p[0] + 1.4 * Math.cos(heading), p[1] + 1.4 * Math.sin(heading), 0];
+      if (k && k < n - 1) { const out = (way[k - 1] + way[k]) / 2 + side * Math.PI / 2; bonds.push([k, n + k - 1, 1, out]); }
+      // the turn at the atom to come: the other way, but the same at the end of a cis bond
+      if (!(k % 2 && kinds[(k - 1) / 2] === 'Z')) side = -side;
+      heading -= side * Math.PI / 3;
+    }
+    for (const b of bonds) { const c = atoms[b[0]]; atoms.push([1, c[1] + Math.cos(b[3]), c[2] + Math.sin(b[3]), 0, 0]); }
+    const chain = [...Array(n - 1).keys()].map((k) => [k, k + 1, k % 2 ? 2 : 1]);
+    return Molecule.fromJSON({ a: atoms, b: [...turned.map((k) => chain[2 * k + 1]), ...chain.filter((_, k) => k % 2 === 0), ...bonds.map((b) => b.slice(0, 3))] });
+  };
+  for (const kinds of ['EEE', 'EZE', 'ZEZ', 'ZZE']) for (const turned of [[0, 1, 2], [0, 2, 1], [2, 0, 1], [1, 2, 0]]) {
+    const mol = make(kinds, turned), smiles = toSmiles(mol), marks = smiles.match(/[/\\]/g);
+    equal(labels(mol), [...kinds].sort().join(''), kinds);
+    // along a chain two like strokes round a double bond are E
+    const read = [0, 1, 2].map((k) => (marks[k] === marks[k + 1] ? 'E' : 'Z')).join('');
+    ok(marks.length === 4 && [kinds, [...kinds].reverse().join('')].includes(read), `${kinds}, made in the order ${turned}: ${smiles}`);
+  }
+});
+
 await test('R and S, E and Z of molecules whose labels are known', () => {
   const known = {
     '(R)-2-Butanol': 'R', '(S)-2-Butanol': 'S', '(Z)-2-Butene': 'Z', '(E)-2-Butene': 'E',

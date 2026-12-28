@@ -9,16 +9,44 @@ import { groupLabel, runs, wide, FONT } from './newman.js';
 import { centresOf, classes, esc, n1, widthOf } from './skeletal.js';
 import * as V from './vec.js';
 
-/** The number of a duplicate atom in an aromatic ring whose double bonds can be drawn in two ways: Map atom → the mean of the atoms its
- *  double bond can go to, so that both drawings rank alike. Pyrrole and the like have one drawing only: there the ends of the row of
- *  double bonds have one such neighbour, and fall away one after another. */
+/** The number of a duplicate atom where the double bonds of a ring can be drawn in more than one way, as in benzene: Map atom → { z: the mean of
+ *  the atoms its double bond goes to in one drawing or another, mixed: whether those are of several elements }. All drawings rank alike then. */
 function means(mol) {
-  const { bond: info } = perceive(mol), to = new Map();
-  for (const b of mol.bonds) if (b.order === 2 && info.get(b).aromatic) { to.set(b.a, b.b); to.set(b.b, b.a); }
-  const beside = (a) => a.bonds.filter((b) => info.get(b).aromatic).map((b) => other(b, a)).filter((x) => to.has(x));
-  const queue = [...to.keys()];
-  for (const a of queue) if (to.has(a) && (beside(a).length < 2 || !to.has(to.get(a)))) { const near = [to.get(a), ...beside(a)]; to.delete(a); queue.push(...near); }
-  return new Map([...to.keys()].map((a) => { const list = beside(a); return [a, list.reduce((n, x) => n + x.el, 0) / list.length]; }));
+  const to = new Map(), out = new Map();
+  for (const b of mol.bonds) if (b.order === 2 && [b.a, b.b].every((a) => a.bonds.length < 4 && a.bonds.filter((x) => x.order > 1).length === 1)) { to.set(b.a, b.b); to.set(b.b, b.a); }
+  // what no ring of alternate double bonds can pass through falls away, from the ends inwards
+  const beside = (a) => neighbours(a).filter((x) => to.has(x)), queue = [...to.keys()];
+  for (const a of queue) if (to.has(a) && beside(a).length < 2) { const mate = to.get(a), near = [...beside(a), ...beside(mate)]; to.delete(a); to.delete(mate); queue.push(...near); }
+  for (const a of to.keys()) out.set(a, [to.get(a)]);
+  for (const { a, b } of mol.bonds) if (to.has(a) && to.has(b) && to.get(a) !== b && canPair(to, beside, a, b)) { out.get(a).push(b); out.get(b).push(a); }
+  for (const [a, list] of out) out.set(a, { z: list.reduce((n, x) => n + x.el, 0) / list.length, mixed: list.some((x) => x.el !== list[0].el) });
+  return out;
+}
+
+/** Whether there is a drawing with a double bond between u and v, given one drawing (`to`: atom → the other end of its double bond): the two
+ *  they leave must be joined by a path of alternate single and double bonds. Edmonds' search, which sees through rings of odd size. */
+function canPair(to, beside, u, v) {
+  const start = to.get(u), goal = to.get(v), base = new Map(), from = new Map(), seen = new Set([start]), queue = [start];
+  const at = (a) => base.get(a) ?? a, mate = (a) => (a === start || a === goal ? undefined : to.get(a));
+  for (const a of queue) for (const b of beside(a)) {
+    if (b === u || b === v || at(a) === at(b) || mate(a) === b) continue;
+    if (b === start || (mate(b) && from.has(mate(b)))) {
+      // an odd ring: from where it hangs on, both ways round lead to each of its atoms, so it counts as one
+      const passed = new Set();
+      let root = at(a);
+      for (;;) { passed.add(root); if (!mate(root)) break; root = at(from.get(mate(root))); }
+      root = at(b);
+      while (!passed.has(root)) root = at(from.get(mate(root)));
+      const ring = new Set();
+      for (let [x, next] of [[a, b], [b, a]]) while (at(x) !== root) { const y = mate(x); ring.add(at(x)); ring.add(at(y)); from.set(x, next); next = y; x = from.get(y); }
+      for (const x of to.keys()) if (ring.has(at(x))) { base.set(x, root); if (!seen.has(x)) { seen.add(x); queue.push(x); } }
+    } else if (!from.has(b)) {
+      from.set(b, a);
+      if (b === goal) return true;
+      if (!seen.has(mate(b))) { seen.add(mate(b)); queue.push(mate(b)); }
+    }
+  }
+  return false;
 }
 
 const lex = (a, b) => {
@@ -30,12 +58,12 @@ const lex = (a, b) => {
 };
 const higher = (p, q) => q.z - p.z;
 
-/** What follows a place in the tree of paths that lead away from `centre`, highest first. A place: { atom, z, up: the place before it }.
+/** What follows a place in the tree of paths that lead away from `centre`, highest first. A place: { atom, z, up: the place before it, mixed: its number is a mean }.
  *  A duplicate has a number but no atom, and nothing follows it. */
 function following(n, centre, mean) {
   const out = [], a = n.atom, before = n.up ? n.up.atom : centre;
   if (!a) return out;
-  const add = (atom, z) => out.push({ atom, z, up: n });
+  const add = (atom, z, mixed = false) => out.push({ atom, z, up: n, mixed }), twin = mean.get(a);
   for (const b of a.bonds) {
     const x = other(b, a);
     if (x !== before) {
@@ -44,9 +72,9 @@ function following(n, centre, mean) {
       add(on ? null : x, x.el);
     }
     // a multiple bond leaves duplicates at both ends, but none for the centre's own: S=O and P=O there count as single
-    if (before !== centre || x !== centre) for (let k = 1; k < b.order; k++) add(null, mean.get(a) ?? x.el);
+    if (before !== centre || x !== centre) for (let k = 1; k < b.order; k++) add(null, twin?.z ?? x.el, twin?.mixed);
   }
-  return out.sort(higher);
+  return out.sort((p, q) => higher(p, q) || p.mixed - q.mixed);
 }
 
 /** Two rows of places, by the numbers that follow each: { d, at }, d above zero when p outranks q, or null for a tie. */
@@ -74,7 +102,7 @@ const WORK = 400000, LEAST = 8000;                  // places looked at for all 
 function ranked(centre, list, mean, work) {
   const whys = new Map(), top = list.map((atom) => ({ atom, z: atom.el, up: null }));
   let tied = split(top, higher);
-  tied.forEach((g, k) => { if (tied[k + 1]) for (const x of g) whys.set(x, { sphere: 1, from: centre.el, a: [x.z], b: [tied[k + 1][0].z] }); });
+  tied.forEach((g, k) => { if (tied[k + 1]) for (const x of g) whys.set(x, { sphere: 1, from: centre.el, a: [x], b: [tied[k + 1][0]] }); });
   let spheres = [top];
   for (let sphere = 2; tied.some((g) => g.length > 1); sphere++) {
     const open = new Set(tied.filter((g) => g.length > 1).flat());
@@ -83,11 +111,10 @@ function ranked(centre, list, mean, work) {
     const next = [];
     for (const n of spheres.at(-1)) {
       const kids = following(n, centre, mean);
-      n.set = kids.map((x) => x.z); n.kids = split(kids, higher); n.row = [n];
+      n.set = kids.map((x) => x.z); n.next = kids; n.kids = split(kids, higher); n.row = [n];
       next.push(...kids);
       if ((work -= 1 + kids.length) < 0) return undefined;
     }
-    if (!next.length) return null;
     for (let k = spheres.length - 2; k >= 0; k--) {
       for (const n of spheres[k]) {
         n.kids = n.kids.flatMap((g) => (g.length > 1 ? split(g, byRow) : [g]));
@@ -98,15 +125,18 @@ function ranked(centre, list, mean, work) {
       spheres[k] = spheres[k].filter((n) => n.row.length);
     }
     if (work < 0) return undefined;
+    const bare = (list) => list.map(({ z, mixed }) => ({ z, mixed }));
     tied = tied.flatMap((g) => {
       const parts = g.length > 1 ? split(g, byRow) : [g];
       parts.forEach((part, k) => {
         if (!parts[k + 1]) return;
         const { at } = apart(part[0].row, parts[k + 1][0].row), p = part[0].row[at], q = parts[k + 1][0].row[at];
-        for (const x of part) whys.set(x, { sphere, from: p.z, a: p.set, b: q.set });
+        for (const x of part) whys.set(x, { sphere, from: p.z, a: bare(p.next), b: bare(q.next) });
       });
       return parts;
     });
+    // alike, and nothing more to come
+    if (tied.some((g) => g.length > 1 && g[0].row.every((n) => !n.set.length))) return null;
     spheres.push(next);
   }
   const order = tied.flat();
@@ -289,15 +319,15 @@ function ownMirror(mol, turned) {
 // ---- why: the priorities, and what the molecule is as a whole
 
 const LONE = 'lone pair';
-const symbol = (z) => EL[z]?.sym ?? String(Math.round(z * 100) / 100);
+const symbol = (x) => (x.mixed ? String(Math.round(x.z * 100) / 100) : EL[x.z].sym);
 const set = (list) => (list.length ? `(${list.map(symbol).join(', ')})` : '(nothing)');
 
 /** The first point of difference between two groups, in words. None: the second is a lone pair. */
 function reason(why) {
   if (!why) return 'a lone pair always comes last';
-  const { sphere, from, a, b } = why, el = EL[from].sym, half = [...a, ...b].find((z) => !Number.isInteger(z));
-  if (sphere === 1) return `${EL[a[0]].sym} before ${EL[b[0]].sym}, atomic number ${a[0]} > ${b[0]}`;
-  return `${sphere === 2 ? '' : `alike as far as sphere ${sphere - 1}, then `}${el}${set(a)} before ${el}${set(b)} in sphere ${sphere}${half ? `, where ${symbol(half)} is the mean of the atoms that a double bond in an aromatic ring can go to` : ''}`;
+  const { sphere, from, a, b } = why, el = EL[from].sym, mean = [...a, ...b].find((x) => x.mixed);
+  if (sphere === 1) return `${symbol(a[0])} before ${symbol(b[0])}, atomic number ${a[0].z} > ${b[0].z}`;
+  return `${sphere === 2 ? '' : `alike as far as sphere ${sphere - 1}, then `}${el}${set(a)} before ${el}${set(b)} in sphere ${sphere}${mean ? `, where ${symbol(mean)} is the mean of the atoms that a double bond of the ring can go to` : ''}`;
 }
 
 /** What hangs on `cut`, shared out among the atoms of `starts`: each atom goes with the one it is nearest to, in a ring too. */
