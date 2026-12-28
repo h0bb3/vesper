@@ -198,6 +198,19 @@ await test('SMILES of a row of double bonds says the same in whatever order they
   }
 });
 
+await test('SMILES has the hand of the label, also at a centre pressed nearly flat', () => {
+  const signs = new Set();
+  // S: seen with F away, I to Br to Cl runs anticlockwise. Three of the four lie in a plane with the centre
+  const at = [[6, 0, 0, 0, 0], [53, 0, 0, 2, 0], [35, 1.8, 0, 0, 0], [17, -0.9, 1.5, 0, 0], [9, -0.7, -1.2, 0, 0]];
+  for (const b of [[1, 2, 3, 4], [1, 3, 2, 4], [4, 3, 2, 1], [2, 4, 1, 3]]) {
+    const mol = Molecule.fromJSON({ a: at, b: b.map((k) => [0, k, 1]) }), smiles = toSmiles(mol);
+    equal(labels(mol), 'S');
+    const order = smiles.match(/I|Br|Cl|F/g).map((x) => ['I', 'Br', 'Cl', 'F'].indexOf(x)), odd = order.reduce((n, x, k) => n + order.slice(k + 1).filter((y) => y < x).length, 0) % 2;
+    signs.add((smiles.includes('@@') ? 1 : 0) ^ odd); ok(smiles.includes('@'), smiles);
+  }
+  equal([...signs], [0], 'I[C@](Br)(Cl)F is S');
+});
+
 await test('SMILES gives a flat centre no hand', () => {
   for (const order of [[1, 2, 3, 4], [1, 3, 2, 4]]) equal(toSmiles(Molecule.fromJSON({ a: [[6, 0, 0, 0, 0], [9, 1, 0, 0, 0], [17, 0, 1, 0, 0], [35, -1, 0, 0, 0], [53, 0, -1, 0, 0]], b: order.map((k) => [0, k, 1]) })).includes('@'), false);
 });

@@ -91,7 +91,7 @@ function split(list, by) {
   return out;
 }
 
-const WORK = 2000000, LEAST = 8000;                 // places looked at for each centre: WORK shared by all atoms, since their number is the same in every drawing. Cages have paths without end
+const WORK = 400000, LEAST = 8000;                  // places looked at for all centres, and as many for all double bonds, though LEAST for each: cages have paths without end
 
 /** The groups at `centre` from highest to lowest priority, with where each first differs from the next: { order, whys: [{ sphere, from, a, b }] }.
  *  Null when two of them tie to the ends of all paths, undefined when that is more than `work` places.
@@ -104,6 +104,9 @@ function ranked(centre, list, mean, work) {
   const whys = new Map(), top = list.map((atom) => ({ atom, z: atom.el, up: null }));
   let tied = split(top, higher);
   const bare = (list) => list.map(({ z, mixed }) => ({ z, mixed }));
+  // of places in a row that are alike by number, the one told of must not hang on the order of the bonds
+  const flags = (n) => n.next.map((x) => +x.mixed).join('');
+  const told = (row, at) => bare(row.filter((n) => n.z === row[at].z && !lex(n.set, row[at].set)).reduce((p, q) => (flags(q) < flags(p) ? q : p)).next);
   tied.forEach((g, k) => { if (tied[k + 1]) for (const x of g) whys.set(x, { sphere: 1, from: centre.el, a: bare([x]), b: new Map(tied[k + 1].map((y) => [y, bare([y])])) }); });
   let spheres = [top];
   for (let sphere = 2; tied.some((g) => g.length > 1); sphere++) {
@@ -131,8 +134,8 @@ function ranked(centre, list, mean, work) {
       const parts = g.length > 1 ? split(g, byRow) : [g];
       parts.forEach((part, k) => {
         if (!parts[k + 1]) return;
-        const { at } = apart(part[0].row, parts[k + 1][0].row), b = new Map(parts[k + 1].map((y) => [y, bare(y.row[at].next)]));
-        for (const x of part) whys.set(x, { sphere, from: x.row[at].z, a: bare(x.row[at].next), b });
+        const { at } = apart(part[0].row, parts[k + 1][0].row), b = new Map(parts[k + 1].map((y) => [y, told(y.row, at)]));
+        for (const x of part) whys.set(x, { sphere, from: x.row[at].z, a: told(x.row, at), b });
       });
       return parts;
     });
@@ -168,9 +171,11 @@ function analyse(mol) {
     }
     if (ends.length === 2) sites.push({ bond, ends });
   }
-  const share = Math.max(LEAST, WORK / mol.atoms.length);
+  // shared by numbers that are the same in every drawing: the double bonds that can go elsewhere are counted by themselves
+  const stay = mol.bonds.filter((b) => b.order === 2 && !mean.has(b.a)).length, all = sites.filter((s) => s.atom).length;
+  const share = (atom, bond) => Math.max(LEAST, WORK / (atom ? all : mean.has(bond.a) ? mean.size / 2 : stay));
   for (const { atom, bond, ends } of sites) {
-    const got = ends.map(([from, list]) => ranked(from, list, mean, share));
+    const got = ends.map(([from, list]) => ranked(from, list, mean, share(atom, bond)));
     if (got.includes(null)) continue;
     if (got.includes(undefined)) open.push(atom || bond);
     else if (atom) centres.push({ atom, ...got[0] });

@@ -272,9 +272,15 @@ export function toSmiles(mol) {
     order.push(...kids.get(a));
     let mark = '';
     if (chiral.has(a) && order.length === 4) {
-      const [, p, q, r] = order.map((x) => V.sub(x.p, a.p));
-      const turn = V.dot(V.cross(p, q), r);
-      if (labels.has(a) || Math.abs(turn) > 0.05) mark = turn > 0 ? '@@' : '@';
+      const label = labels.get(a), rank = label && stereo.centres.find((c) => c.atom === a).order.map((x) => order.indexOf(x));
+      if (label) {
+        // from the highest priority to the lowest S is @, and every two that change places turn it round
+        const odd = rank.reduce((n, x, k) => n + rank.slice(k + 1).filter((y) => y < x).length, 0) % 2 === 1;
+        mark = (label === 'S') === odd ? '@@' : '@';
+      } else {
+        const [p, q, r] = order.slice(1).map((x) => V.sub(x.p, order[0].p)), turn = V.dot(V.cross(p, q), r);
+        if (Math.abs(turn) > 0.1) mark = turn > 0 ? '@@' : '@';
+      }
     }
     const heavy = a.bonds.reduce((s, b) => s + (folded(other(b, a)) ? 0 : b.order), 0);
     const normal = ORGANIC[a.el] && ORGANIC[a.el].find((v) => v >= heavy);
