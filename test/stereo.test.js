@@ -1,0 +1,162 @@
+// R and S, E and Z explained: the priorities and what decides them, chiral, meso or achiral, how to look at a centre, and the figure.
+import { test, ok, equal, near, note } from './harness.js';
+import { Molecule, neighbours } from '../src/molecule.js';
+import { fromCentre } from '../src/builder.js';
+import { EXAMPLES } from '../src/library.js';
+import { siteGroups, siteView, siteWhys, siteWords, stereoDetails, stereoKind, stereoLabels, stereoSites, stereoSvg, isOwnMirror } from '../src/stereo.js';
+import * as V from '../src/vec.js';
+
+const examples = EXAMPLES.flatMap((s) => s.items);
+const read = (e) => (e.data ? Molecule.fromJSON(e.data) : fromCentre(...e.build));
+const example = (name) => read(examples.find((x) => x.name === name));
+const mirrored = (mol) => { const m = mol.clone(); for (const a of m.atoms) a.p[0] = -a.p[0]; return m; };
+/** Atoms round the first one at the corners of a tetrahedron, seen with the last pointing away: the first three run clockwise. */
+const CORNERS = [[0, 1.4, 0.4], [1.2, -0.7, 0.4], [-1.2, -0.7, 0.4], [0, 0, -1.4]];
+/** A centre `el` with the groups, each a chain of [element, charge, order]. */
+function centre(el, groups, q = 0) {
+  const m = new Molecule(), c = m.addAtom(el, [0, 0, 0], q);
+  groups.forEach((g, k) => { let last = c; g.forEach(([z, charge = 0, order = 1], n) => { const a = m.addAtom(z, V.scale(CORNERS[k], n + 1), charge); m.addBond(last, a, order); last = a; }); });
+  return m;
+}
+
+test('L-alanine: N before COOH before CH₃ before H, with the reasons', () => {
+  const m = example('L-Alanine'), { kind, sites: [s, ...more] } = stereoDetails(m);
+  equal([kind, more.length, s.label, s.atom.el], ['Chiral', 0, 'S', 6]);
+  equal(s.branches.map((b) => [b.rank, b.text, b.atom.el, b.atoms.length]), [[1, 'NH₂', 7, 3], [2, 'COOH', 6, 4], [3, 'CH₃', 6, 4], [4, 'H', 1, 1]]);
+  equal(s.whys, ['N before C, atomic number 7 > 6', 'C(O, O, O) before C(H, H, H) in sphere 2', 'C before H, atomic number 6 > 1']);
+  equal([siteWords(s), siteGroups(s)], ['S: 1 → 2 → 3 runs anticlockwise', 'NH₂ > COOH > CH₃ > H']);
+  equal(stereoDetails(example('D-Alanine')).sites[0].label, 'R');
+});
+
+test('ibuprofen: the ring and the acid differ in the second sphere', () => {
+  const { kind, sites } = stereoDetails(example('(S)-Ibuprofen'));
+  equal([kind, sites.length, sites[0].label], ['Chiral', 1, 'S']);
+  equal(sites[0].whys, ['C(O, O, O) before C(C, C, C) in sphere 2', 'C(C, C, C) before C(H, H, H) in sphere 2', 'C before H, atomic number 6 > 1']);
+});
+
+test('chiral, meso and achiral', () => {
+  const kinds = { 'meso-Tartaric acid': 'Meso', 'L-Tartaric acid': 'Chiral', 'cis-1,2-Dimethylcyclohexane': 'Meso', 'trans-1,2-Dimethylcyclohexane': 'Chiral', Water: 'Achiral', '(E)-2-Butene': 'Achiral', Cholesterol: 'Chiral', Glycine: 'Achiral' };
+  for (const [name, kind] of Object.entries(kinds)) equal(stereoDetails(example(name)).kind, kind, name);
+  equal(stereoSites(example('meso-Tartaric acid')).map((s) => s.label).sort(), ['R', 'S']);
+  equal(stereoSites(example('Water')), []);
+});
+
+test('a racemic pair is not meso, and a chiral allene has no centre', () => {
+  const one = example('L-Alanine'), pair = one.clone(), far = mirrored(one);
+  const to = far.atoms.map((a) => pair.addAtom(a.el, [a.p[0] + 12, a.p[1], a.p[2]], a.q));
+  for (const b of far.bonds) pair.addBond(to[b.a.i], to[b.b.i], b.order);
+  const got = stereoKind(pair);
+  equal(got.kind, 'Achiral'); ok(got.why.includes('racemic'), got.why);
+  const m = new Molecule(), c = [-1.3, 0, 1.3].map((x) => m.addAtom(6, [x, 0, 0]));
+  m.addBond(c[0], c[1], 2); m.addBond(c[1], c[2], 2);
+  for (const [a, el, p] of [[0, 9, [-1.9, 0.9, 0]], [0, 1, [-1.9, -0.9, 0]], [2, 9, [1.9, 0, 0.9]], [2, 1, [1.9, 0, -0.9]]]) m.addBond(c[a], m.addAtom(el, p));
+  const allene = stereoDetails(m);
+  equal([allene.kind, allene.sites.length], ['Chiral', 0]); ok(allene.why.includes('no atom here can be labelled'), allene.why);
+});
+
+test('fumaric and maleic acid: the two COOH on opposite sides and on the same', () => {
+  const m = new Molecule(), a = m.addAtom(6, [-0.67, 0, 0]), b = m.addAtom(6, [0.67, 0, 0]);
+  m.addBond(a, b, 2);
+  const acid = (from, x, y) => { const c = m.addAtom(6, [x, y, 0]); m.addBond(from, c); m.addBond(c, m.addAtom(8, [x * 1.6, y, 0]), 2); const o = m.addAtom(8, [x, y * 1.9, 0]); m.addBond(c, o); m.addBond(o, m.addAtom(1, [x * 1.4, y * 2.3, 0])); return c; };
+  const one = acid(a, -1.4, 1.25), two = acid(b, 1.4, -1.25), h = [m.addAtom(1, [-1.2, -0.95, 0]), m.addAtom(1, [1.2, 0.95, 0])];
+  m.addBond(a, h[0]); m.addBond(b, h[1]);
+  const [s] = stereoSites(m);
+  equal([s.label, siteWords(s), siteGroups(s)], ['E', 'E: the two 1s are on opposite sides', 'COOH > H and COOH > H']);
+  equal(s.ends.map((e) => [e.high.atom === one || e.high.atom === two, e.high.atoms.length, e.low.atom.el, e.why]), [[true, 4, 1, 'C before H, atomic number 6 > 1'], [true, 4, 1, 'C before H, atomic number 6 > 1']]);
+  equal([stereoDetails(m).kind, siteWhys(s)[0][0]], ['Achiral', 'On C, COOH before H']);
+  for (const x of m.atoms) if (x === two || x === h[1] || (x.p[0] > 1 && x !== b)) x.p[1] = -x.p[1];
+  m.touch();
+  equal(stereoSites(m)[0].label, 'Z');
+});
+
+test('a tie in the second sphere is settled farther out, and a duplicate atom counts', () => {
+  const m = centre(6, [[[8], [1]], [[6], [6], [9]], [[6], [6], [6]], [[1]]]), [s] = stereoSites(m);
+  equal(s.whys[1], 'alike as far as sphere 2, then C(F) before C(C) in sphere 3');
+  const v = centre(6, [[[8], [1]], [[6], [6, 0, 2]], [[6], [6]], [[1]]]), [t] = stereoSites(v);
+  equal(t.whys[1], 'C(C, C) before C(C) in sphere 2');
+});
+
+test('a lone pair comes last, at a sulfoxide and at an imine', () => {
+  const m = new Molecule(), s = m.addAtom(16, [0, 0, 0]);
+  [[8, 2], [6, 1], [17, 1]].forEach(([z, order], k) => m.addBond(s, m.addAtom(z, CORNERS[k]), order));
+  const [site] = stereoSites(m), last = site.branches[3], view = siteView(site);
+  equal([last.text, last.atom, last.atoms, site.whys[2]], ['lone pair', null, [], 'a lone pair always comes last']);
+  ok(view.back[2] > 0.95, `seen from the side of the three bonds: ${view.back}`);
+  const n = new Molecule(), c = n.addAtom(6, [-0.6, 0, 0]), x = n.addAtom(7, [0.6, 0, 0]);
+  n.addBond(c, x, 2); n.addBond(c, n.addAtom(6, [-1.3, 1.2, 0])); n.addBond(c, n.addAtom(1, [-1.2, -0.9, 0]));
+  const o = n.addAtom(8, [1.3, 1.1, 0]); n.addBond(x, o); n.addBond(o, n.addAtom(1, [2.2, 1, 0]));
+  const [imine] = stereoSites(n), end = imine.ends.find((e) => e.atom === x);
+  equal([imine.label, end.high.text, end.low.text, end.why], ['Z', 'OH', 'lone pair', 'a lone pair always comes last']);
+});
+
+test('=O and –O⁻ of a phosphate do not make a molecule chiral', () => {
+  const m = centre(15, [[[8], [6]], [[8], [6], [6]], [[8, 0, 2]], [[8, -1]]]);
+  equal([isOwnMirror(m), stereoDetails(m).kind], [true, 'Achiral']);
+  for (const s of stereoSites(m)) ok(s.note.includes('Not a true stereocentre'), s.note);
+  equal(stereoSites(m).length, stereoLabels(m).size, 'every label in 3D is explained');
+});
+
+test('every example: each label is explained, and the view shows the way it says', () => {
+  let centres = 0, bonds = 0;
+  for (const e of examples) {
+    const m = read(e), marks = stereoLabels(m), sites = stereoSites(m);
+    equal(sites.length, marks.size, e.name);
+    for (const s of sites) {
+      const { right, up, back } = siteView(s), flat = (p, from) => { const d = V.sub(p, from); return [V.dot(d, right), V.dot(d, up), V.dot(d, back)]; };
+      near(V.dot(V.cross(right, up), back), 1, 1e-6, `${e.name}: a turn, not a reflection`);
+      equal(s.label, marks.get(s.atom || s.bond), e.name);
+      if (s.atom) {
+        centres++;
+        equal(s.branches.length, 4, e.name);
+        const [p1, p2, p3] = s.branches.map((b) => b.atom && flat(b.atom.p, s.atom.p)), p4 = s.branches[3].atom && flat(s.branches[3].atom.p, s.atom.p);
+        if (p4) ok(Math.hypot(p4[0], p4[1]) < 0.01 && p4[2] < -0.9, `${e.name}: 4 points away ${p4}`);
+        ok(Math.abs(p1[0]) < 0.01 && p1[1] > 0, `${e.name}: 1 is up`);
+        const right = s.label === 'R' ? 1 : -1;
+        ok(p2[0] * right > 0 && p3[0] * right < 0, `${e.name}: ${s.label} runs the wrong way`);
+        const all = s.branches.flatMap((b) => b.atoms);
+        equal(all.length, new Set(all).size, `${e.name}: no atom in two groups`);
+        const piece = m.pieces().find((x) => x.includes(s.atom));
+        equal(all.length, piece.length - 1, `${e.name}: every atom in a group`);
+      } else {
+        bonds++;
+        const [one, two] = s.ends.map((x) => flat(x.high.atom.p, x.atom.p)[1]);
+        ok(one > 0 && (two > 0) === (s.label === 'Z'), `${e.name}: ${s.label}`);
+      }
+      for (const page of [true, false]) {
+        const svg = stereoSvg(s, { page, title: e.name }), doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+        ok(!doc.querySelector('parsererror') && !/NaN|undefined|null/.test(svg), `${e.name}: ${svg}`);
+        ok(page || !svg.includes('var('), 'a file has colours of its own');
+      }
+    }
+  }
+  note(`${centres} centres and ${bonds} double bonds in the examples are explained`);
+});
+
+test('the figure: numbers and names keep off each other and inside, R and S are mirror images', () => {
+  const holder = document.createElement('div');
+  document.body.append(holder);
+  const wrong = [];
+  for (const e of examples) for (const m of [read(e), mirrored(read(e))]) for (const s of stereoSites(m)) {
+    holder.innerHTML = stereoSvg(s, { page: true });
+    const svg = holder.querySelector('svg'), v = svg.viewBox.baseVal, t = [...svg.querySelectorAll('circle, text.group')].map((x) => [x.textContent || 'circle', x.getBBox()]);
+    for (const [n, a] of t) {
+      if (a.x < v.x || a.x + a.width > v.x + v.width || a.y < v.y - 1 || a.y + a.height > v.y + v.height + 1) wrong.push(`${e.name} ${s.key}: ${n} outside`);
+      for (const [k, b] of t) if (a !== b && n !== 'circle' && a.x < b.x + b.width - 1 && a.x + a.width > b.x + 1 && a.y + 3 < b.y + b.height - 3 && a.y + a.height - 3 > b.y + 3) wrong.push(`${e.name} ${s.key}: ${n} on ${k}`);
+    }
+  }
+  holder.remove();
+  equal([...new Set(wrong)], []);
+});
+
+test('the file says what the figure shows, within its width', () => {
+  const [s] = stereoSites(example('L-Alanine')), doc = new DOMParser().parseFromString(stereoSvg(s, { title: 'L-Alanine <1>' }), 'image/svg+xml');
+  equal(doc.querySelector('title').textContent, 'L-Alanine <1>: stereocentre S, NH₂ > COOH > CH₃ > H');
+  const text = doc.documentElement.textContent;
+  for (const says of ['anticlockwise, seen with 4 pointing away', '1 = NH₂', '2 before 3: C(O, O, O) before C(H, H, H) in sphere 2']) ok(text.includes(says), says);
+  const holder = document.createElement('div');
+  document.body.append(holder);
+  holder.innerHTML = stereoSvg(s, { title: 'Poly'.repeat(60) });
+  const out = [...holder.querySelectorAll('svg > g > text')].filter((t) => { const b = t.getBBox(); return b.x + b.width > 600; }).length;
+  holder.remove();
+  equal(out, 0, 'lines too long');
+});

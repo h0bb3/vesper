@@ -96,7 +96,8 @@ export const angleText = (deg, places = 1) => { const t = deg.toFixed(places); r
 
 // ---- the drawing
 
-const RING = 25, TIP = 43, FONT = 15, SMALL = 10.5, HALF = 8, GAP = 2.5;      // pixels: the circle, the ends of the bonds, letters, figures, half a line of letters, and the air round it
+export const FONT = 15;
+const RING = 25, TIP = 43, SMALL = 10.5, HALF = 8, GAP = 2.5;      // pixels: the circle, the ends of the bonds, letters, figures, half a line of letters, and the air round it
 const LEAST = 14, UNTIL = 26;                         // degrees: how far aside the back is drawn when eclipsed, and from where on it is drawn just where it is
 
 /** How the bonds of one end lie round it: { n: how many times a turn they come back to themselves, at: where, in degrees }. */
@@ -120,12 +121,13 @@ export function aside(front, back) {
   return side * Math.min(LEAST + Math.min(late, 10), until * 0.92) * (1 - Math.abs(gap) / until);
 }
 
-const runs = (label) => [...label.matchAll(/[₀-₉]+|[⁺⁻²³⁴-⁷]+|[^₀-₉⁺⁻²³⁴-⁷]+/g)].map(([t]) => {
+/** A label cut into pieces of one size, with small figures low and charges high: SVG has no letters for them that every font knows. */
+export const runs = (label) => [...label.matchAll(/[₀-₉]+|[⁺⁻²³⁴-⁷]+|[^₀-₉⁺⁻²³⁴-⁷]+/g)].map(([t]) => {
   const low = /[₀-₉]/.test(t), high = /[⁺⁻²³⁴-⁷]/.test(t);
   const text = low ? [...t].map((c) => '₀₁₂₃₄₅₆₇₈₉'.indexOf(c)).join('') : high ? [...t].map((c) => ({ '⁺': '+', '⁻': '−', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7' }[c])).join('') : t;
   return { text, dy: low ? 3.5 : high ? -5.5 : 0, size: low || high ? SMALL : FONT };
 });
-const wide = (label) => runs(label).reduce((s, r) => s + widthOf(r.text, r.size), 0);
+export const wide = (label) => runs(label).reduce((s, r) => s + widthOf(r.text, r.size), 0);
 
 /** The middle of a label out in direction `a` (radians), just so far that all of it is outside the ends of the bonds. */
 function seat(a, half) {

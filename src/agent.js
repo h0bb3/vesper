@@ -6,7 +6,7 @@ import { perceive, formulaText, functionalGroups, hBondCounts, hydrogenBonds, mo
 import { ForceField, KJ } from './forcefield.js';
 import * as build from './builder.js';
 import { EL } from './periodic.js';
-import { stereoLabels } from './stereo.js';
+import { siteWords, stereoDetails, stereoLabels, stereoSites, stereoSvg } from './stereo.js';
 import { records, writeMol, writeXyz, toSmiles, unpack } from './formats.js';
 import { skeletalSvg } from './skeletal.js';
 import { newman, newmanSvg } from './newman.js';
@@ -163,6 +163,41 @@ export function createAgent(app, tools) {
     const none = uvNone(state.mol);
     if (none) throw new Error(none);
     return uvSvg(uvVis(state.mol), { title, notes: uvNotes(state.mol) });
+  }
+
+  /** What each R, S, E and Z comes from, and what the molecule is as a whole. */
+  function stereoOf(mol) {
+    const { kind, why, sites } = stereoDetails(mol);
+    const branch = (b) => ({ priority: b.rank, group: b.text, atom: b.atom?.i, atoms: b.atom ? b.atoms.map((a) => a.i) : undefined });
+    const centres = sites.filter((s) => s.atom), bonds = sites.filter((s) => s.bond);
+    return {
+      kind, why,
+      stereocentres: centres.map((s) => ({ atom: s.atom.i, element: EL[s.atom.el].sym, label: s.label, says: siteWords(s), priorities: s.branches.map(branch), first_differences: s.whys.map((w, k) => ({ higher: k + 1, lower: k + 2, why: w })), note: s.note || undefined })),
+      double_bonds: bonds.map((s) => ({ bond: [s.bond.a.i, s.bond.b.i], label: s.label, says: siteWords(s), ends: s.ends.map((e) => ({ atom: e.atom.i, priorities: [branch(e.high), branch(e.low)], first_difference: e.why })) })),
+      note: 'By the first Cahn–Ingold–Prelog rule only (atomic number, sphere by sphere). A centre or double bond it cannot decide has no label and is not listed.',
+    };
+  }
+
+  /** The figure of one stereocentre or double bond: the one asked for, else the one on the card, else the first. */
+  function stereoDrawing(atom, bond, title) {
+    const sites = stereoSites(state.mol);
+    let site;
+    if (atom != null && bond != null) throw new Error('Give atom or bond, not both');
+    if (atom != null) {
+      const a = atomAt(atom);
+      site = sites.find((s) => s.atom === a);
+      if (!site) throw new Error(`Atom ${a.i} has no R or S`);
+    } else if (bond != null) {
+      if (!Array.isArray(bond) || bond.length !== 2) throw new Error('bond is the two bonded atoms: [a, b]');
+      const found = state.mol.bondBetween(...bond.map(atomAt));
+      site = found && sites.find((s) => s.bond === found);
+      if (!site) throw new Error(`Atoms ${bond.join(' and ')} have no double bond with E or Z between them`);
+    } else {
+      const { groups } = state, on = groups?.stereo && groups.version === state.mol.version ? groups.on : null;
+      site = sites.find((s) => s.key === on) || sites[0];
+      if (!site) throw new Error('This molecule has no stereocentre with R or S and no double bond with E or Z');
+    }
+    return stereoSvg(site, { title });
   }
 
   /** The physical and chemical profile: Lipinski, Veber, TPSA, the estimated LogP and what each one counts. */
@@ -434,13 +469,18 @@ export function createAgent(app, tools) {
       return drugOf(state.mol);
     },
 
+    stereochemistry() {
+      filled();
+      return stereoOf(state.mol);
+    },
+
     take_picture: () => ({ image: app.picture().toDataURL('image/png').split(',')[1] }),
 
-    export_molecule({ format, bond, dilute, nucleus }) {
+    export_molecule({ format, atom, bond, dilute, nucleus }) {
       filled();
       const title = state.name || formulaText(state.mol);
-      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), newman: () => newmanDrawing(bond, title), ir: () => irDrawing(!!dilute, title), nmr: () => nmrDrawing(nucleus, title), ms: () => msDrawing(title), uv: () => uvDrawing(title), druglike: () => drugDrawing(title), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
-      if (!write) throw new Error('format is mol, xyz, smiles, svg, newman, ir, nmr, ms, uv, druglike, stl or link');
+      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), newman: () => newmanDrawing(bond, title), ir: () => irDrawing(!!dilute, title), nmr: () => nmrDrawing(nucleus, title), ms: () => msDrawing(title), uv: () => uvDrawing(title), druglike: () => drugDrawing(title), stereo: () => stereoDrawing(atom, bond, title), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
+      if (!write) throw new Error('format is mol, xyz, smiles, svg, newman, ir, nmr, ms, uv, druglike, stereo, stl or link');
       return { text: write() };
     },
 
@@ -485,7 +525,7 @@ export function createAgent(app, tools) {
     return describe();
   }
 
-  const QUIET = ['get_molecule', 'list_examples', 'take_picture', 'nmr_spectrum', 'mass_spectrum', 'uv_vis_spectrum', 'drug_likeness', 'export_molecule'];      // these change nothing on the screen
+  const QUIET = ['get_molecule', 'list_examples', 'take_picture', 'nmr_spectrum', 'mass_spectrum', 'uv_vis_spectrum', 'drug_likeness', 'stereochemistry', 'export_molecule'];      // these change nothing on the screen
 
   async function command(name, args) {
     const tool = tools.find((t) => t.name === name);

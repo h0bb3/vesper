@@ -194,6 +194,7 @@ export class Scene {
     this.dashed = [];     // { bond, from, to }: where the dashes of each run
     this.lit = new Set(); // opts.lit, for the tests
     this.dim = new Set(); // opts.dim, also for labels
+    this.ranks = [];      // { atom, text, x, y }: the CIP priorities that drawOverlay wrote
     this.marks = [];      // { atom, text, x, y }: the δ+ and δ− that drawOverlay wrote
   }
 
@@ -280,7 +281,7 @@ export class Scene {
   }
 
   /** opts: { style: 'ball' | 'fill' | 'stick', pairs, polarity, hbonds, back: towards the eye, hydrogens, selected: Set, hover, marked: Set of bonds,
-   *          lit: Set of atoms and bonds that stand in a glow of the accent colour, dim: Set of atoms that fade into the background with their bonds, ghost: { from, to, el }, symmetry: what symmetryShapes gives,
+   *          lit: Set of atoms and bonds that stand in a glow of the accent colour, tint: Map of those of them that have another colour, dim: Set of atoms that fade into the background with their bonds, ghost: { from, to, el }, symmetry: what symmetryShapes gives,
    *          theme: { edge, accent, pair, dot, dipole, hbond, axis, plane, centre, top, bottom } } */
   build(mol, opts) {
     this.ballCount = this.rodCount = this.coneCount = this.veilRodCount = this.veilConeCount = this.veilBallCount = this.sheetCount = this.glassBallCount = this.glassRodCount = 0;
@@ -288,15 +289,16 @@ export class Scene {
     this.dipole = opts.polarity && mol.atoms.length ? dipoleArrow(mol, opts.style) : null;
     this.hbonds = opts.hbonds ? hydrogenBonds(mol) : []; this.dashed = [];
     const { style, theme } = opts, sizes = SIZES[style === 'stick' ? 'stick' : 'ball'];
-    const hidden = (a) => !opts.hydrogens && hiddenHydrogen(a) && !this.dim.has(a);      // an H that has left is shown, or nothing would be seen of it
+    const hidden = (a) => !opts.hydrogens && hiddenHydrogen(a) && !this.dim.has(a) && !opts.tint?.has(a);      // an H that has left, or has a priority of its own, is shown, or nothing would be seen of it
+    const light = (thing) => opts.tint?.get(thing) || theme.accent;
     const back = this.dim.size ? V.lerp(theme.top, theme.bottom, 0.5) : null, fade = (c, off) => (off ? V.lerp(c, back, DIM) : c);
-    const outline = (thing) => (opts.selected?.has(thing) || opts.marked?.has(thing) || this.lit.has(thing) ? [theme.accent, 3.2] : opts.hover === thing ? [theme.accent, 2.2] : [theme.edge, 1.1]);
+    const outline = (thing) => (opts.selected?.has(thing) || opts.marked?.has(thing) || this.lit.has(thing) ? [light(thing), 3.2] : opts.hover === thing ? [theme.accent, 2.2] : [theme.edge, 1.1]);
 
     for (const a of mol.atoms) {
       if (hidden(a)) continue;
       const r = atomRadius(a, style), [edge, width] = outline(a), off = this.dim.has(a);
       this.ball(a.p, r, fade(EL[a.el].color, off), fade(edge, off), width);
-      if (this.lit.has(a)) this.ball(a.p, r + GLOW.wide, theme.accent, theme.accent, 0, GLOW.alpha);
+      if (this.lit.has(a)) this.ball(a.p, r + GLOW.wide, light(a), light(a), 0, GLOW.alpha);
       this.atoms.push({ atom: a, r });
     }
     if (style !== 'fill') {
@@ -317,7 +319,7 @@ export class Scene {
           this.rod(V.add(mid, s), V.add(b.p, s), r, fade(EL[b.el].color, off), edge, width);
         }
         const thick = bond.order === 1 ? sizes.rod : bond.order === 2 ? sizes.double[1] + sizes.double[0] : sizes.triple[1] + sizes.triple[0];
-        if (this.lit.has(bond)) this.rod(a.p, b.p, thick + GLOW.wide * 0.6, theme.accent, theme.accent, 0, GLOW.alpha);
+        if (this.lit.has(bond)) this.rod(a.p, b.p, thick + GLOW.wide * 0.6, light(bond), light(bond), 0, GLOW.alpha);
         this.bonds.push({ bond, r: thick });
       }
       if (opts.pairs) {
@@ -404,7 +406,7 @@ export function pickDashes(camera, scene, x, y, slack, style) {
 }
 
 /** The flat layer: element symbols, charges, δ+ and δ− (when the scene has a dipole), R and S, measurements.
- *  opts: { labels: 'none' | 'hetero' | 'all', stereo: Map atom or bond to text, measure: [atom…], group: the point group to name in the corner, theme, ratio } */
+ *  opts: { labels: 'none' | 'hetero' | 'all', stereo: Map atom or bond to text, measure: [atom…], ranks: { from: a point, list: [{ atom, text, tone }…] } CIP priorities, group: the point group to name in the corner, theme, ratio } */
 export function drawOverlay(ctx, camera, scene, opts) {
   const { theme } = opts;
   ctx.setTransform(opts.ratio, 0, 0, opts.ratio, 0, 0);
@@ -451,6 +453,18 @@ export function drawOverlay(ctx, camera, scene, opts) {
       if (!mark) continue;
       const m = camera.project(V.lerp(bond.a.p, bond.b.p, 0.5));
       if (m) label(mark, m.x, m.y - 16, theme.badge, theme.badgeText);
+    }
+  }
+  scene.ranks = [];
+  if (opts.ranks) {                                  // on the far side from the centre, also of an atom that something hides: 4 is behind the centre when all is as it should be
+    const c = camera.project(opts.ranks.from);
+    for (const { atom, text, tone } of opts.ranks.list) {
+      const s = camera.project(atom.p);
+      if (!s || !c) continue;
+      const dx = s.x - c.x, dy = s.y - c.y, l = Math.hypot(dx, dy), [ux, uy] = l > 6 ? [dx / l, dy / l] : [-0.8, -0.6];
+      const R = (scene.atoms.find((t) => t.atom === atom)?.r || 0) * s.scale + 12, x = s.x + ux * R, y = s.y + uy * R;
+      label(text, x, y, theme.cipCss[tone], theme.badgeText);
+      scene.ranks.push({ atom, text, x, y });
     }
   }
   scene.signs = [];

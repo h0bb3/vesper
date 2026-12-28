@@ -112,6 +112,18 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 - `mirror` in `src/app.js` reflects left for right as the molecule is seen on the screen, through its centroid, not along the x of its coordinates: every mirror plane gives the same enantiomer, and this one leaves a long molecule lying as it lay.
 - A meso compound swaps its R and S and is still the same molecule. So the name goes only when `isOwnMirror` in `src/stereo.js` says that the molecule is another one. It does not go by the labels: chiro-inositol and allenes are chiral without any.
 
+## Stereochemistry (R/S, E/Z and why)
+
+- `difference` in `src/stereo.js` is the one comparison: `compare` (the labels) and `reason` (the words) both come from it, so the explanation cannot say anything else than the label. Only CIP rule 1.
+- `reasons` depends on the bonds only and is kept with `analyse`. The labels are read from the shape each time, so a site can come, go or change hand while atoms move. `stereoKind` may try many ways to lay the molecule on its mirror image: it is asked by the panel and the tool, never by the card, which is drawn anew at each step of settling.
+- Meso is said of a molecule by itself. Two mirror images on the table are achiral together and called a racemic pair (`alone`).
+- The =O and –O⁻ of a phosphate give P an R or S in 3D (rule 1 sees the double bond). The labels are left so, but the site has a `note` saying it is no true centre, and `isOwnMirror` takes such ends as alike (`evenEnds`): before that methyl ethyl phosphate was called chiral.
+- A group's atoms are those nearer to its first atom than to the others' (`shareOut`), so that a ring is shared out between two groups and each atom has one colour.
+- `siteView` and `stereoSvg` agree: 4 straight away from the eye and 1 up, or the double bond from the front with the first 1 up. A lone pair is 4 without an atom: the view is then along the sum of the three bonds. `test/stereo.test.js` checks all examples.
+- `faceStereo` fits the whole molecule, not the bond as `lookAlong` does, and reckons with the room the card will leave, since the card comes up at the same time.
+- The colours `--cip1` to `--cip4` are in both themes, and as `INK` for files. `tint` in `src/view.js` gives what is lit another colour than the accent, and draws a hydrogen that is otherwise hidden. The numbers (`ranks`) are written even when an atom hides theirs: 4 stands behind the centre.
+- The card is that of functional groups (`state.groups`, with `stereo: true`) and keeps the site's key.
+
 ## 2D formula
 
 - `depict` in `src/skeletal.js` makes the layout from the bonds, not by projecting the 3D shape: a folded molecule would lie on itself. The shape gives only E and Z, the wedges, and the starting points for bridged rings, which are eased into place from many views and the best one kept.
