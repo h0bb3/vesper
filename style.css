@@ -274,6 +274,7 @@ sub { font-size: .72em; line-height: 0; }
 @media (max-width: 359px), (max-height: 500px) and (max-width: 760px) { #card h3 .long { display: none; } }
 @media (max-height: 700px) and (max-width: 559px) {
   #card p .long { display: none; }
+  #dock > #card:has(.cip) { max-height: calc(100dvh - 332px); }      /* with a note it would reach the buttons at the side: it scrolls instead */
   #card .cip { margin-bottom: 2px; padding: 2px 6px; }
   #card .cip svg { height: 98px; }
   #card .cip ~ .row { margin-top: 4px; }

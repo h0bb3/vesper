@@ -124,7 +124,7 @@ def use(p, press, check, shot):
     # with the hydrogens on carbon hidden, the one with priority 4 is still there
     p.js('vesper.settings.hydrogens = false; vesper.redraw()')
     settle()
-    check('a hidden hydrogen with a priority is drawn', p.js('vesper.scene.atoms.filter(({ atom }) => atom.el === 1 && atom.bonds[0] && [atom.bonds[0].a, atom.bonds[0].b].some((x) => x.el === 6)).length'), 4)
+    check('a hidden hydrogen with a priority is drawn', p.js('vesper.scene.atoms.filter(({ atom }) => atom.el === 1 && atom.bonds[0] && [atom.bonds[0].a, atom.bonds[0].b].some((x) => x.el === 6)).length'), 1)
     p.js('vesper.settings.hydrogens = true; vesper.redraw()')
     press_in('#card [data-act=groups-close]')
     settle()
@@ -164,6 +164,10 @@ def use(p, press, check, shot):
         check(f'{name}: {label}, achiral', [p.js(ROWS), p.js('document.querySelector("#stereo dd").firstChild.textContent')], [[f'{label} 1COOH 2H 1COOH 2H'], 'Achiral'])
         row()
         shot(label)
+        p.js('vesper.settings.hydrogens = false; vesper.redraw()')
+        settle()
+        check(f'{name}: every number stands at an atom that is drawn, with hydrogens on carbon hidden', p.js('vesper.scene.ranks.map((r) => vesper.scene.atoms.some((t) => t.atom === r.atom))'), [True] * 4)
+        p.js('vesper.settings.hydrogens = true; vesper.redraw()')
         check(f'{name}: the two COOH light up with the double bond', p.js(LIT), ['1 1 6 6 6 6 8 8 8 8', 9])
         got = p.js('''(() => { const v = vesper, at = v.scene.ranks.filter((r) => r.text === "1").map((r) => v.camera.project(r.atom.p)), b = v.state.mol.bonds.find((x) => x.order === 2 && x.a.el === 6 && x.b.el === 6), [s, t] = [b.a, b.b].map((x) => v.camera.project(x.p));
             return [Math.abs(s.y - t.y) < 3, (s.y - at[0].y) * (t.y - at[1].y) > 0 ? 1 : -1, Math.abs(at[0].x - at[1].x) > 20]; })()''')
@@ -172,6 +176,17 @@ def use(p, press, check, shot):
     p.js('{ const v = vesper, m = v.state.mol; v.build.transmute(m, m.atoms.find((a) => a.el === 1), 9); v.open(m.clone(), ""); }')
     settle()
     check('an edit puts it out', [p.js(LIT), card()], [dark, False])
+
+    # P with =O and –O⁻: labelled, but no true centre, and that is said at every size
+    p.js('''(() => { const M = vesper.state.mol.constructor, m = new M(), a = (el, p, q) => m.addAtom(el, p, q), P = a(15, [0, 0, 0]), o = [[0, 1.5, 0.5], [1.3, -0.7, 0.5], [-1.3, -0.7, 0.5], [0, 0, -1.5]].map((x, k) => a(8, x, k === 3 ? -1 : 0));
+      o.forEach((x, k) => m.addBond(P, x, k === 2 ? 2 : 1)); const c = [a(6, [0, 2.8, 1]), a(6, [2.5, -1.4, 1]), a(6, [3.7, -0.6, 1.4])]; m.addBond(o[0], c[0]); m.addBond(o[1], c[1]); m.addBond(c[1], c[2]); vesper.open(m, 'Phosphate'); })()''')
+    settle()
+    about()
+    row()
+    check('a phosphate is said to be no true stereocentre, where it can be read', p.js('[...document.querySelectorAll("#card p")].filter((e) => getComputedStyle(e).display !== "none").map((e) => e.textContent).join(" ")'), lambda t: 'Not a true stereocentre' in t)
+    check('and the card still fits', [p.js(WRONG), p.js(READABLE)], [[], ''])
+    press('#card [data-act=groups-close]')
+    settle()
 
     example('Water')
     about()

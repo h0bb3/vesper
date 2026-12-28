@@ -281,7 +281,7 @@ export class Scene {
   }
 
   /** opts: { style: 'ball' | 'fill' | 'stick', pairs, polarity, hbonds, back: towards the eye, hydrogens, selected: Set, hover, marked: Set of bonds,
-   *          lit: Set of atoms and bonds that stand in a glow of the accent colour, tint: Map of those of them that have another colour, dim: Set of atoms that fade into the background with their bonds, ghost: { from, to, el }, symmetry: what symmetryShapes gives,
+   *          lit: Set of atoms and bonds that stand in a glow of the accent colour, tint: Map of those of them that have another colour, shown: Set of atoms that are drawn also when their kind is hidden, dim: Set of atoms that fade into the background with their bonds, ghost: { from, to, el }, symmetry: what symmetryShapes gives,
    *          theme: { edge, accent, pair, dot, dipole, hbond, axis, plane, centre, top, bottom } } */
   build(mol, opts) {
     this.ballCount = this.rodCount = this.coneCount = this.veilRodCount = this.veilConeCount = this.veilBallCount = this.sheetCount = this.glassBallCount = this.glassRodCount = 0;
@@ -289,7 +289,7 @@ export class Scene {
     this.dipole = opts.polarity && mol.atoms.length ? dipoleArrow(mol, opts.style) : null;
     this.hbonds = opts.hbonds ? hydrogenBonds(mol) : []; this.dashed = [];
     const { style, theme } = opts, sizes = SIZES[style === 'stick' ? 'stick' : 'ball'];
-    const hidden = (a) => !opts.hydrogens && hiddenHydrogen(a) && !this.dim.has(a) && !opts.tint?.has(a);      // an H that has left, or has a priority of its own, is shown, or nothing would be seen of it
+    const hidden = (a) => !opts.hydrogens && hiddenHydrogen(a) && !this.dim.has(a) && !opts.shown?.has(a);      // an H that has left, or has a priority of its own, is shown, or nothing would be seen of it
     const light = (thing) => opts.tint?.get(thing) || theme.accent;
     const back = this.dim.size ? V.lerp(theme.top, theme.bottom, 0.5) : null, fade = (c, off) => (off ? V.lerp(c, back, DIM) : c);
     const outline = (thing) => (opts.selected?.has(thing) || opts.marked?.has(thing) || this.lit.has(thing) ? [light(thing), 3.2] : opts.hover === thing ? [theme.accent, 2.2] : [theme.edge, 1.1]);

@@ -6,7 +6,7 @@ import { equalEnds, perceive } from './chem.js';
 import { Molecule, neighbours, other } from './molecule.js';
 import { EL } from './periodic.js';
 import { groupLabel, runs, wide, FONT } from './newman.js';
-import { esc, n1, widthOf } from './skeletal.js';
+import { centresOf, esc, n1, widthOf } from './skeletal.js';
 import * as V from './vec.js';
 
 const DEPTH = 8;
@@ -32,6 +32,13 @@ function children(n) {
   return out.map((c) => ({ c, k: key(c) })).sort((p, q) => q.c.z - p.c.z || lex(q.k, p.k)).map((t) => t.c);
 }
 
+/** The same, but equal atoms by all that follows, as far as DEPTH: the full rule. `children` looks one atom ahead only, and leaves
+ *  what ties there in the order the bonds were made. */
+function sorted(n) {
+  if (!n.atom || n.path.size > DEPTH + 1) return [];
+  return (n.kids ||= children(n).sort((p, q) => q.z - p.z || walk(q, p, sorted)?.d || 0));
+}
+
 function lex(a, b) {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     const d = (a[i] || 0) - (b[i] || 0);
@@ -42,11 +49,16 @@ function lex(a, b) {
 
 /** Where branches a and b at `centre` first differ, or null for a tie: { d, sphere, from, a, b }. d: above zero when a outranks b.
  *  From the second sphere on, `from` is the element that the atomic numbers a and b hang on. */
-function difference(centre, a, b) {
+function difference(centre, a, b, kids = children) {
   if (a.el !== b.el) return { d: a.el - b.el, sphere: 1, from: centre.el, a: [a.el], b: [b.el] };
-  let A = [[node(a, a.el, centre, new Set([centre, a]))]], B = [[node(b, b.el, centre, new Set([centre, b]))]];
+  return walk(node(a, a.el, centre, new Set([centre, a])), node(b, b.el, centre, new Set([centre, b])), kids);
+}
+
+/** Two branches side by side, sphere by sphere, to the first difference. `kids` gives what follows a place, highest first. */
+function walk(a, b, kids) {
+  let A = [[a]], B = [[b]];
   for (let depth = 0; depth < DEPTH; depth++) {
-    const nextA = A.flat().map(children), nextB = B.flat().map(children);
+    const nextA = A.flat().map(kids), nextB = B.flat().map(kids);
     if (!nextA.flat().length && !nextB.flat().length) return null;
     for (let g = 0; g < Math.max(nextA.length, nextB.length); g++) {
       const p = (nextA[g] || []).map((n) => n.z), q = (nextB[g] || []).map((n) => n.z), d = lex(p, q);
@@ -58,12 +70,12 @@ function difference(centre, a, b) {
 }
 
 /** Above zero when branch a outranks branch b at `centre`, below when b outranks a, zero for a tie. */
-const compare = (centre, a, b) => difference(centre, a, b)?.d ?? 0;
+const compare = (centre, a, b, kids) => difference(centre, a, b, kids)?.d ?? 0;
 
 /** The neighbours of an atom from highest to lowest priority, or null when two of them tie. */
-function ranked(centre, list) {
-  const order = list.slice().sort((p, q) => compare(centre, q, p));
-  for (let i = 0; i + 1 < order.length; i++) if (compare(centre, order[i], order[i + 1]) === 0) return null;
+function ranked(centre, list, kids) {
+  const order = list.slice().sort((p, q) => compare(centre, q, p, kids));
+  for (let i = 0; i + 1 < order.length; i++) if (compare(centre, order[i], order[i + 1], kids) === 0) return null;
   return order;
 }
 
@@ -127,15 +139,22 @@ function evenEnds(mol) {
   return { centres: new Set(list.map((e) => e.centre)), bonds, atoms: new Set([...bonds].map((b) => (b.a.bonds.length === 1 ? b.a : b.b))) };
 }
 
-/** Every four atoms whose arrangement has a hand that does not turn over by itself: around a centre, labelled or not,
- *  at the ends of an allene or a longer row of double bonds, and beside the bond between two aromatic rings that cannot pass each other. */
+/** Every four atoms whose arrangement has a hand that does not turn over by itself: around a centre, labelled or not (`centre` says which),
+ *  at a trans double bond in a ring of eight, at the ends of an allene or a longer row of double bonds, and beside the bond between two aromatic rings that cannot pass each other. */
 function hands(mol) {
   const d = perceive(mol), out = [], even = evenEnds(mol).centres;
   for (const a of mol.atoms) {
     const info = d.atom[a.i], nb = neighbours(a);
     if (even.has(a)) continue;
-    if (info.sigma === 4 && info.sn === 4) out.push(nb);
-    else if (info.sigma === 3 && info.sn === 4 && info.lpShape === 1 && (a.el === 16 || a.el === 15)) out.push([a, ...nb]);
+    if (info.sigma === 4 && info.sn === 4) out.push(Object.assign(nb, { centre: a }));
+    // a sulfoxide keeps its hand also when it is drawn S⁺–O⁻ beside a ring, where perceive lets the ring share the lone pair
+    else if (info.sigma === 3 && info.lp === 1 && (a.el === 16 || a.el === 15)) out.push(Object.assign([a, ...nb], { centre: a }));
+  }
+  for (const b of mol.bonds) {
+    const ring = b.order === 2 && d.bond.get(b).ring === 8 && d.rings.find((r) => r.atoms.length === 8 && r.atoms.includes(b.a) && r.atoms.includes(b.b))?.atoms;
+    if (!ring) continue;
+    const [x, y] = [[b.a, b.b], [b.b, b.a]].map(([a, o]) => neighbours(a).find((n) => n !== o && ring.includes(n)));
+    if (Math.abs(V.dihedral(x.p, b.a.p, b.b.p, y.p)) > Math.PI / 2) out.push([x, b.a, b.b, y]);      // trans-cyclooctene cannot turn its chain round
   }
   const inRow = (a) => a.bonds.length === 2 && a.bonds.every((b) => b.order === 2);
   for (const start of mol.atoms) {
@@ -159,7 +178,10 @@ function hands(mol) {
 /** Whether the mirror image is the same molecule, as for butane and meso-tartaric acid: then the atoms can trade places
  *  so that every bond is kept, with its E or Z, and every hand is turned round. Null when there are too many ways to try them all.
  *  The twist of a helicene is not seen. */
-export function isOwnMirror(mol) {
+export const isOwnMirror = (mol) => ownMirror(mol, new Set());
+
+/** The same with the centres in `turned` thought of as having the other hand. */
+function ownMirror(mol, turned) {
   const four = hands(mol);
   if (!four.length) return true;
   const d = perceive(mol), marks = stereoLabels(mol), atoms = mol.atoms.filter((a) => !plainH(a));
@@ -190,7 +212,8 @@ export function isOwnMirror(mol) {
   }
   const base = (a) => (plainH(a) ? other(a.bonds[0], a) : a);
   const due = queue.map(() => []);                             // the hands that can be compared once this atom has its place
-  for (const f of four) due[Math.max(...f.map((a) => place.get(base(a))))].push(f);
+  const hand = (f, centre) => volume(f) * (centre && turned.has(centre) ? -1 : 1);
+  for (const f of four) due[Math.max(...(f.centre ? [...f, f.centre] : f).map((a) => place.get(base(a))))].push(f);
 
   const to = new Map(), taken = new Set();
   const image = (a) => (plainH(a) ? neighbours(to.get(base(a))).find(plainH) : to.get(a));
@@ -211,7 +234,7 @@ export function isOwnMirror(mol) {
       continue;
     }
     to.set(a, x); taken.add(x);
-    if (!due[i].every((f) => volume(f) * volume(f.map(image)) < 0)) continue;
+    if (!due[i].every((f) => hand(f, f.centre) * hand(f.map(image), f.centre && to.get(f.centre)) < 0)) continue;
     if (i === queue.length - 1) return true;
     left.push(choices(queue[i + 1]));
   }
@@ -224,9 +247,9 @@ const LONE = 'lone pair';
 const set = (list) => (list.length ? `(${list.map((z) => EL[z].sym).join(', ')})` : '(nothing)');
 
 /** The first point of difference between two branches, in words. */
-function reason(centre, a, b) {
+function reason(centre, a, b, kids) {
   if (!b) return 'a lone pair always comes last';
-  const { sphere, from, a: p, b: q } = difference(centre, a, b), el = EL[from].sym;
+  const { sphere, from, a: p, b: q } = difference(centre, a, b, kids), el = EL[from].sym;
   if (sphere === 1) return `${EL[a.el].sym} before ${EL[b.el].sym}, atomic number ${a.el} > ${b.el}`;
   return `${sphere === 2 ? '' : `alike as far as sphere ${sphere - 1}, then `}${el}${set(p)} before ${el}${set(q)} in sphere ${sphere}`;
 }
@@ -244,14 +267,23 @@ function reasons(mol) {
   if (found.sites) return found.sites;
   const even = evenEnds(mol).centres;
   const branch = (rank, atom, from, mine) => ({ rank, atom, atoms: atom ? mine.get(atom) : [], text: atom ? groupLabel(mol, atom, from) : LONE });
-  const centres = found.centres.map(({ atom, order }) => {
-    const mine = shareOut(order, [atom]), all = order.length < 4 ? [...order, null] : order;
-    return { key: `a${atom.i}`, atom, branches: all.map((x, k) => branch(k + 1, x, atom, mine)), whys: order.slice(0, all.length - 1).map((x, k) => reason(atom, x, all[k + 1])),
-      note: even.has(atom) ? `Not a true stereocentre: two of its groups differ only in how the charge is drawn, and share it evenly in the real ${EL[atom.el].name.toLowerCase()} group.` : '' };
+  const other = (full, from) => `Vesper settles ties between branches one atom ahead, which is not enough here. ${full ? `Ranked in full the order is ${full.map((x) => groupLabel(mol, x, from)).join(' > ')}, which gives the other letter.` : 'Ranked in full, two of them tie.'}`;
+  const odd = (from, to) => { const at = to.map((x) => from.indexOf(x)); return at.reduce((n, x, k) => n + at.slice(k + 1).filter((y) => y < x).length, 0) % 2 === 1; };
+  const centres = found.centres.map(({ atom, order: label }) => {
+    // the label goes by the order of `analyse`. The full rule may put two pairs otherwise and give the same letter: then its order is told
+    const full = ranked(atom, label, sorted), agrees = full && !odd(label, full), order = agrees ? full : label;
+    const mine = shareOut(order, [atom]), all = order.length < 4 ? [...order, null] : order, shares = even.has(atom);
+    const notes = [shares && `Not a true stereocentre: two of its groups are alike and share the charge, however it is drawn.`, !agrees && other(full, atom)];
+    return { key: `a${atom.i}`, atom, shares, branches: all.map((x, k) => branch(k + 1, x, atom, mine)), whys: order.map((x, k) => (k + 1 < all.length ? reason(atom, x, all[k + 1], agrees ? sorted : children) : '')).filter(Boolean), note: notes.filter(Boolean).join(' ') };
   });
   const bonds = found.bonds.map(({ bond, high, low }) => {
-    const mine = shareOut([...high, ...low].filter(Boolean), [bond.a, bond.b]);
-    return { key: `b${bond.a.i}-${bond.b.i}`, bond, ends: [bond.a, bond.b].map((x, k) => ({ atom: x, high: branch(1, high[k], x, mine), low: branch(2, low[k], x, mine), why: reason(x, high[k], low[k]) })), note: '' };
+    const mine = shareOut([...high, ...low].filter(Boolean), [bond.a, bond.b]), notes = [];
+    const ends = [bond.a, bond.b].map((x, k) => {
+      const full = low[k] ? ranked(x, [high[k], low[k]], sorted) : [high[k]], agrees = full?.[0] === high[k];
+      if (!agrees) notes.push(other(full, x));
+      return { atom: x, high: branch(1, high[k], x, mine), low: branch(2, low[k], x, mine), why: reason(x, high[k], low[k], agrees ? sorted : children) };
+    });
+    return { key: `b${bond.a.i}-${bond.b.i}`, bond, ends, note: notes.join(' ') };
   });
   return (found.sites = [...centres, ...bonds]);
 }
@@ -265,15 +297,26 @@ export function stereoSites(mol) {
   return reasons(mol).filter((s) => marks.has(s.atom || s.bond)).map((s) => ({ ...s, label: marks.get(s.atom || s.bond) }));
 }
 
+/** Whether a molecule that is its own mirror image has stereocentres that could make it chiral: those with a label, or, where the first
+ *  CIP rule gives none (inositols), those that make another molecule with a hand when some of them are turned. */
+function isMeso(mol) {
+  if (stereoSites(mol).some((s) => s.atom && !s.shares)) return true;
+  const even = evenEnds(mol).centres, list = [...centresOf(mol)].filter((a) => !even.has(a));
+  if (list.length < 2 || list.length > 8) return false;
+  for (let k = 1; k < 2 ** (list.length - 1); k++) if (ownMirror(mol, new Set(list.filter((_, n) => k >> n & 1))) === false) return true;
+  return false;
+}
+
 /** 'Chiral', 'Meso' or 'Achiral', or null when it cannot be told, and why: { kind, why }. */
-export function stereoKind(mol, sites = stereoSites(mol)) {
-  const same = isOwnMirror(mol), centres = sites.filter((s) => s.atom && !s.note).length;
+export function stereoKind(mol) {
+  const same = isOwnMirror(mol);
   if (same === null) return { kind: null, why: 'too many ways to lay it on its mirror image to try them all' };
-  if (!same) return { kind: 'Chiral', why: `the mirror image is another molecule, its enantiomer${centres ? '' : ', though no atom here can be labelled R or S'}` };
-  if (!centres) return { kind: 'Achiral', why: 'the mirror image is the same molecule' };
-  const pieces = mol.pieces();
-  if (pieces.length > 1 && !pieces.every((list) => isOwnMirror(alone(list)))) return { kind: 'Achiral', why: 'as a whole: the molecules here are mirror images of each other, a racemic pair' };
-  return { kind: 'Meso', why: 'it has stereocentres, yet the mirror image is the same molecule: achiral' };
+  const labelled = stereoSites(mol).some((s) => s.atom && !s.shares), pieces = mol.pieces();
+  if (!same) return { kind: 'Chiral', why: `the mirror image is another molecule, its enantiomer${labelled ? '' : ', though no atom here can be labelled R or S'}` };
+  const each = pieces.length > 1 ? pieces.map(alone) : [mol];
+  if (each.length > 1 && each.some((m) => isOwnMirror(m) === false)) return { kind: 'Achiral', why: 'as a whole: each chiral molecule here has its mirror image beside it' };
+  if (each.some(isMeso)) return { kind: 'Meso', why: `it has stereocentres${labelled ? '' : ', though the first CIP rule cannot label them'}, yet the mirror image is the same molecule: achiral` };
+  return { kind: 'Achiral', why: 'the mirror image is the same molecule' };
 }
 
 /** One piece as a molecule of its own. */
@@ -285,8 +328,7 @@ function alone(atoms) {
 
 /** All of it: { kind, why, sites }. */
 export function stereoDetails(mol) {
-  const sites = stereoSites(mol);
-  return { ...stereoKind(mol, sites), sites };
+  return { ...stereoKind(mol), sites: stereoSites(mol) };
 }
 
 /** The label in words. */

@@ -46,7 +46,7 @@ test('a racemic pair is not meso, and a chiral allene has no centre', () => {
   const to = far.atoms.map((a) => pair.addAtom(a.el, [a.p[0] + 12, a.p[1], a.p[2]], a.q));
   for (const b of far.bonds) pair.addBond(to[b.a.i], to[b.b.i], b.order);
   const got = stereoKind(pair);
-  equal(got.kind, 'Achiral'); ok(got.why.includes('racemic'), got.why);
+  equal(got.kind, 'Achiral'); ok(got.why.includes('its mirror image beside it'), got.why);
   const m = new Molecule(), c = [-1.3, 0, 1.3].map((x) => m.addAtom(6, [x, 0, 0]));
   m.addBond(c[0], c[1], 2); m.addBond(c[1], c[2], 2);
   for (const [a, el, p] of [[0, 9, [-1.9, 0.9, 0]], [0, 1, [-1.9, -0.9, 0]], [2, 9, [1.9, 0, 0.9]], [2, 1, [1.9, 0, -0.9]]]) m.addBond(c[a], m.addAtom(el, p));
@@ -105,6 +105,7 @@ test('every example: each label is explained, and the view shows the way it says
       const { right, up, back } = siteView(s), flat = (p, from) => { const d = V.sub(p, from); return [V.dot(d, right), V.dot(d, up), V.dot(d, back)]; };
       near(V.dot(V.cross(right, up), back), 1, 1e-6, `${e.name}: a turn, not a reflection`);
       equal(s.label, marks.get(s.atom || s.bond), e.name);
+      ok(!s.note.includes('one atom ahead'), `${e.name}: the full rule gives another letter`);
       if (s.atom) {
         centres++;
         equal(s.branches.length, 4, e.name);
@@ -159,4 +160,58 @@ test('the file says what the figure shows, within its width', () => {
   const out = [...holder.querySelectorAll('svg > g > text')].filter((t) => { const b = t.getBBox(); return b.x + b.width > 600; }).length;
   holder.remove();
   equal(out, 0, 'lines too long');
+});
+
+/** Any molecule from [[element, x, y, z, charge]…] and [[a, b, order]…]. */
+const table = (atoms, bonds) => Molecule.fromJSON({ a: atoms.map(([el, x, y, z, q = 0]) => [el, x, y, z, q]), b: bonds });
+
+test('a tie that one atom ahead does not settle: the order of the bonds changes no reason, or it is said', () => {
+  // C with OH, H, CH(CH₂CH₂F)(CH₂CH₃) and CH(CH₂CH₂Cl)(CH₂CH₃)
+  const atoms = [[6, 0, 0, 0], [8, ...CORNERS[0]], [6, ...CORNERS[1]], [6, ...CORNERS[2]], [1, ...CORNERS[3]]], bonds = [[0, 1, 1], [0, 2, 1], [0, 3, 1], [0, 4, 1]];
+  const chain = (from, els) => { let last = from; for (const el of els) { atoms.push([el, atoms.length, 5, 0]); bonds.push([last, atoms.length - 1, 1]); last = atoms.length - 1; } };
+  chain(2, [6, 6, 9]); chain(2, [6, 6]); chain(3, [6, 6, 17]); chain(3, [6, 6]);
+  const at = (a, b) => bonds.findIndex((x) => x[0] === a && x[1] === b), seen = [];
+  for (const swap of [false, true]) {
+    const list = bonds.slice(), i = at(3, 10), j = at(3, 13);
+    if (swap) [list[i], list[j]] = [list[j], list[i]];
+    // the hydrogens are left out: only the order of the branches is asked for
+    const m = table(atoms, list), [s] = stereoSites(m), high = s.branches[1].atom.i;
+    seen.push(high);
+    if (high === 3) ok(!s.note && s.whys[1].includes('C(Cl) before C(F)'), `${s.whys[1]} ${s.note}`);
+    else ok(s.note.includes('gives the other letter'), s.note);
+  }
+  ok(seen.includes(3), `the chlorine side is second: ${seen}`);
+});
+
+test('a sulfoxide is chiral however its oxygen is drawn', () => {
+  const ring = [0, 1, 2, 3, 4, 5].map((k) => [6, 2.9 + 1.4 * Math.cos(Math.PI + k * Math.PI / 3), 1.4 * Math.sin(k * Math.PI / 3), 0]);
+  const make = (order, q) => table([[16, 0, 0, 0, q], [8, -0.6, 1.2, 0.6, -q], [6, -0.6, -1.4, 0.6], ...ring], [[0, 1, order], [0, 2, 1], [0, 3, 1], ...[0, 1, 2, 3, 4, 5].map((k) => [3 + k, 3 + (k + 1) % 6, k % 2 ? 1 : 2])]);
+  equal([make(2, 0), make(1, 1)].map((m) => stereoKind(m).kind), ['Chiral', 'Chiral']);
+});
+
+test('trans-cyclooctene is chiral, cis-cyclooctene is not', () => {
+  // the double bond is what counts: the rest of the ring only closes it
+  const make = (y, z) => table([[6, -0.67, 0, 0], [6, 0.67, 0, 0], [6, 1.3, y, z], [6, 2, y, 1.5], [6, 0.8, 0.5, 2.5], [6, -0.8, -0.5, 2.5], [6, -2, 1, 1.5], [6, -1.3, 1.2, 0.5]], [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [k, (k + 1) % 8, k ? 1 : 2]));
+  equal([stereoKind(make(-1.2, 0.8)).kind, stereoKind(make(1.2, 0.5)).kind], ['Chiral', 'Achiral']);
+});
+
+test('inositols are meso though no centre has a label, and 1,4-dimethylcyclohexane is not', () => {
+  const ring = (ups, on) => {
+    const atoms = [], bonds = [];
+    [...ups].forEach((u, k) => {
+      const x = Math.cos(k * Math.PI / 3), y = Math.sin(k * Math.PI / 3), z = u === 'u' ? 1 : -1;
+      atoms.push([6, 1.5 * x, 1.5 * y, 0], [on.includes(k) ? (on.length === 6 ? 8 : 6) : 1, 2 * x, 2 * y, 1.2 * z], [1, 2 * x, 2 * y, -z]);
+      bonds.push([3 * k, 3 * ((k + 1) % 6), 1], [3 * k, 3 * k + 1, 1], [3 * k, 3 * k + 2, 1]);
+    });
+    return table(atoms, bonds);
+  };
+  const all = [0, 1, 2, 3, 4, 5];
+  equal(['uuuuuu', 'uuuuud', 'uududd'].map((u) => stereoKind(ring(u, all)).kind), ['Meso', 'Meso', 'Chiral']);
+  equal(['uuuuuu', 'uuuddd'].map((u) => stereoKind(ring(u, [0, 3])).kind), ['Achiral', 'Achiral'], 'cis and trans, neither has a hand');
+});
+
+test('L- and D-alanine with water: no claim about the water', () => {
+  const m = example('L-Alanine');
+  for (const [k, x] of [mirrored(m), example('Water')].entries()) { const to = x.atoms.map((a) => m.addAtom(a.el, [a.p[0] + 12 * (k + 1), a.p[1], a.p[2]], a.q)); for (const b of x.bonds) m.addBond(to[b.a.i], to[b.b.i], b.order); }
+  equal(stereoKind(m), { kind: 'Achiral', why: 'as a whole: each chiral molecule here has its mirror image beside it' });
 });
