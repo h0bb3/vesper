@@ -3,7 +3,7 @@ built with a finger, files dropped on it open, mirror images are made, dipoles a
 link preview or a home screen needs exist.
 Visits by this script are not counted.
 
-    python tools/check_live.py [url] [part ...]     a part: layout, drop, mirror, polarity, surface, hbonds, symmetry, groups, skeletal, newman, ir, nmr, ms, uvvis, acidbase, stl or page; without any, all
+    python tools/check_live.py [url] [part ...]     a part: layout, drop, mirror, polarity, surface, hbonds, symmetry, groups, skeletal, newman, ir, nmr, ms, uvvis, druglike, acidbase, stl or page; without any, all
 """
 import json
 import sys
@@ -22,6 +22,7 @@ import e2e_hbonds  # noqa: E402
 import e2e_ir  # noqa: E402
 import e2e_mirror  # noqa: E402
 import e2e_ms  # noqa: E402
+import e2e_druglike  # noqa: E402
 import e2e_uvvis  # noqa: E402
 import e2e_newman  # noqa: E402
 import e2e_nmr  # noqa: E402
@@ -91,7 +92,7 @@ def wide():
 
 def main():
     parts = {'layout': lambda: run_all([s for s in SIZES if s[0] in ((390, 844), (844, 390), (1440, 900))], visit=first_visit)}
-    for name, script in (('drop', e2e_drop), ('mirror', e2e_mirror), ('polarity', e2e_polarity), ('surface', e2e_surface), ('hbonds', e2e_hbonds), ('symmetry', e2e_symmetry), ('groups', e2e_groups), ('skeletal', e2e_skeletal), ('newman', e2e_newman), ('ir', e2e_ir), ('nmr', e2e_nmr), ('ms', e2e_ms), ('uvvis', e2e_uvvis), ('acidbase', e2e_acidbase), ('stl', e2e_stl)):
+    for name, script in (('drop', e2e_drop), ('mirror', e2e_mirror), ('polarity', e2e_polarity), ('surface', e2e_surface), ('hbonds', e2e_hbonds), ('symmetry', e2e_symmetry), ('groups', e2e_groups), ('skeletal', e2e_skeletal), ('newman', e2e_newman), ('ir', e2e_ir), ('nmr', e2e_nmr), ('ms', e2e_ms), ('uvvis', e2e_uvvis), ('druglike', e2e_druglike), ('acidbase', e2e_acidbase), ('stl', e2e_stl)):
         parts[name] = lambda script=script: script.run_all(visit=first_visit)
     chosen = [a for a in sys.argv[1:] if '://' not in a] or [*parts, 'page']
     if set(chosen) - {*parts, 'page'}:
@@ -149,7 +150,7 @@ def page():
         address = p.js('[...document.querySelectorAll("#sheet .code pre")].at(-1).textContent')
         hello = ask(address, 'initialize', protocolVersion='2025-06-18', capabilities={}, clientInfo={'name': 'check', 'version': '1'})
         check('the relay answers an agent as Vesper', [hello['serverInfo']['name'], hello['instructions'][:9]], ['vesper', 'Vesper is'])
-        check('with the tools of the page', len(ask(address, 'tools/list')['tools']), 18)
+        check('with the tools of the page', len(ask(address, 'tools/list')['tools']), 19)
         got = ask(address, 'tools/call', name='load_molecule', arguments={'name': 'Benzene'})
         check('and brings up a molecule in it', [json.loads(got['content'][0]['text'])['formula'], formula()], ['C₆H₆', 'C₆H₆'])
         got = ask(address, 'tools/call', name='export_molecule', arguments={'format': 'svg'})
@@ -164,6 +165,8 @@ def page():
         check('and its mass spectrum', [got['monoisotopic_mass'], [p['peak'] for p in got['isotope_pattern']], [f['mz'] for f in got['fragments']]], [78.0469, ['M', 'M+1', 'M+2'], [77, 52]])
         got = json.loads(ask(address, 'tools/call', name='uv_vis_spectrum', arguments={})['content'][0]['text'])
         check('and its UV–Vis spectrum', [[b['lambda_max_nm'] for b in got['bands']], got['colour']['name']], [[204, 254], 'Colourless (UV only)'])
+        got = json.loads(ask(address, 'tools/call', name='drug_likeness', arguments={})['content'][0]['text'])
+        check('and its drug-likeness profile', [got['molar_mass'], got['tpsa_angstrom2'], got['lipinski']['violations'], got['rotatable_bonds']['count']], [78.11, 0, 0, 0])
         got = ask(address, 'tools/call', name='export_molecule', arguments={'format': 'stl'})
         check('and a model of it for a 3D printer', got['content'][0]['text'], lambda t: t.startswith('solid Vesper Benzene\nfacet normal ') and t.endswith('endsolid Vesper Benzene\n'))
         ask(address, 'tools/call', name='load_molecule', arguments={'name': 'Glycine'})

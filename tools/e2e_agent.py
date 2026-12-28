@@ -75,7 +75,7 @@ def main():
 
         check('the server says what it is', [agent.hello['serverInfo']['name'], agent.hello['protocolVersion']], ['vesper', '2025-06-18'])
         tools = [t['name'] for t in agent.ask('tools/list')['tools']]
-        check('it lists its tools', len(tools), 17)
+        check('it lists its tools', len(tools), 18)
         check('an unknown method is an error', agent.ask('nonsense').get('code'), -32601)
 
         # opening
@@ -212,6 +212,24 @@ def main():
         got = use('uv_vis_spectrum')
         check('acetone has the weak n→π* band', [[b['lambda_max_nm'], b['transition'], b['strength'], len(b['atoms']), len(b['bonds'])] for b in got['bands']] + [got['colour']['name']], [[279, 'n→π*', 'very weak', 2, 1], 'Colourless (UV only)'])
         check('and it is drawn as SVG', use('export_molecule', format='uv'), lambda t: t.startswith('<svg xmlns=') and 'Acetone: estimated UV–Vis spectrum</title>' in t and '279 nm' in t)
+        use('load_molecule', name='Aspirin')
+        got = use('drug_likeness')
+        check('the drug-likeness profile is read out', [got['molar_mass'], got['estimated_logp'], got['tpsa_angstrom2'], got['hydrogen_bond_donors'], got['hydrogen_bond_acceptors'], got['fraction_csp3'], sorted(got['polar_atoms']) == sorted(got['polar_atoms'])],
+              [180.16, 2.32, 63.6, 1, 4, 0.111, True])
+        check('with Lipinski, Veber and the bonds that turn', [got['lipinski']['violations'], got['lipinski']['passes'], [r['name'] for r in got['lipinski']['rules']], got['veber']['passes'], got['rotatable_bonds']['count'], len(got['rotatable_bonds']['bonds']), len(got['polar_atoms'])],
+              [0, True, ['Molar mass', 'LogP', 'H-bond donors', 'H-bond acceptors'], True, 3, 3, 4])
+        check('and the axes of the radar', [[a['axis'], a['within_range']] for a in got['radar']],
+              [['Size', True], ['Lipophilicity', True], ['Polarity', True], ['Saturation', False], ['Flexibility', True], ['H-bonding', True]])
+        check('and it is drawn as SVG', use('export_molecule', format='druglike'), lambda t: t.startswith('<svg xmlns=') and 'Aspirin: estimated drug-likeness profile</title>' in t and "Lipinski's Rule of 5: no violation" in t)
+        use('load_molecule', name='Cholesterol')
+        got = use('drug_likeness')
+        check('cholesterol is over the LogP limit', [got['lipinski']['violations'], [r['name'] for r in got['lipinski']['rules'] if not r['within_limit']], got['veber']['passes']], [1, ['LogP'], True])
+        use('load_molecule', name='Penicillin G')
+        got = use('drug_likeness')
+        check('a molecule with sulfur says what sulfur adds, and that an amide C–N is counted', [got['tpsa_angstrom2'], got['tpsa_with_sulfur_and_phosphorus'], got['rotatable_bonds']['amide_c_n'], 'C–N of an amide' in got['note']], [86.71, 112.01, 1, True])
+        use('load_molecule', name='Water dimer')
+        check('several molecules have no profile, but the reason', [use('drug_likeness'), use('export_molecule', format='druglike')], lambda v: 'several molecules' in v[0]['note'] and len(v[0]) == 1 and 'several molecules' in v[1])
+        use('load_molecule', name='Acetone')
         use('load_molecule', name='Chloroform')
         got = use('mass_spectrum')
         check('chloroform: 27 : 27 : 9 : 1, and the lines of its fragment', [[p['percent_of_m'] for p in got['isotope_pattern'] if p['mz'] % 2 == 0], [x['mz'] for x in got['fragments'][-2]['isotope_lines']]], lambda v: [round(x) for x in v[0]] == [100, 96, 31, 3] and {83, 85, 87} <= set(v[1]))

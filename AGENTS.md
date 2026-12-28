@@ -182,6 +182,18 @@ This is Tobias' own project. The agent that does the work takes it all the way: 
 - The strip of colours is many `rect`, not a gradient: panel and card can show the chart at once, and two gradients would share an id.
 - The card is that of functional groups (`state.groups`, with `uv: true`) and keeps the band's key. An agent has a tool of its own (`uv_vis_spectrum`), as with NMR and the mass spectrum.
 
+## Drug-likeness
+
+- `src/druglike.js` is a plain calculation from the bonds: nothing there reads the shape, so the answer is kept with `perceive` and is the same when a file is opened again. The page, the file and the tool say "estimated" of LogP and TPSA.
+- **TPSA** is Ertl's table, matched on the atom itself (element, hydrogens, charge, aromatic or not, how many single, double, triple and aromatic bonds to heavy atoms, and a three-membered ring). An atom the table has no row for is left out and named in `drugNotes`: water is such a one. The number that is shown counts N and O only, as RDKit and Veber's rule do; what S and P would add is said beside it, since PubChem counts those too (penicillin G: 86.7 alone, 112.0 with its sulfur, which is PubChem's number).
+- A nitro group drawn with a charge, as Vesper and PubChem draw it, is counted as the pentavalent N(=O)=O of the table: without that nitrobenzene would be 43.1 instead of its published 45.8.
+- Vesper calls a ring with a C=O in it aromatic (caffeine, uracil), where PubChem's N types do not. Caffeine therefore comes out at 61.8 instead of 58.4. `drugNotes` says so on such a molecule, rather than making a special case of it: the same perception is used everywhere else in Vesper.
+- **LogP** is Wildman and Crippen's atom contributions, the types tried in the order of the paper, with their catch-all types (`CS`, `NS`, `OS`) at the end. An element with no contribution of its own (metals, Si, B) adds nothing and is named. `test/druglike.test.js` holds twenty measured values and notes how far off the mean is: it has been 0.64 log units, which is the error of the method itself. Acids and amides come out about a unit high. Look at that line after a change to a type.
+- **Rotatable bonds** are counted as PubChem and RDKit count them: a single bond outside a ring between two heavy atoms that each carry another heavy atom, and no end on a triple bond. Amides are not left out, or aspirin would be 2 where everyone else says 3; how many of them are amides is told instead.
+- The six axes of the radar are those of SwissADME's bioavailability radar, each with the range oral drugs mostly fall in. Only three of them have atoms to light in 3D (`AXIS_MARK`), and only those can be tapped.
+- The card is that of functional groups (`state.groups`, with `drug: true`) and keeps the key of the mark, not the mark.
+- `layRadar` keeps `room` outside the ring for the labels: the drawing for a file has two lines of label there, the page one. Without it the top label stood outside the box and `tools/e2e_layout.py` and the chart check saw it.
+
 ## Acids and bases
 
 - `acidSites` in `src/acidbase.js` is a table of typical pKa, as in textbooks, with the strongest neighbour effects. The page says "estimated". A site and its pKa must not depend on whether its H⁺ is there now, or a second pH would find other groups: every rule looks at heavy atoms, and takes –COOH and –COO⁻, –NH₂ and –NH₃⁺ as one. The test drives every example through seven pH and back. A new group is an `add` in `find`, and a test.

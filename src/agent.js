@@ -14,6 +14,7 @@ import { irBands, irMissing, irNone, irSvg } from './ir.js';
 import { nmrMissing, nmrNone, nmrSignals, nmrSvg, NUCLEI } from './nmr.js';
 import { strengthText, uvNone, uvNotes, uvSvg, uvVis } from './uvvis.js';
 import { massSpectrum, msNone, msNotes, msSvg, nitrogenRule } from './ms.js';
+import { drugNone, drugNotes, drugProfile, drugSvg } from './druglike.js';
 import { acidSites, acidNone, formAt, formNow, formText, isoelectric, LOW, HIGH } from './acidbase.js';
 import { textStl } from './stl.js';
 import { symmetry, symmetryWords } from './symmetry.js';
@@ -162,6 +163,36 @@ export function createAgent(app, tools) {
     const none = uvNone(state.mol);
     if (none) throw new Error(none);
     return uvSvg(uvVis(state.mol), { title, notes: uvNotes(state.mol) });
+  }
+
+  /** The physical and chemical profile: Lipinski, Veber, TPSA, the estimated LogP and what each one counts. */
+  function drugOf(mol) {
+    const none = drugNone(mol);
+    if (none) return { note: none };
+    const p = drugProfile(mol), notes = drugNotes(mol);
+    const rules = (r) => r.rules.map((x) => ({ name: x.name, value: x.value, limit: x.limit, within_limit: x.ok }));
+    return {
+      molar_mass: round(p.mass, 2),
+      estimated_logp: p.logp,
+      tpsa_angstrom2: p.tpsa.total,
+      tpsa_with_sulfur_and_phosphorus: p.tpsa.sulfur ? p.tpsa.withSP : undefined,
+      polar_atoms: p.tpsa.atoms.map((a) => a.i),
+      hydrogen_bond_donors: p.donors,
+      hydrogen_bond_acceptors: p.acceptors,
+      rotatable_bonds: { count: p.rotatable.count, amide_c_n: p.rotatable.amides || undefined, bonds: p.rotatable.bonds.map((b) => [b.a.i, b.b.i]) },
+      fraction_csp3: p.fsp3.value,
+      lipinski: { violations: p.lipinski.violations, passes: p.lipinski.pass, rules: rules(p.lipinski) },
+      veber: { passes: p.veber.pass, rules: rules(p.veber) },
+      radar: p.axes.map((a) => ({ axis: a.name, is: a.text, favourable_range: [a.from, a.to], within_range: a.ok })),
+      note: notes || undefined,
+    };
+  }
+
+  /** The bioavailability radar. */
+  function drugDrawing(title) {
+    const none = drugNone(state.mol);
+    if (none) throw new Error(none);
+    return drugSvg(drugProfile(state.mol), { title, notes: drugNotes(state.mol) });
   }
 
   /** The groups that give off or take up H⁺, with estimated pKa values, and the net charge they make at three pH. */
@@ -397,13 +428,18 @@ export function createAgent(app, tools) {
       return uvOf(state.mol);
     },
 
+    drug_likeness() {
+      filled();
+      return drugOf(state.mol);
+    },
+
     take_picture: () => ({ image: app.picture().toDataURL('image/png').split(',')[1] }),
 
     export_molecule({ format, bond, dilute, nucleus }) {
       filled();
       const title = state.name || formulaText(state.mol);
-      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), newman: () => newmanDrawing(bond, title), ir: () => irDrawing(!!dilute, title), nmr: () => nmrDrawing(nucleus, title), ms: () => msDrawing(title), uv: () => uvDrawing(title), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
-      if (!write) throw new Error('format is mol, xyz, smiles, svg, newman, ir, nmr, ms, uv, stl or link');
+      const write = { mol: () => writeMol(state.mol, title), xyz: () => writeXyz(state.mol, title), smiles: () => toSmiles(state.mol), svg: () => skeletalSvg(state.mol, { title }), newman: () => newmanDrawing(bond, title), ir: () => irDrawing(!!dilute, title), nmr: () => nmrDrawing(nucleus, title), ms: () => msDrawing(title), uv: () => uvDrawing(title), druglike: () => drugDrawing(title), stl: () => textStl(state.mol, title, settings), link: () => app.linkTo(state.mol) }[format];
+      if (!write) throw new Error('format is mol, xyz, smiles, svg, newman, ir, nmr, ms, uv, druglike, stl or link');
       return { text: write() };
     },
 
@@ -448,7 +484,7 @@ export function createAgent(app, tools) {
     return describe();
   }
 
-  const QUIET = ['get_molecule', 'list_examples', 'take_picture', 'nmr_spectrum', 'mass_spectrum', 'uv_vis_spectrum', 'export_molecule'];      // these change nothing on the screen
+  const QUIET = ['get_molecule', 'list_examples', 'take_picture', 'nmr_spectrum', 'mass_spectrum', 'uv_vis_spectrum', 'drug_likeness', 'export_molecule'];      // these change nothing on the screen
 
   async function command(name, args) {
     const tool = tools.find((t) => t.name === name);

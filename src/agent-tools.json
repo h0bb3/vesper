@@ -141,13 +141,19 @@
     "inputSchema": { "type": "object", "properties": {} }
   },
   {
+    "name": "drug_likeness",
+    "title": "Read the drug-likeness profile",
+    "description": "The physical and chemical profile of the molecule on the table, as medicinal chemistry reads it: molar mass, an estimated LogP from the atom contributions of Wildman and Crippen, the topological polar surface area (TPSA) by Ertl's table with the indices of the nitrogen and oxygen atoms that give it (and what sulfur and phosphorus would add, as PubChem counts them), the hydrogen-bond donors and acceptors, the single bonds outside rings that can turn with their atom pairs, the fraction of sp³ carbons, and from those Lipinski's Rule of 5 (molar mass ≤ 500, estimated LogP ≤ 5, donors ≤ 5, acceptors ≤ 10; one violation allowed) and Veber's rules (TPSA ≤ 140 Å², rotatable bonds ≤ 10), each rule with its value and whether it is within the limit, and the six axes of the bioavailability radar with the range oral drugs usually fall in. LogP and TPSA are estimated from the bonds as drawn, not measured: the LogP of this method is usually within one log unit, the TPSA is PubChem's own value for most molecules. It changes nothing. export_molecule draws the radar.",
+    "inputSchema": { "type": "object", "properties": {} }
+  },
+  {
     "name": "export_molecule",
     "title": "Export the molecule",
-    "description": "The molecule as text: a MOL file (V2000), an XYZ file, a SMILES, an SVG drawing of its 2D skeletal formula (wedges at stereocentres), an SVG drawing of the Newman projection along a bond in the present shape, an SVG chart of the estimated infrared spectrum with its bands listed, an SVG chart of the estimated ¹H or ¹³C NMR spectrum with its signals listed, an SVG chart of the mass spectrum with its isotope pattern and its peaks listed, an SVG chart of the estimated UV–Vis spectrum with its bands listed and the colour, an STL model for a 3D printer (ASCII, 12 mm to an angstrom, in the style and with the hydrogens that set_view shows; hundreds of kB, a few MB for a large molecule), or a link that opens it in Vesper for anyone.",
+    "description": "The molecule as text: a MOL file (V2000), an XYZ file, a SMILES, an SVG drawing of its 2D skeletal formula (wedges at stereocentres), an SVG drawing of the Newman projection along a bond in the present shape, an SVG chart of the estimated infrared spectrum with its bands listed, an SVG chart of the estimated ¹H or ¹³C NMR spectrum with its signals listed, an SVG chart of the mass spectrum with its isotope pattern and its peaks listed, an SVG chart of the estimated UV–Vis spectrum with its bands listed and the colour, an SVG bioavailability radar with the drug-likeness profile listed, an STL model for a 3D printer (ASCII, 12 mm to an angstrom, in the style and with the hydrogens that set_view shows; hundreds of kB, a few MB for a large molecule), or a link that opens it in Vesper for anyone.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "format": { "type": "string", "enum": ["mol", "xyz", "smiles", "svg", "newman", "ir", "nmr", "ms", "uv", "stl", "link"] },
+        "format": { "type": "string", "enum": ["mol", "xyz", "smiles", "svg", "newman", "ir", "nmr", "ms", "uv", "druglike", "stl", "link"] },
         "bond": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2, "description": "For newman: the indices of the two bonded atoms, the front one first. Left out, it is the bond twist_bond turned last, if it is still shown" },
         "dilute": { "type": "boolean", "description": "For ir: as in a dilute solution, where O–H and N–H give sharp bands of their own, instead of the pure compound, where hydrogen bonds to their neighbours make them broad" },
         "nucleus": { "type": "string", "enum": ["1H", "13C"], "description": "For nmr: which spectrum. Left out: 1H" }

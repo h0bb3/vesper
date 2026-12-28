@@ -14,6 +14,7 @@ import { irBands, irMissing, irNone, irSvg, strengthText } from './ir.js';
 import { nmrMissing, nmrNone, nmrSignals, nmrSvg, shiftText, signalText, NUCLEI } from './nmr.js';
 import { heightText, lossText, massSpectrum, msNone, msNotes, msSvg, mzText, nitrogenRule, peakText } from './ms.js';
 import { howText, lightText, strengthText as uvStrength, uvNone, uvNotes, uvSvg, uvVis } from './uvvis.js';
+import { drugNone, drugNotes, drugProfile, drugSvg } from './druglike.js';
 import { acidSites, acidNone, acidSvg, applyPh, formAt, formText, isAt, isoelectric, lostAt, pkaText, shareText, LOW, HIGH } from './acidbase.js';
 import { binaryStl, MM } from './stl.js';
 import { Skin, surfaceRadius } from './surface.js';
@@ -165,7 +166,7 @@ function frame(now) {
 }
 
 function draw() {
-  const lit = litGroup() || litBand() || litSignal() || litPeak() || litUv() || litSite();
+  const lit = litGroup() || litBand() || litSignal() || litPeak() || litUv() || litDrug() || litSite();
   scene.build(state.mol, {
     style: settings.style, pairs: settings.pairs, polarity: settings.polarity, hbonds: settings.hbonds, back: camera.axes().back, hydrogens: settings.hydrogens, theme,
     selected: new Set(state.selected), marked: new Set(state.twist ? [state.twist.bond] : []), lit: new Set(lit ? [...lit.atoms, ...lit.bonds] : []), dim: new Set(lit?.gone || []), hover: state.hover, ghost: state.ghost, symmetry: elementShapes(),
@@ -429,6 +430,11 @@ function refresh() {
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', on);
   }
+  for (const b of document.querySelectorAll('#drug button[data-key]')) {
+    const on = litDrug()?.key === b.dataset.key;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
+  }
   for (const b of document.querySelectorAll('#acid button[data-site]')) {
     const on = litSite()?.key === b.dataset.site;
     b.classList.toggle('on', on);
@@ -465,6 +471,7 @@ function cardHtml() {
   if (openGroups()?.nmr) return signalCard();
   if (openGroups()?.ms) return peakCard();
   if (openGroups()?.uv) return uvCard();
+  if (openGroups()?.drug) return drugCard();
   if (openGroups()?.acid) return acidCard();
   if (openGroups()) {
     const lit = litGroup();
@@ -678,6 +685,8 @@ function redrawIr() {
   if (!$('#sheet').hidden && $('#ms .ir') && panelAt === state.at) $('#ms .ir').innerHTML = msChart('panel');
   if (openGroups()?.uv) { $('#card .ir').innerHTML = uvChart('card'); shownCard = cardHtml(); }
   if (!$('#sheet').hidden && $('#uv .ir') && panelAt === state.at) $('#uv .ir').innerHTML = uvChart('panel');
+  if (openGroups()?.drug) { $('#card .ir').innerHTML = drugChart('card'); shownCard = cardHtml(); }
+  if (!$('#sheet').hidden && $('#drug .ir') && panelAt === state.at) $('#drug .ir').innerHTML = drugChart('panel');
   renewAcid();
 }
 let panelAt = -1;                                     // the step of the history that the open panel is about
@@ -874,6 +883,58 @@ function uvPart(mol) {
     <div class="bands">${list.map((b) => `<button data-act="uv" data-key="${esc(b.key)}" aria-pressed="${lit === b.key}"${lit === b.key ? ' class="on"' : ''}><b>${b.at}</b><span>${b.type}<small>${b.of}${b.count > 1 ? ` ×${b.count}` : ''} · ${uvStrength(b)}, log ε ${b.log.toFixed(1)}${b.how === 'calculated' ? ' · calculated' : ''}</small></span></button>`).join('')}</div>
     <div class="row"><button class="btn" data-act="uv-svg">${icon('down')}Save UV–Vis SVG</button></div>
     <p class="note">Estimated: λmax in nm from the conjugation and the rules of textbooks, and the colour from what is left of white light. log ε says how strongly a band absorbs: each step up is ten times as much. A solvent, a pH or a twisted shape moves bands, and those under 200 nm are not shown.${notes ? ` ${notes}` : ''}</p>`;
+}
+
+// ---- drug-likeness and properties
+
+const litDrug = () => (openGroups()?.drug && drugProfile(state.mol).marks.find((m) => m.key === state.groups.on)) || null;
+const drugChart = (place) => drugSvg(drugProfile(state.mol), { page: true, width: chartWidth(place), height: place !== 'card' ? 240 : lowScreen.matches || smallPhone.matches ? 150 : 184, on: litDrug()?.key, title: state.name || formulaText(state.mol) });
+
+/** Lipinski and Veber as a line of words. */
+function ruleWords(p) {
+  const over = [...p.lipinski.rules, ...p.veber.rules].filter((r) => !r.ok).map((r) => r.name.toLowerCase());
+  return `<b>${p.lipinski.violations ? plural(p.lipinski.violations, 'Lipinski violation') : 'Lipinski: no violation'}</b> · ${p.veber.pass ? 'Veber: both rules met' : 'Veber: not met'}${over.length ? ` <span>(over: ${over.join(', ')})</span>` : ''}`;
+}
+
+function drugCard() {
+  const p = drugProfile(state.mol), list = p.marks, lit = litDrug(), at = lit ? list.indexOf(lit) : -1;
+  return `<div class="head"><h3>Drug-likeness</h3>${list.length ? `<span class="step"><button data-act="drug-back" aria-label="The mark before">‹</button><output>${lit ? `${at + 1} of ${list.length}` : plural(list.length, 'mark')}</output><button data-act="drug-next" aria-label="The next mark">›</button></span>` : ''}<button class="icon" data-act="groups-close" aria-label="Close" title="Close">${icon('close')}</button></div>
+    <div class="ir">${drugChart('card')}</div>
+    <p>${lit ? `<b>${lit.name}</b>: ${lit.says}` : `${p.mass.toFixed(1)} g/mol · LogP ${p.logp.toFixed(2)} · TPSA ${p.tpsa.total.toFixed(1)} Å²`}</p>
+    <p>${lit ? ruleWords(p) : list.length ? 'Tap a tile or an axis to see those atoms in 3D.' : ruleWords(p)}</p>`;
+}
+
+/** Lights up the polar atoms, the bonds that turn or the atoms that give and take hydrogen bonds, or puts them out. */
+function showDrug(key) {
+  const on = litDrug()?.key === key ? null : key;
+  if (state.welcome) { state.welcome = false; state.room = 0; store.set('seen', true); }
+  state.selected = []; state.twist = null;
+  state.groups = { version: state.mol.version, drug: true, on };
+  refresh();
+  redraw();
+  $('#card [data-act=drug-next]')?.focus({ preventScroll: true });
+}
+
+function stepDrug(by) {
+  const list = drugProfile(state.mol).marks, at = list.indexOf(litDrug()), to = at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length;
+  if (list.length && to !== at) showDrug(list[to].key);
+  $(`#card [data-act=drug-${by > 0 ? 'next' : 'back'}]`)?.focus({ preventScroll: true });
+}
+
+/** The part of the panel about the molecule that holds the drug-likeness profile. */
+function drugPart(mol) {
+  const none = drugNone(mol);
+  if (none) return `<p class="note">${none}</p>`;
+  const p = drugProfile(mol), notes = drugNotes(mol), lit = litDrug()?.key;
+  const row = (r) => `<dt>${r.name}</dt><dd>${r.text} <small${r.ok ? '' : ' class="over"'}>${r.limit}: ${r.ok ? 'ok' : 'over the limit'}</small></dd>`;
+  return `<dl class="facts">${p.lipinski.rules.map(row).join('')}${p.veber.rules.map(row).join('')}
+    <dt>Fraction Csp³</dt><dd>${p.fsp3.value == null ? 'no carbon' : `${p.fsp3.value.toFixed(2)} <small>${p.fsp3.sp3} of ${p.fsp3.carbons} carbons have four single bonds</small>`}</dd>
+    <dt>Rules</dt><dd>${ruleWords(p)}<small>Lipinski's Rule of 5 allows one violation; Veber's two rules are about the polar surface and the bonds that turn.</small></dd></dl>
+    <div class="ir">${drugChart('panel')}</div>
+    ${p.marks.length ? `<p class="note">Tap a tile to see those atoms in 3D.</p>
+    <div class="bands">${p.marks.map((m) => `<button data-act="drug" data-key="${esc(m.key)}" aria-pressed="${lit === m.key}"${lit === m.key ? ' class="on"' : ''}><b>${m.key === 'tpsa' ? p.tpsa.total.toFixed(0) : m.key === 'rot' ? p.rotatable.count : m.key === 'hbd' ? p.donors : p.acceptors}</b><span>${m.name}<small>${m.says}</small></span></button>`).join('')}</div>` : ''}
+    <div class="row"><button class="btn" data-act="drug-svg">${icon('down')}Save profile SVG</button></div>
+    <p class="note">Estimated: LogP by the atom contributions of Wildman and Crippen, the polar surface area (TPSA) by Ertl's table of areas for N and O. Neither is measured; LogP is usually within one log unit. The shaded zone of the radar is where oral drugs mostly fall. Donors and acceptors are counted as elsewhere in Vesper: H on N, O or F, and N, O and F with a free lone pair.${notes ? ` ${notes}` : ''}</p>`;
 }
 
 // ---- acids and bases
@@ -1373,6 +1434,8 @@ $('#card').addEventListener('click', (e) => {
   else if (what === 'peak') showPeak(b.dataset.key);
   else if (what === 'uv') showUv(b.dataset.key);
   else if (what === 'uv-next' || what === 'uv-back') stepUv(what === 'uv-next' ? 1 : -1);
+  else if (what === 'drug') showDrug(b.dataset.key);
+  else if (what === 'drug-next' || what === 'drug-back') stepDrug(what === 'drug-next' ? 1 : -1);
   else if (what === 'peak-next' || what === 'peak-back') stepPeak(what === 'peak-next' ? 1 : -1);
   else if (what === 'signal-next' || what === 'signal-back') stepSignal(what === 'signal-next' ? 1 : -1);
   else if (what === 'band-next' || what === 'band-back') stepBand(what === 'band-next' ? 1 : -1);
@@ -1529,6 +1592,10 @@ function saveMs() {
 
 function saveUv() {
   download(`${fileName()} UV-Vis.svg`, uvSvg(uvVis(state.mol), { title: state.name || formulaText(state.mol), notes: uvNotes(state.mol) }), 'image/svg+xml');
+}
+
+function saveDrug() {
+  download(`${fileName()} drug-likeness.svg`, drugSvg(drugProfile(state.mol), { title: state.name || formulaText(state.mol), notes: drugNotes(state.mol) }), 'image/svg+xml');
 }
 
 const STYLES = [['ball', 'Ball and stick'], ['fill', 'Space-filling'], ['stick', 'Sticks']];
@@ -2055,6 +2122,8 @@ const sheets = {
       <div id="ms">${msPart(mol)}</div>
       <h3>UV–Vis spectrum</h3>
       <div id="uv">${uvPart(mol)}</div>
+      <h3>Drug-likeness &amp; properties</h3>
+      <div id="drug">${drugPart(mol)}</div>
       <h3>Strain in the model</h3>
       <dl class="facts"><dt>Energy</dt><dd>${total.toFixed(1)} kJ/mol</dd></dl>
       <div class="bar">${share.map(([, [v, c]]) => `<i style="width:${Math.max(0, v) / sum * 100}%;background:${c}"></i>`).join('')}</div>
@@ -2062,7 +2131,7 @@ const sheets = {
       <p class="note">From Vesper's own small force field (springs for bonds and angles, a term for each rotation, contacts between atoms; no charges). Good for comparing shapes of the same molecule, such as conformers. Not a quantum calculation.</p>`;
     panelAt = at;
     openSheet(state.name || 'This molecule', html, async (act, b, e) => {
-      if (['mirror', 'group', 'element', 'svg', 'band', 'ir-svg', 'sample', 'signal', 'nmr-svg', 'nucleus', 'peak', 'ms-svg', 'ms-view', 'uv', 'uv-svg', 'site', 'ph-apply', 'ph-set', 'ph-at', 'ph-chart'].includes(act) && at !== state.at) return sheets.about();        // Ctrl+Z has brought up another one behind the panel
+      if (['mirror', 'group', 'element', 'svg', 'band', 'ir-svg', 'sample', 'signal', 'nmr-svg', 'nucleus', 'peak', 'ms-svg', 'ms-view', 'uv', 'uv-svg', 'drug', 'drug-svg', 'site', 'ph-apply', 'ph-set', 'ph-at', 'ph-chart'].includes(act) && at !== state.at) return sheets.about();        // Ctrl+Z has brought up another one behind the panel
       if (act === 'mirror') { closeSheet(); mirror(); }
       if (act === 'svg') saveFormula();
       if (act === 'group') { closeSheet(); showGroups(b.dataset.group); }
@@ -2095,6 +2164,8 @@ const sheets = {
       }
       if (act === 'uv') { closeSheet(); showUv(b.dataset.key); }
       if (act === 'uv-svg') saveUv();
+      if (act === 'drug') { closeSheet(); showDrug(b.dataset.key); }
+      if (act === 'drug-svg') saveDrug();
       if (act === 'site') { closeSheet(); showAcid(b.dataset.site); }
       if (act === 'ph-apply') { closeSheet(); usePh(); }
       if (act === 'ph-chart') {

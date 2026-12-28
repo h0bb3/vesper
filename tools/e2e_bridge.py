@@ -108,7 +108,7 @@ def main():
         shot('phone-connected')
 
         hello = p.js('relay.heard[0]')
-        check('the page names its code and its tools', [hello['type'], address.endswith('/' + hello['code']), len(hello['tools'])], ['hello', True, 17])
+        check('the page names its code and its tools', [hello['type'], address.endswith('/' + hello['code']), len(hello['tools'])], ['hello', True, 18])
         texts = json.dumps(hello['tools'])
         check('files on this computer are not offered', ['this computer' in texts, '"path"' in texts, '"file"' in texts], [False, False, False])
         check('the relay takes the tools', all(re.fullmatch(r'[a-z][a-z0-9_]{0,63}', t['name']) and len(t['description']) <= 4000 and t['inputSchema']['type'] == 'object' for t in hello['tools']))
