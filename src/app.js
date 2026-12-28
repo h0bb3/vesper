@@ -1066,7 +1066,7 @@ function ringCard() {
     ${lit ? `${ringChart(lit)}
     <p>${placeLines(lit).join('<br>')}</p>
     ${chairWords(lit) || kindNote(lit) ? `<p>${esc(chairWords(lit) || kindNote(lit)).replace(/ by A‑values\.$/, '<span class="by"> by A‑values</span>.')}</p>` : ''}
-    <div class="row">${flipButton(lit)}<button class="btn" data-act="ring-look" title="Turn the molecule as the drawing shows the ring">Turn to view</button><button class="btn" data-act="ring-svg" data-key="${lit.key}" title="Save the drawing with its groups as an SVG file">${chairFile(lit)}</button></div>` : '<p>Step through the rings to see their shape.</p>'}`;
+    <div class="row">${flipButton(lit)}<button class="btn" data-act="ring-look" title="Turn the molecule as the drawing shows the ring" aria-label="Turn to view"><span>Turn<span class="long"> to view</span></span></button><button class="btn" data-act="ring-svg" data-key="${lit.key}" title="Save the drawing with its groups as an SVG file" aria-label="${chairFile(lit)}"><span>${chairFile(lit).replace(/ (\w+) /, '<span class="long"> $1</span> ')}</span></button></div>` : '<p>Step through the rings to see their shape.</p>'}`;
 }
 
 /** Lights up what is axial and equatorial on one ring and turns the molecule as the drawing shows it, or puts it out. */

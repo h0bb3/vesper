@@ -231,11 +231,11 @@ sub { font-size: .72em; line-height: 0; }
   #card .big { font-size: 20px; }
   #card .ph-slide { height: 26px; }
   #card .sites .chip { height: 32px; }
-  /* what puts the pH into 3D stays in sight, and the words scroll behind it */
-  #card:has(.ph-row) { padding-bottom: 0; scroll-padding-bottom: 48px; }
-  #card .ph-row { position: sticky; bottom: 0; margin-top: 2px; padding: 4px 0 6px; background: var(--panel-solid); }
-  #card .ph-row .btn { height: 34px; }
-  #card .chair svg { height: 86px; }       /* with the line under it on one row, Flip ring is seen without scrolling */
+  /* what puts the pH into 3D, or flips the ring, stays in sight, and the words scroll behind it */
+  #card:has(.ph-row, .chair) { padding-bottom: 0; scroll-padding-bottom: 48px; }
+  #card :is(.ph-row, .chair ~ .row) { position: sticky; bottom: 0; margin-top: 2px; padding: 4px 0 6px; background: var(--panel-solid); }
+  #card :is(.ph-row, .chair ~ .row) .btn { height: 34px; }
+  #card .chair svg { height: 86px; }
   #card .by { display: none; }
   #card canvas { height: 76px; margin-top: 6px; }
   #newman svg { height: 104px; max-width: 140px; }
@@ -278,12 +278,16 @@ sub { font-size: .72em; line-height: 0; }
 /* the card of a stereocentre: its heading is long and its figure high */
 #card h3 .long { margin-left: -8px; }
 @media (max-width: 359px), (max-height: 500px) and (max-width: 760px) { #card h3 .long { display: none; } }
+/* the three buttons of a ring on one row */
+@media (max-height: 500px) and (max-width: 760px), (max-height: 700px) and (max-width: 559px) { #card .chair ~ .row { flex-wrap: nowrap; gap: 6px; } #card .chair ~ .row .btn { padding: 0 10px; } #card .chair ~ .row .long { display: none; } }
 @media (max-height: 700px) and (max-width: 559px) {
   #card p .long { display: none; }
   #card .cip { margin-bottom: 2px; padding: 2px 6px; }
   #card .cip svg { height: 98px; }
   #card .cip ~ .row { margin-top: 4px; }
   #card .cip ~ .row .btn { height: 34px; }
+  #card:has(.chair) { padding-bottom: 0; scroll-padding-bottom: 50px; }
+  #card .chair ~ .row { position: sticky; bottom: 0; padding: 4px 0 8px; background: var(--panel-solid); }
 }
 
 @media (min-height: 501px) and (max-height: 700px) and (max-width: 559px) {

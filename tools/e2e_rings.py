@@ -29,6 +29,11 @@ FIGURE = '''((root) => { const s = document.querySelector(root + ' .chair svg'),
   const size = 12 * r.height / s.viewBox.baseVal.height; if (size < 8.5 || size > 14) return 'letters of ' + size;
   for (const e of s.querySelectorAll('text')) { const b = e.getBoundingClientRect(); if (b.left < r.left - 1.5 || b.right > r.right + 1.5 || b.top < r.top - 3 || b.bottom > r.bottom + 3) return 'outside: ' + e.textContent; }
   return ''; })'''
+BUTTONS = '''(() => { const c = document.querySelector('#card').getBoundingClientRect();
+  for (const b of document.querySelectorAll('#card .row .btn')) { const r = b.getBoundingClientRect(); if (r.top < c.top || r.bottom > c.bottom + 0.5 || r.left < c.left || r.right > c.right || !b.contains(document.elementFromPoint(r.left + r.width / 2, r.bottom - 3))) return b.textContent; }
+  return ''; })()'''
+# lower phones on their side, looked at with the longest cards
+LOW = [(740, 360), (667, 375), (568, 320)]
 CONTRAST = '''((root) => { const lum = (c) => { const [r, g, b] = c.match(/[\\d.]+/g).slice(0, 3).map((x) => (x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
   const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05), ground = getComputedStyle(document.querySelector(root + ' .chair')).backgroundColor;
   return Math.min(...[...document.querySelectorAll(root + ' .chair text')].map((t) => ratio(getComputedStyle(t).fill, ground))); })'''
@@ -60,6 +65,8 @@ def use(p, press, check, shot):
         settle()
 
     def fits(what):
+        p.js('document.querySelector("#card").scrollTop = 0')
+        check(f'{what}: the buttons are seen whole without scrolling', p.js(BUTTONS), '')
         check(f'{what}: nothing covers anything else, and all can be read', [p.js(WRONG), p.js(READABLE), p.js(FIGURE + '("#card")')], [[], '', ''])
 
     example('Cyclohexane')
@@ -86,8 +93,6 @@ def use(p, press, check, shot):
     check('the hands are kept, the shape is another, in one step', [p.js(HANDS), p.js(SHAPE) != shape, steps()], [hands, True, [at[0] + 1, at[1] + 1]])
     check('it keeps its name, and the focus is on the button', [p.js('vesper.state.name'), p.js('document.activeElement.dataset.act')], ['trans-1,2-Dimethylcyclohexane', 'ring-flip'])
     fits('the flipped ring')
-    p.js('document.querySelector("#card").scrollTop = 0')
-    check('Flip ring is seen whole without scrolling', p.js('document.querySelector("#card [data-act=ring-flip]").getBoundingClientRect().bottom <= document.querySelector("#card").getBoundingClientRect().bottom + 0.5'))
     press('#undo')
     settle()
     check('Undo brings the ring back and puts the card away', [p.js(SHAPE) == shape, card()], [True, False])
@@ -202,6 +207,21 @@ def run(size, touch, visit=first_visit, shots=None):
             p = b.page
             visit(p)
             use(p, p.tap if touch else p.click, check, shot)
+            for low in LOW if size == (844, 390) else []:
+                p.call('Emulation.setDeviceMetricsOverride', width=low[0], height=low[1], deviceScaleFactor=1, mobile=True)
+                for name in ('Menthol', 'β-D-Glucose', '(R)-Limonene', 'Cholesterol'):
+                    p.js(f'import(new URL("src/library.js", location.href)).then((l) => {{ const e = l.EXAMPLES.flatMap((s) => s.items).find((x) => x.name === {name!r}); vesper.open(vesper.state.mol.constructor.fromJSON(e.data), e.name, {{ relax: true }}); }})')
+                    time.sleep(0.2)
+                    p.wait('vesper.idle()', timeout=30)
+                    p.js('document.querySelector("#formula").click(); document.querySelector("#rings .bands button").click()')
+                    for k in range(3 if name == 'Cholesterol' else 1):
+                        time.sleep(0.1)
+                        p.wait('vesper.idle()', timeout=30)
+                        shot(f'low{low[0]}-{name[-5:]}{k}')
+                        check(f'{low[0]} x {low[1]}, {name}, ring {k + 1}: the buttons are seen without scrolling, and all can be read', [p.js(BUTTONS), p.js(READABLE), p.js(FIGURE + '("#card")'), p.js(WRONG)], ['', '', '', []])
+                        if name == 'Cholesterol':
+                            p.js('document.querySelector("#card [data-act=ring-next]").click()')
+            p.key('Escape')
             if touch:      # the phone is turned with the card up
                 p.js('document.querySelector("#formula").click(); document.querySelector("#rings .bands button").click()')
                 time.sleep(0.2)
