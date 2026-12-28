@@ -209,6 +209,7 @@ def run(size, touch, visit=first_visit, shots=None):
             use(p, p.tap if touch else p.click, check, shot)
             for low in LOW if size == (844, 390) else []:
                 p.call('Emulation.setDeviceMetricsOverride', width=low[0], height=low[1], deviceScaleFactor=1, mobile=True)
+                p.call('Emulation.setSafeAreaInsetsOverride', insets={'bottom': 21})      # the bar of the system
                 for name in ('Menthol', 'β-D-Glucose', '(R)-Limonene', 'Cholesterol'):
                     p.js(f'import(new URL("src/library.js", location.href)).then((l) => {{ const e = l.EXAMPLES.flatMap((s) => s.items).find((x) => x.name === {name!r}); vesper.open(vesper.state.mol.constructor.fromJSON(e.data), e.name, {{ relax: true }}); }})')
                     time.sleep(0.2)
@@ -219,9 +220,12 @@ def run(size, touch, visit=first_visit, shots=None):
                         p.wait('vesper.idle()', timeout=30)
                         shot(f'low{low[0]}-{name[-5:]}{k}')
                         check(f'{low[0]} x {low[1]}, {name}, ring {k + 1}: the buttons are seen without scrolling, and all can be read', [p.js(BUTTONS), p.js(READABLE), p.js(FIGURE + '("#card")'), p.js(WRONG)], ['', '', '', []])
+                        check(f'{low[0]} x {low[1]}, {name}, ring {k + 1}: the buttons do not cover the drawing', p.js('document.querySelector("#card .row").getBoundingClientRect().top - document.querySelector("#card .chair svg").getBoundingClientRect().bottom'), lambda d: d >= 0)
                         if name == 'Cholesterol':
                             p.js('document.querySelector("#card [data-act=ring-next]").click()')
             p.key('Escape')
+            if size == (844, 390):
+                p.call('Emulation.setSafeAreaInsetsOverride', insets={})
             if touch:      # the phone is turned with the card up
                 p.js('document.querySelector("#formula").click(); document.querySelector("#rings .bands button").click()')
                 time.sleep(0.2)

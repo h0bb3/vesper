@@ -245,6 +245,10 @@ sub { font-size: .72em; line-height: 0; }
 @media (max-height: 360px) {
   #card .turn canvas { order: -1; margin: 0 0 6px; }
   #newman { align-self: start; }
+  /* the whole drawing of a ring above its buttons, also with a bar of the system at the bottom */
+  #card:has(.chair) { padding-top: 5px; }
+  #card .chair { margin: 0 0 2px; padding-block: 2px; }
+  #card .chair ~ .row { padding: 2px 0 5px; }
 }
 /* With the width for it, what to build with and the tools share one row, and the card stands to the left of the
    molecule instead of over it. freeRoom in src/app.js sees that from the card's position: fixed. */
