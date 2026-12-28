@@ -86,6 +86,8 @@ def use(p, press, check, shot):
     check('the hands are kept, the shape is another, in one step', [p.js(HANDS), p.js(SHAPE) != shape, steps()], [hands, True, [at[0] + 1, at[1] + 1]])
     check('it keeps its name, and the focus is on the button', [p.js('vesper.state.name'), p.js('document.activeElement.dataset.act')], ['trans-1,2-Dimethylcyclohexane', 'ring-flip'])
     fits('the flipped ring')
+    p.js('document.querySelector("#card").scrollTop = 0')
+    check('Flip ring is seen whole without scrolling', p.js('document.querySelector("#card [data-act=ring-flip]").getBoundingClientRect().bottom <= document.querySelector("#card").getBoundingClientRect().bottom + 0.5'))
     press('#undo')
     settle()
     check('Undo brings the ring back and puts the card away', [p.js(SHAPE) == shape, card()], [True, False])

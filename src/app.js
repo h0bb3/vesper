@@ -1065,7 +1065,7 @@ function ringCard() {
   return `<div class="head"><h3>${lit ? lit.kind : 'Rings'}</h3>${list.length > 1 || !lit ? `<span class="step"><button data-act="ring-back" aria-label="The ring before">‹</button><output>${lit ? `${at + 1} of ${list.length}` : plural(list.length, 'ring')}</output><button data-act="ring-next" aria-label="The next ring">›</button></span>` : ''}<button class="icon" data-act="groups-close" aria-label="Close" title="Close">${icon('close')}</button></div>
     ${lit ? `${ringChart(lit)}
     <p>${placeLines(lit).join('<br>')}</p>
-    ${chairWords(lit) || kindNote(lit) ? `<p>${esc(chairWords(lit) || kindNote(lit))}</p>` : ''}
+    ${chairWords(lit) || kindNote(lit) ? `<p>${esc(chairWords(lit) || kindNote(lit)).replace(/ by A‑values\.$/, '<span class="by"> by A‑values</span>.')}</p>` : ''}
     <div class="row">${flipButton(lit)}<button class="btn" data-act="ring-look" title="Turn the molecule as the drawing shows the ring">Turn to view</button><button class="btn" data-act="ring-svg" data-key="${lit.key}" title="Save the drawing with its groups as an SVG file">${chairFile(lit)}</button></div>` : '<p>Step through the rings to see their shape.</p>'}`;
 }
 
